@@ -1,6 +1,8 @@
 # Riskwatch deployment. `deploy/install.sh` uses this file; you can also run
 #   echo "RISKWATCH_SECRET_KEY=$(openssl rand -base64 32)" > .env
 #   docker compose up -d --build
+name: riskwatch
+
 services:
   riskwatch:
     build:

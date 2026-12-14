@@ -32,6 +32,7 @@ internal/server/      chi router, middleware, /healthz, /api/v1, SPA fallback
 internal/jobs/        in-process interval scheduler (no Redis/workers)
 internal/version/     build info via -ldflags
 api/openapi.yaml      OpenAPI 3.1 — source of truth for /api/v1
+deploy/install.sh     one-shot Ubuntu install/update (Docker); shellcheck-clean
 web/                  React + TS + Vite + Tailwind v4 + TanStack Query + React Router
   embed.go            go:embed of web/dist
   src/api/            schema.d.ts (generated), client.ts, queries.ts
@@ -71,7 +72,7 @@ web/                  React + TS + Vite + Tailwind v4 + TanStack Query + React R
 
 ## Milestone status
 
-- **M0 (scaffold): done.** Config, logging, SQLite + migrations (`settings` table), health endpoints, system info, job scheduler, embedded UI shell with placeholder pages, OpenAPI spec + generated client, Docker (distroless, ~25 MB, non-root), compose example, CI.
+- **M0 (scaffold): done.** Config, logging, SQLite + migrations (`settings` table), health endpoints, system info, job scheduler, embedded UI shell with placeholder pages, OpenAPI spec + generated client, Docker (distroless, ~25 MB, non-root), compose (builds from source as `riskwatch:local`), one-shot `deploy/install.sh`, CI.
 - Next: **M1** providers and channel manager.
 
 ## Decisions log
@@ -79,4 +80,5 @@ web/                  React + TS + Vite + Tailwind v4 + TanStack Query + React R
 - Go 1.27, chi v5, modernc.org/sqlite, goose v3 (Provider API, embedded FS).
 - Frontend: React 19, Vite 8, Tailwind 4, TanStack Query 5, React Router 8 (declarative mode), openapi-typescript + openapi-fetch. TypeScript pinned to 5.9 because openapi-typescript and typescript-eslint don't support TS 6+ yet.
 - Runtime image is `distroless/static` (no shell, no FFmpeg). An optional FFmpeg image variant is planned for M7's transcoding presets.
+- No published image yet: compose and `deploy/install.sh` build from source. Publishing to GHCR can come later.
 - `web/dist/.keep` is committed so `go build` works without a frontend build; the server then shows a "UI not built" page.

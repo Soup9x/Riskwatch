@@ -22,8 +22,11 @@ warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "run as root (sudo $0)"
-[[ "$PORT" =~ ^[0-9]+$ ]] && (( PORT >= 1 && PORT <= 65535 )) || die "RISKWATCH_PORT must be 1-65535"
+if ! [[ "$PORT" =~ ^[0-9]+$ ]] || (( PORT < 1 || PORT > 65535 )); then
+  die "RISKWATCH_PORT must be 1-65535"
+fi
 if [[ -r /etc/os-release ]]; then
+  # shellcheck source=/dev/null
   . /etc/os-release
   [[ "${ID:-}" == "ubuntu" || "${ID_LIKE:-}" == *debian* ]] || warn "untested distro: ${PRETTY_NAME:-unknown}"
 fi
@@ -80,8 +83,9 @@ PORT="${PORT:-9191}"
 
 # 4. Build and (re)start.
 log "Building image (first build takes a few minutes)"
-export VERSION="$(git describe --tags --always 2>/dev/null || echo dev)"
-export COMMIT="$(git rev-parse HEAD)"
+VERSION="$(git describe --tags --always 2>/dev/null || echo dev)"
+COMMIT="$(git rev-parse HEAD)"
+export VERSION COMMIT
 docker compose build --pull
 log "Starting Riskwatch"
 docker compose up -d --remove-orphans
@@ -94,7 +98,7 @@ for _ in $(seq 1 60); do
     log "Riskwatch is up: http://${ip:-localhost}:${PORT}"
     echo "    Logs:    cd $DIR && docker compose logs -f"
     echo "    Update:  sudo $DIR/deploy/install.sh"
-    echo "    Data:    docker volume 'riskwatch_riskwatch-data'; settings in $DIR/.env"
+    echo "    Data:    Docker volume riskwatch_riskwatch-data; settings in $DIR/.env"
     exit 0
   fi
   sleep 2

@@ -8,24 +8,30 @@ It ships as one small Docker image: one port, one `/data` volume, no Postgres, R
 
 Riskwatch manages streams you are already entitled to. It does not include, link to or recommend any provider or playlist.
 
-## Quick start (Docker)
+## Install on Ubuntu (one command)
+
+On an Ubuntu server (22.04 or newer), run:
 
 ```sh
-# 1. Create a secret key once and keep it safe. It encrypts provider credentials.
-echo "RISKWATCH_SECRET_KEY=$(openssl rand -base64 32)" > .env
-
-# 2. Start it, using the example compose file in this repo.
-docker compose up -d
-
-# 3. Open http://localhost:9191
+curl -fsSL https://raw.githubusercontent.com/Soup9x/Riskwatch/main/deploy/install.sh | sudo bash
 ```
 
-Or with plain Docker:
+The script:
+
+1. Installs Docker, the compose plugin and git if they're missing.
+2. Clones Riskwatch into `/opt/riskwatch`.
+3. Writes `/opt/riskwatch/.env` with a freshly generated `RISKWATCH_SECRET_KEY`. This file is never overwritten, so back it up.
+4. Builds the image, starts the container, waits until it's healthy and prints the URL.
+
+To update, run it again (`sudo /opt/riskwatch/deploy/install.sh`). Your data and key are kept. You can change the defaults with environment variables, for example `RISKWATCH_PORT=8080`, `RISKWATCH_DIR=/srv/riskwatch` or `RISKWATCH_REF=v0.1.0`, passed as `curl … | sudo RISKWATCH_PORT=8080 bash`.
+
+## Manual Docker setup
 
 ```sh
-docker build -t riskwatch .
-docker run -d --name riskwatch -p 9191:9191 -v riskwatch-data:/data \
-  -e RISKWATCH_SECRET_KEY="$(openssl rand -base64 32)" riskwatch
+git clone https://github.com/Soup9x/Riskwatch.git && cd Riskwatch
+echo "RISKWATCH_SECRET_KEY=$(openssl rand -base64 32)" > .env   # keep this safe
+docker compose up -d --build
+# open http://localhost:9191
 ```
 
 ## Configuration
