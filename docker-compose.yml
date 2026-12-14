@@ -1,24 +1,28 @@
-# Example deployment. Copy, adjust, then run: docker compose up -d
+# Riskwatch deployment. `deploy/install.sh` uses this file; you can also run
+#   echo "RISKWATCH_SECRET_KEY=$(openssl rand -base64 32)" > .env
+#   docker compose up -d --build
 services:
   riskwatch:
-    image: ghcr.io/soup9x/riskwatch:latest
-    # Or build from source:
-    # build: .
+    build:
+      context: .
+      args:
+        VERSION: ${VERSION:-dev}
+        COMMIT: ${COMMIT:-unknown}
+    image: riskwatch:local
     container_name: riskwatch
     restart: unless-stopped
     ports:
-      - "9191:9191"
+      - "${RISKWATCH_HOST_PORT:-9191}:9191"
     volumes:
       - riskwatch-data:/data
     environment:
-      # Generate once with: openssl rand -base64 32
-      # Keep it safe: it encrypts provider credentials stored in /data.
+      # Encrypts provider credentials stored in /data. Generate once, keep safe.
       RISKWATCH_SECRET_KEY: ${RISKWATCH_SECRET_KEY:?set RISKWATCH_SECRET_KEY in .env}
-      RISKWATCH_LOG_LEVEL: info
-      RISKWATCH_LOG_FORMAT: text
-      # Public URL used in generated playlist links, if behind a reverse proxy:
+      RISKWATCH_LOG_LEVEL: ${RISKWATCH_LOG_LEVEL:-info}
+      RISKWATCH_LOG_FORMAT: ${RISKWATCH_LOG_FORMAT:-text}
+      # Public URL for generated playlist links, if behind a reverse proxy:
       # RISKWATCH_BASE_URL: https://tv.example.com
-      TZ: UTC
+      TZ: ${TZ:-UTC}
 
 volumes:
   riskwatch-data:
