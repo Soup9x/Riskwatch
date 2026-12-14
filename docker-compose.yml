@@ -1,0 +1,24 @@
+# Example deployment. Copy, adjust, then run: docker compose up -d
+services:
+  riskwatch:
+    image: ghcr.io/soup9x/riskwatch:latest
+    # Or build from source:
+    # build: .
+    container_name: riskwatch
+    restart: unless-stopped
+    ports:
+      - "9191:9191"
+    volumes:
+      - riskwatch-data:/data
+    environment:
+      # Generate once with: openssl rand -base64 32
+      # Keep it safe: it encrypts provider credentials stored in /data.
+      RISKWATCH_SECRET_KEY: ${RISKWATCH_SECRET_KEY:?set RISKWATCH_SECRET_KEY in .env}
+      RISKWATCH_LOG_LEVEL: info
+      RISKWATCH_LOG_FORMAT: text
+      # Public URL used in generated playlist links, if behind a reverse proxy:
+      # RISKWATCH_BASE_URL: https://tv.example.com
+      TZ: UTC
+
+volumes:
+  riskwatch-data:

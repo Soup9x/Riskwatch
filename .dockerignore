@@ -1,0 +1,10 @@
+.git
+.github
+bin
+data
+web/node_modules
+web/dist/assets
+web/dist/index.html
+*.db
+*.db-*
+.env

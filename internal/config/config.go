@@ -1,0 +1,93 @@
+// Package config loads Riskwatch settings from environment variables.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// EnvPrefix is the prefix of every Riskwatch environment variable.
+const EnvPrefix = "RISKWATCH_"
+
+// Config holds runtime settings. Every field has a sane default.
+type Config struct {
+	// Host is the interface to listen on. Empty means all interfaces.
+	Host string
+	// Port is the single HTTP port for the UI, API, outputs and streams.
+	Port int
+	// DataDir holds the database and any other persistent state.
+	DataDir string
+	// DBPath is the SQLite database file. Defaults to DataDir/riskwatch.db.
+	DBPath string
+	// LogLevel is one of debug, info, warn, error.
+	LogLevel string
+	// LogFormat is json or text.
+	LogFormat string
+	// BaseURL is the public URL used in generated output links, e.g.
+	// https://tv.example.com. Empty means derive it from each request.
+	BaseURL string
+	// SecretKey encrypts provider credentials at rest. Required once
+	// providers are added (M1); optional in M0.
+	SecretKey string
+	// ShutdownTimeout bounds graceful shutdown.
+	ShutdownTimeout time.Duration
+}
+
+// Addr returns the listen address.
+func (c Config) Addr() string {
+	return net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
+}
+
+// Load reads configuration using getenv (normally os.Getenv).
+func Load(getenv func(string) string) (Config, error) {
+	get := func(key, def string) string {
+		if v := strings.TrimSpace(getenv(EnvPrefix + key)); v != "" {
+			return v
+		}
+		return def
+	}
+
+	cfg := Config{
+		Host:      get("HOST", ""),
+		DataDir:   get("DATA_DIR", "/data"),
+		LogLevel:  strings.ToLower(get("LOG_LEVEL", "info")),
+		LogFormat: strings.ToLower(get("LOG_FORMAT", "text")),
+		BaseURL:   strings.TrimRight(get("BASE_URL", ""), "/"),
+		SecretKey: getenv(EnvPrefix + "SECRET_KEY"),
+	}
+	cfg.DBPath = get("DB_PATH", filepath.Join(cfg.DataDir, "riskwatch.db"))
+
+	var errs []error
+
+	port, err := strconv.Atoi(get("PORT", "9191"))
+	if err != nil || port < 1 || port > 65535 {
+		errs = append(errs, fmt.Errorf("%sPORT must be 1-65535", EnvPrefix))
+	}
+	cfg.Port = port
+
+	cfg.ShutdownTimeout, err = time.ParseDuration(get("SHUTDOWN_TIMEOUT", "15s"))
+	if err != nil || cfg.ShutdownTimeout <= 0 {
+		errs = append(errs, fmt.Errorf("%sSHUTDOWN_TIMEOUT must be a positive duration like 15s", EnvPrefix))
+	}
+
+	switch cfg.LogLevel {
+	case "debug", "info", "warn", "error":
+	default:
+		errs = append(errs, fmt.Errorf("%sLOG_LEVEL must be debug, info, warn or error", EnvPrefix))
+	}
+	switch cfg.LogFormat {
+	case "json", "text":
+	default:
+		errs = append(errs, fmt.Errorf("%sLOG_FORMAT must be json or text", EnvPrefix))
+	}
+	if cfg.BaseURL != "" && !strings.HasPrefix(cfg.BaseURL, "http://") && !strings.HasPrefix(cfg.BaseURL, "https://") {
+		errs = append(errs, fmt.Errorf("%sBASE_URL must start with http:// or https://", EnvPrefix))
+	}
+
+	return cfg, errors.Join(errs...)
+}
