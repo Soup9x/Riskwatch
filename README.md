@@ -4,7 +4,7 @@
 
 It ships as one small Docker image: one port, one `/data` volume, no Postgres, Redis or worker containers.
 
-> **Status: early development (milestone M0, scaffold).** The server, database, health checks, web UI shell and build pipeline are in place. Provider ingest, EPG, outputs and the sports features land in the milestones below.
+> **Status: early development (milestone M1).** You can add providers and build a channel list. EPG, outputs (M3U/Xtream/HDHomeRun), the stream proxy, users and the sports features land in the milestones below. There is no login yet (users arrive in M3), so keep Riskwatch on a private network until then.
 
 Riskwatch manages streams you are already entitled to. It does not include, link to or recommend any provider or playlist.
 
@@ -44,22 +44,34 @@ Everything is set by environment variables, and every one has a default.
 | `RISKWATCH_HOST` | *(all interfaces)* | Interface to bind |
 | `RISKWATCH_DATA_DIR` | `/data` | Persistent data directory |
 | `RISKWATCH_DB_PATH` | `$DATA_DIR/riskwatch.db` | SQLite database file |
-| `RISKWATCH_SECRET_KEY` | *(none)* | Encrypts provider credentials at rest. Needed once providers exist (M1) |
+| `RISKWATCH_SECRET_KEY` | *(none)* | Encrypts provider credentials and stream URLs at rest. **Required to add providers.** Keep it safe: changing it makes stored credentials unreadable |
 | `RISKWATCH_BASE_URL` | *(from request)* | Public URL for generated links, e.g. `https://tv.example.com` |
 | `RISKWATCH_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `RISKWATCH_LOG_FORMAT` | `text` | `text` or `json` |
 | `RISKWATCH_SHUTDOWN_TIMEOUT` | `15s` | Grace period for open connections on shutdown |
 
-## Endpoints so far
+## Using it (M1)
+
+1. **Providers** → *Add provider*: an Xtream Codes account (server, username, password), an M3U URL, or an uploaded M3U file. Set the max connections your plan allows and how often to refresh.
+2. Each refresh is diffed (added, removed, changed) and listed under *History*. A failed, empty or suspiciously small response (under 10% of the previous list) never wipes your streams: the last known good list is kept, and you can accept a real shrink with *Accept anyway*.
+3. **Sync rules** build channels from provider streams: match on group and name (case-insensitive regex), optionally clean up names (e.g. drop `US: ` prefixes and `HD` tags), choose a group and a starting number, and preview the result before saving. Rules run after every refresh. They only add, so your renames, numbers, removed streams and deleted channels survive. Merging same-named streams into one channel is opt-in; by default channels keep the provider's own names.
+4. **Channels**: groups, numbering, logos, enable/disable, bulk move/renumber/delete, and several streams per channel (from any provider) in failover order. The provider's raw stream name is always shown next to each stream.
+5. **Search** (sidebar box or the Search page) finds channels and provider streams by any words in any order, ignoring punctuation: `raptors hornets` finds `NBA 01: Raptors vs Hornets 7:00 PM ET`.
+
+## API
+
+REST under `/api/v1`, described in [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1). Main resources so far:
 
 | Path | Purpose |
 | --- | --- |
-| `GET /healthz` | Liveness; used by the Docker `HEALTHCHECK` (`riskwatch healthcheck`) |
-| `GET /api/v1/health` | Readiness, including a database check (200 or 503) |
-| `GET /api/v1/system/info` | Version, commit, build date and uptime |
-| `/` | The web UI |
-
-The API is described in [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1).
+| `GET /healthz` | Liveness; used by the Docker `HEALTHCHECK` |
+| `GET /api/v1/health`, `/system/info` | Readiness and build info |
+| `/api/v1/providers` (+ `/{id}/refresh`, `/upload`, `/refreshes`, `/groups`) | Providers, refreshes and their diffs |
+| `GET /api/v1/streams` | Browse and search provider streams |
+| `/api/v1/channels` (+ `/{id}/streams`, `/bulk`) | Channels and their ordered streams |
+| `/api/v1/channel-groups` | Channel groups |
+| `/api/v1/sync-rules` (+ `/preview`, `/apply`) | Auto-sync rules |
+| `GET /api/v1/search?q=` | Search channels and streams together |
 
 ## Development
 
@@ -83,7 +95,7 @@ See [`CLAUDE.md`](CLAUDE.md) for the code layout and conventions.
 | Milestone | Scope |
 | --- | --- |
 | **M0** ✅ | Scaffold: Go layout, embedded UI, migrations, config, logging, health checks, Docker, CI |
-| M1 | Providers (M3U and Xtream ingest, last-known-good snapshots) and the channel manager |
+| **M1** ✅ | Providers (M3U and Xtream ingest, last-known-good snapshots, diffs, encrypted credentials), channel manager, sync rules, search |
 | M2 | EPG: streaming XMLTV import, auto-matching with confidence, overrides, dummy EPG |
 | M3 | Outputs (M3U, XMLTV, Xtream Codes API, HDHomeRun), shared-connection stream proxy with failover, users and API keys, dashboard |
 | M4 | Sports data: ESPN, TheSportsDB and provider-derived schedule sources |

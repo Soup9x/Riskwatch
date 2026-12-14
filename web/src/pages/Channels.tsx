@@ -1,0 +1,492 @@
+import { useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router";
+import {
+  useBulkChannels,
+  useChannel,
+  useChannelGroups,
+  useChannels,
+  useDeleteChannel,
+  useDeleteGroup,
+  useSaveChannel,
+  useSaveGroup,
+  useSetChannelStreams,
+  useStreams,
+} from "../api/queries";
+import type { Channel, ChannelGroup, ChannelInput, ChannelStream, Stream } from "../api/types";
+import { Badge, Button, Checkbox, Drawer, Empty, ErrorText, Field, Highlight, Input, Logo, PageHeader, Select } from "../components/ui";
+import { move, toggle } from "../lib/order";
+import { useDebounced } from "../lib/useDebounced";
+
+const PAGE = 200;
+
+export default function ChannelsPage() {
+  const [params, setParams] = useSearchParams();
+  const groupParam = params.get("group") ?? "all";
+  const [q, setQ] = useState(params.get("q") ?? "");
+  const query = useDebounced(q);
+  const [offset, setOffset] = useState(0);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [open, setOpen] = useState<number | "new" | null>(params.get("channel") ? Number(params.get("channel")) : null);
+
+  const filter = {
+    q: query || undefined,
+    group_id: groupParam !== "all" && groupParam !== "none" ? Number(groupParam) : undefined,
+    ungrouped: groupParam === "none" || undefined,
+    limit: PAGE,
+    offset,
+  };
+  const channels = useChannels(filter);
+  const groups = useChannelGroups();
+  const items = channels.data?.items ?? [];
+  const total = channels.data?.total ?? 0;
+
+  const selectGroup = (g: string) => {
+    setOffset(0);
+    setSelected(new Set());
+    const next = new URLSearchParams(params);
+    if (g === "all") next.delete("group");
+    else next.set("group", g);
+    setParams(next, { replace: true });
+  };
+
+  const allOnPage = items.length > 0 && items.every((c) => selected.has(c.id));
+
+  return (
+    <section className="flex gap-5">
+      <GroupSidebar groups={groups.data ?? []} current={groupParam} onSelect={selectGroup} />
+      <div className="min-w-0 flex-1">
+        <PageHeader
+          title="Channels"
+          subtitle={`${total.toLocaleString()} channel${total === 1 ? "" : "s"}. Search matches channel names and the raw provider names of their streams.`}
+          actions={
+            <Button variant="primary" onClick={() => setOpen("new")}>
+              + New channel
+            </Button>
+          }
+        />
+        <Input
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setOffset(0);
+          }}
+          placeholder="Search channels, e.g. raptors hornets or espn"
+          className="mb-3 w-full"
+          type="search"
+        />
+        {selected.size > 0 && <BulkBar ids={[...selected]} groups={groups.data ?? []} onDone={() => setSelected(new Set())} />}
+        <ErrorText error={channels.error} />
+        {items.length === 0 && !channels.isPending ? (
+          <Empty>{query ? "No channels match." : "No channels here yet. Create one, or add a sync rule to build them from a provider."}</Empty>
+        ) : (
+          <div className="overflow-hidden rounded-lg border border-border">
+            <table className="w-full text-sm">
+              <thead className="bg-panel text-left text-[11px] uppercase tracking-wide text-muted">
+                <tr>
+                  <th className="w-8 px-3 py-2">
+                    <input
+                      type="checkbox"
+                      className="accent-accent"
+                      checked={allOnPage}
+                      onChange={() =>
+                        setSelected(allOnPage ? new Set() : new Set([...selected, ...items.map((c) => c.id)]))
+                      }
+                      aria-label="Select all on page"
+                    />
+                  </th>
+                  <th className="w-16 px-2 py-2">#</th>
+                  <th className="px-2 py-2">Channel</th>
+                  <th className="px-2 py-2">Group</th>
+                  <th className="px-2 py-2">Streams</th>
+                  <th className="px-2 py-2" />
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((c) => (
+                  <ChannelRow
+                    key={c.id}
+                    c={c}
+                    query={query}
+                    checked={selected.has(c.id)}
+                    onCheck={() => setSelected(toggle(selected, c.id))}
+                    onOpen={() => setOpen(c.id)}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {total > PAGE && (
+          <div className="mt-3 flex items-center gap-2 text-sm text-muted">
+            <Button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
+              ← Prev
+            </Button>
+            {offset + 1}–{Math.min(offset + PAGE, total)} of {total.toLocaleString()}
+            <Button disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>
+              Next →
+            </Button>
+          </div>
+        )}
+      </div>
+      {open !== null && (
+        <ChannelDrawer id={open === "new" ? null : open} groups={groups.data ?? []} onClose={() => setOpen(null)} onCreated={(id) => setOpen(id)} />
+      )}
+    </section>
+  );
+}
+
+function ChannelRow({ c, query, checked, onCheck, onOpen }: { c: Channel; query: string; checked: boolean; onCheck: () => void; onOpen: () => void }) {
+  const dead = c.stream_count > 0 && c.active_stream_count === 0;
+  return (
+    <tr className={`cursor-pointer border-t border-border hover:bg-panel-hover ${c.enabled ? "" : "opacity-50"}`} onClick={onOpen}>
+      <td className="px-3 py-1.5" onClick={(e) => e.stopPropagation()}>
+        <input type="checkbox" className="accent-accent" checked={checked} onChange={onCheck} aria-label={`Select ${c.name}`} />
+      </td>
+      <td className="px-2 py-1.5 tabular-nums text-muted">{c.number ?? "—"}</td>
+      <td className="px-2 py-1.5">
+        <div className="flex items-center gap-2">
+          <Logo src={c.logo_url} name={c.name} />
+          <span className="font-medium">
+            <Highlight text={c.name} query={query} />
+          </span>
+          {c.rule_id !== null && (
+            <span title="Created by a sync rule">
+              <Badge>auto</Badge>
+            </span>
+          )}
+          {!c.enabled && <Badge>disabled</Badge>}
+        </div>
+      </td>
+      <td className="px-2 py-1.5 text-muted">{c.group_name || "—"}</td>
+      <td className="px-2 py-1.5">
+        {c.stream_count === 0 ? (
+          <Badge tone="warn">none</Badge>
+        ) : dead ? (
+          <Badge tone="bad" title="The provider no longer lists any of this channel's streams">
+            0 / {c.stream_count} live
+          </Badge>
+        ) : (
+          <span className="tabular-nums text-muted">
+            {c.active_stream_count === c.stream_count ? c.stream_count : `${c.active_stream_count} / ${c.stream_count}`}
+          </span>
+        )}
+      </td>
+      <td className="px-2 py-1.5 text-right text-muted">›</td>
+    </tr>
+  );
+}
+
+function GroupSidebar({ groups, current, onSelect }: { groups: ChannelGroup[]; current: string; onSelect: (g: string) => void }) {
+  const save = useSaveGroup();
+  const del = useDeleteGroup();
+  const [name, setName] = useState("");
+  const [renaming, setRenaming] = useState<ChannelGroup | null>(null);
+
+  const item = (key: string, label: string, count?: number, g?: ChannelGroup) => (
+    <li key={key} className="group flex items-center">
+      <button
+        type="button"
+        onClick={() => onSelect(key)}
+        className={`flex flex-1 items-center justify-between rounded-md px-2 py-1 text-left text-sm ${
+          current === key ? "bg-panel-hover text-fg" : "text-muted hover:bg-panel-hover hover:text-fg"
+        }`}
+      >
+        <span className="truncate">{label}</span>
+        {count !== undefined && <span className="ml-2 text-xs tabular-nums">{count}</span>}
+      </button>
+      {g && (
+        <button type="button" className="ml-1 hidden px-1 text-xs text-muted hover:text-fg group-hover:block" onClick={() => setRenaming(g)} title="Rename or delete">
+          ⋯
+        </button>
+      )}
+    </li>
+  );
+
+  const create = (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    save.mutate({ name }, { onSuccess: () => setName("") });
+  };
+
+  return (
+    <aside className="hidden w-52 shrink-0 md:block">
+      <h2 className="mb-2 px-2 text-[11px] font-medium uppercase tracking-wide text-muted">Groups</h2>
+      <ul className="flex flex-col gap-0.5">
+        {item("all", "All channels")}
+        {item("none", "Ungrouped")}
+        {groups.map((g) => item(String(g.id), g.name, g.channel_count, g))}
+      </ul>
+      <form onSubmit={create} className="mt-3 flex gap-1 px-1">
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="New group" className="min-w-0 flex-1 !py-0.5" maxLength={100} />
+        <Button type="submit" disabled={!name.trim()}>
+          +
+        </Button>
+      </form>
+      <div className="px-1 pt-2">
+        <ErrorText error={save.error ?? del.error} />
+      </div>
+      {renaming && (
+        <Drawer title={`Group: ${renaming.name}`} onClose={() => setRenaming(null)}>
+          <RenameGroup
+            group={renaming}
+            onSave={(n) => save.mutate({ id: renaming.id, name: n }, { onSuccess: () => setRenaming(null) })}
+            onDelete={() =>
+              del.mutate(renaming.id, {
+                onSuccess: () => {
+                  setRenaming(null);
+                  onSelect("all");
+                },
+              })
+            }
+          />
+        </Drawer>
+      )}
+    </aside>
+  );
+}
+
+function RenameGroup({ group, onSave, onDelete }: { group: ChannelGroup; onSave: (name: string) => void; onDelete: () => void }) {
+  const [name, setName] = useState(group.name);
+  return (
+    <div className="flex flex-col gap-4">
+      <Field label="Name">
+        <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
+      </Field>
+      <div className="flex justify-between">
+        <Button variant="danger" onClick={onDelete}>
+          Delete group ({group.channel_count} channels become ungrouped)
+        </Button>
+        <Button variant="primary" onClick={() => onSave(name)} disabled={!name.trim()}>
+          Save
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function BulkBar({ ids, groups, onDone }: { ids: number[]; groups: ChannelGroup[]; onDone: () => void }) {
+  const bulk = useBulkChannels();
+  const [start, setStart] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const run = (body: Parameters<typeof bulk.mutate>[0], clear = false) => bulk.mutate(body, { onSuccess: () => clear && onDone() });
+
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-accent/40 bg-accent/5 px-3 py-2 text-sm">
+      <span className="font-medium">{ids.length} selected</span>
+      <Select
+        value=""
+        onChange={(e) => e.target.value !== "" && run({ ids, action: "update", set: { group_id: Number(e.target.value) } })}
+      >
+        <option value="">Move to group…</option>
+        <option value="0">(no group)</option>
+        {groups.map((g) => (
+          <option key={g.id} value={g.id}>
+            {g.name}
+          </option>
+        ))}
+      </Select>
+      <Button onClick={() => run({ ids, action: "update", set: { enabled: true } })}>Enable</Button>
+      <Button onClick={() => run({ ids, action: "update", set: { enabled: false } })}>Disable</Button>
+      <span className="flex items-center gap-1">
+        <Input value={start} onChange={(e) => setStart(e.target.value)} type="number" min={1} placeholder="from #" className="w-24" />
+        <Button disabled={!start} onClick={() => run({ ids, action: "renumber", start: Number(start) })} title="Numbers in the order shown, skipping numbers already used">
+          Renumber
+        </Button>
+      </span>
+      {confirm ? (
+        <Button variant="danger" onClick={() => run({ ids, action: "delete" }, true)}>
+          Really delete {ids.length}?
+        </Button>
+      ) : (
+        <Button variant="danger" onClick={() => setConfirm(true)}>
+          Delete
+        </Button>
+      )}
+      <Button variant="ghost" onClick={onDone}>
+        Clear
+      </Button>
+      {bulk.error && <span className="text-live">{bulk.error.message}</span>}
+    </div>
+  );
+}
+
+function ChannelDrawer({ id, groups, onClose, onCreated }: { id: number | null; groups: ChannelGroup[]; onClose: () => void; onCreated: (id: number) => void }) {
+  const channel = useChannel(id);
+  if (id !== null && !channel.data) {
+    return (
+      <Drawer title="Channel" onClose={onClose}>
+        {channel.error ? <ErrorText error={channel.error} /> : <p className="text-muted">Loading…</p>}
+      </Drawer>
+    );
+  }
+  return (
+    <Drawer title={channel.data?.name ?? "New channel"} onClose={onClose} wide>
+      <ChannelEditor key={channel.data?.id ?? "new"} channel={channel.data ?? null} groups={groups} onClose={onClose} onCreated={onCreated} />
+    </Drawer>
+  );
+}
+
+function ChannelEditor({ channel, groups, onClose, onCreated }: { channel: Channel | null; groups: ChannelGroup[]; onClose: () => void; onCreated: (id: number) => void }) {
+  const save = useSaveChannel();
+  const del = useDeleteChannel();
+  const setStreams = useSetChannelStreams();
+  const [name, setName] = useState(channel?.name ?? "");
+  const [number, setNumber] = useState(channel?.number != null ? String(channel.number) : "");
+  const [groupId, setGroupId] = useState(channel?.group_id ?? 0);
+  const [logo, setLogo] = useState(channel?.logo_url ?? "");
+  const [tvgId, setTvgId] = useState(channel?.tvg_id ?? "");
+  const [enabled, setEnabled] = useState(channel?.enabled ?? true);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const streams: ChannelStream[] = channel?.streams ?? [];
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const input: ChannelInput = { name, group_id: groupId, logo_url: logo, tvg_id: tvgId, enabled };
+    if (number !== "" || channel) input.number = number === "" ? 0 : Number(number);
+    save.mutate({ id: channel?.id, input }, { onSuccess: (c) => (channel ? onClose() : onCreated(c.id)) });
+  };
+
+  const reorder = (ids: number[]) => channel && setStreams.mutate({ id: channel.id, streamIds: ids });
+  const ids = streams.map((s) => s.id);
+
+  return (
+    <div className="flex flex-col gap-6">
+      <form onSubmit={submit} className="grid grid-cols-6 gap-3">
+        <div className="col-span-4">
+          <Field label="Name">
+            <Input value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} />
+          </Field>
+        </div>
+        <div className="col-span-2">
+          <Field label="Number">
+            <Input value={number} onChange={(e) => setNumber(e.target.value)} type="number" min={1} max={99999} placeholder="auto" />
+          </Field>
+        </div>
+        <div className="col-span-3">
+          <Field label="Group">
+            <Select value={groupId} onChange={(e) => setGroupId(Number(e.target.value))} className="w-full">
+              <option value={0}>(no group)</option>
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+        <div className="col-span-3">
+          <Field label="EPG id (tvg-id)">
+            <Input value={tvgId} onChange={(e) => setTvgId(e.target.value)} />
+          </Field>
+        </div>
+        <div className="col-span-6">
+          <Field label="Logo URL">
+            <div className="flex items-center gap-2">
+              <Logo src={logo} name={name || "?"} />
+              <Input value={logo} onChange={(e) => setLogo(e.target.value)} className="flex-1" placeholder="https://…" />
+            </div>
+          </Field>
+        </div>
+        <div className="col-span-6 flex items-center justify-between">
+          <Checkbox label="Enabled" checked={enabled} onChange={setEnabled} />
+          <div className="flex gap-2">
+            {channel &&
+              (confirmDelete ? (
+                <Button variant="danger" onClick={() => del.mutate(channel.id, { onSuccess: onClose })}>
+                  Delete channel?
+                </Button>
+              ) : (
+                <Button variant="ghost" onClick={() => setConfirmDelete(true)}>
+                  Delete…
+                </Button>
+              ))}
+            <Button variant="primary" type="submit" disabled={save.isPending}>
+              {channel ? "Save" : "Create channel"}
+            </Button>
+          </div>
+        </div>
+        <div className="col-span-6">
+          <ErrorText error={save.error ?? del.error} />
+          {channel?.rule_id != null && (
+            <p className="text-xs text-muted">
+              Created by a sync rule. Your edits here are kept when the rule runs again; removed streams stay removed; deleting stops the rule recreating it.
+            </p>
+          )}
+        </div>
+      </form>
+
+      {channel && (
+        <div>
+          <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
+            Streams, in failover order ({streams.length})
+          </h3>
+          <ErrorText error={setStreams.error} />
+          {streams.length === 0 && <p className="text-sm text-muted">No streams yet. Add some below.</p>}
+          <ol className="flex flex-col gap-1">
+            {streams.map((s, i) => (
+              <li key={s.id} className="flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-sm">
+                <span className="w-5 text-center text-xs tabular-nums text-muted">{i + 1}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate" title="Provider's name for this stream">
+                    {s.name}
+                  </div>
+                  <div className="truncate text-xs text-muted">
+                    {s.provider_name} · {s.group_title || "no group"}
+                    {s.tvg_id && ` · ${s.tvg_id}`}
+                  </div>
+                </div>
+                {s.removed_at && (
+                  <Badge tone="bad" title="The provider no longer lists this stream">
+                    gone
+                  </Badge>
+                )}
+                <Button variant="ghost" disabled={i === 0} onClick={() => reorder(move(ids, i, i - 1))} aria-label="Move up">
+                  ↑
+                </Button>
+                <Button variant="ghost" disabled={i === streams.length - 1} onClick={() => reorder(move(ids, i, i + 1))} aria-label="Move down">
+                  ↓
+                </Button>
+                <Button variant="ghost" onClick={() => reorder(ids.filter((x) => x !== s.id))} aria-label="Remove">
+                  ✕
+                </Button>
+              </li>
+            ))}
+          </ol>
+          <AddStreams exclude={new Set(ids)} onAdd={(sid) => reorder([...ids, sid])} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** AddStreams searches provider streams to link to a channel. */
+export function AddStreams({ exclude, onAdd }: { exclude: Set<number>; onAdd: (id: number) => void }) {
+  const [q, setQ] = useState("");
+  const query = useDebounced(q);
+  const streams = useStreams({ q: query, limit: 30 }, query.trim() !== "");
+  return (
+    <div className="mt-4">
+      <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Add streams</h3>
+      <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search provider streams by name, group or provider" className="w-full" type="search" />
+      <ul className="mt-2 flex flex-col">
+        {streams.data?.items.map((s: Stream) => (
+          <li key={s.id} className="flex items-center gap-2 border-b border-border/60 py-1.5 text-sm">
+            <div className="min-w-0 flex-1">
+              <div className="truncate">
+                <Highlight text={s.name} query={query} />
+              </div>
+              <div className="truncate text-xs text-muted">
+                {s.provider_name} · <Highlight text={s.group_title || "no group"} query={query} />
+                {s.channel_count > 0 && ` · in ${s.channel_count} channel${s.channel_count > 1 ? "s" : ""}`}
+              </div>
+            </div>
+            <Button disabled={exclude.has(s.id)} onClick={() => onAdd(s.id)}>
+              {exclude.has(s.id) ? "Added" : "Add"}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {query && streams.data?.total === 0 && <p className="py-2 text-sm text-muted">No streams match.</p>}
+    </div>
+  );
+}

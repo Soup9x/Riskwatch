@@ -30,6 +30,13 @@ internal/db/          SQLite open (WAL, FK on) + goose migrations
   migrations/sqlite/  NNNNN_name.sql, embedded
 internal/server/      chi router, middleware, /healthz, /api/v1, SPA fallback
 internal/jobs/        in-process interval scheduler (no Redis/workers)
+internal/secrets/     AES-GCM sealing + HMAC keyed by RISKWATCH_SECRET_KEY
+internal/fetch/       outbound GETs whose errors never contain the URL
+internal/m3u/         streaming M3U parser (callback per entry)
+internal/xtream/      upstream Xtream Codes client (player_api.php)
+internal/providers/   provider CRUD, refresh service, snapshot diff, streams
+internal/channels/    channels, groups, bulk edit, sync rules engine
+internal/search/      forgiving word search -> portable LOWER/LIKE SQL
 internal/version/     build info via -ldflags
 api/openapi.yaml      OpenAPI 3.1 — source of truth for /api/v1
 deploy/install.sh     one-shot Ubuntu install/update (Docker); shellcheck-clean
@@ -73,7 +80,8 @@ web/                  React + TS + Vite + Tailwind v4 + TanStack Query + React R
 ## Milestone status
 
 - **M0 (scaffold): done.** Config, logging, SQLite + migrations (`settings` table), health endpoints, system info, job scheduler, embedded UI shell with placeholder pages, OpenAPI spec + generated client, Docker (distroless, ~25 MB, non-root), compose (builds from source as `riskwatch:local`), one-shot `deploy/install.sh`, CI.
-- Next: **M1** providers and channel manager.
+- **M1 (providers + channels): done.** Migration 00002. Providers (m3u_url, m3u_upload, xtream) with sealed credentials; refresh job every minute picks due providers; last-known-good + diff history; channel manager, groups, bulk, sync rules with preview; search API + UI (Search page, sidebar box); Providers / Channels / Sync rules pages.
+- Next: **M2** EPG.
 
 ## Decisions log
 
@@ -81,4 +89,8 @@ web/                  React + TS + Vite + Tailwind v4 + TanStack Query + React R
 - Frontend: React 19, Vite 8, Tailwind 4, TanStack Query 5, React Router 8 (declarative mode), openapi-typescript + openapi-fetch. TypeScript pinned to 5.9 because openapi-typescript and typescript-eslint don't support TS 6+ yet.
 - Runtime image is `distroless/static` (no shell, no FFmpeg). An optional FFmpeg image variant is planned for M7's transcoding presets.
 - No published image yet: compose and `deploy/install.sh` build from source. Publishing to GHCR can come later.
+- Provider data model (M1): `streams` is the last-known-good snapshot. Rows are soft-removed (`removed_at`) and revived, never wiped by a failed, empty or >90%-shrunk refresh (`?force=true` accepts a shrink). Stream identity is `x:<id>` for Xtream-style URLs (so a password change isn't "every stream replaced") else `u:<HMAC of URL>`. M3U stream URLs are sealed (`url_enc`); Xtream URLs are rebuilt from credentials. `fingerprint` (HMAC) detects changes without decrypting. The raw provider name (`streams.name`) is always kept and shown/searchable beside channel names.
+- Sync rules only add: they create missing channels (keyed by `rule_id`+`rule_key`) and link new streams, never overwrite user edits. User-removed links go to `channel_stream_exclusions`; deleted rule channels go to `sync_rule_ignores`. `merge_by_name` is opt-in (Nolan prefers provider names by default; grouping one game's many streams belongs to M5 event matching, without forcing a merge).
+- Search splits queries into words on non-alphanumerics; every word must match some field (AND of ORs, `LOWER(..) LIKE`). Channel search also matches linked streams' raw names. M6 makes it sports-aware.
+- The M1 API has no auth yet (M3 adds users); `/api/v1` never returns credentials or stream URLs.
 - `web/dist/.keep` is committed so `go build` works without a frontend build; the server then shows a "UI not built" page.
