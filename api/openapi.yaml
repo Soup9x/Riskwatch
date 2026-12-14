@@ -1,0 +1,90 @@
+openapi: 3.1.0
+info:
+  title: Riskwatch API
+  version: 0.1.0
+  summary: REST API of Riskwatch, a self-hosted sports-first IPTV manager.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: /api/v1
+tags:
+  - name: system
+    description: Health and build information.
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      tags: [system]
+      summary: Check the server and its dependencies
+      responses:
+        "200":
+          description: All checks passed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        "503":
+          description: One or more checks failed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /system/info:
+    get:
+      operationId: getSystemInfo
+      tags: [system]
+      summary: Build and runtime information
+      responses:
+        "200":
+          description: Build and runtime information.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemInfo"
+components:
+  schemas:
+    Health:
+      type: object
+      required: [status, checks]
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable]
+        checks:
+          type: object
+          description: Result per dependency, e.g. {"database":"ok"}.
+          additionalProperties:
+            type: string
+    SystemInfo:
+      type: object
+      required: [version, commit, build_date, go_version, started_at, uptime_seconds]
+      properties:
+        version:
+          type: string
+          examples: ["0.1.0"]
+        commit:
+          type: string
+        build_date:
+          type: string
+        go_version:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+        uptime_seconds:
+          type: integer
+          format: int64
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable code, e.g. not_found.
+            message:
+              type: string

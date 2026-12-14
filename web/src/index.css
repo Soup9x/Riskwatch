@@ -1,0 +1,17 @@
+@import "tailwindcss";
+
+/* Dark, dense theme tokens. Use these (bg-surface, text-muted, ...) rather
+   than raw palette colours so the look stays consistent. */
+@theme {
+  --color-surface: #0b0f17;
+  --color-panel: #121826;
+  --color-panel-hover: #1a2233;
+  --color-border: #232c3d;
+  --color-fg: #e5e7eb;
+  --color-muted: #8b95a7;
+  --color-accent: #ef4444;
+  --color-live: #ef4444;
+  --color-ok: #22c55e;
+  --color-warn: #f59e0b;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+}

@@ -1,0 +1,84 @@
+# CLAUDE.md
+
+Guidance for AI assistants and contributors working on Riskwatch.
+
+## What this is
+
+A self-hosted, sports-first IPTV manager: one Go binary with an embedded React UI, SQLite storage and an in-process job scheduler. Delivered in milestones M0–M7 (see README). One PR per milestone; finish and test a milestone before starting the next.
+
+## Commands
+
+```sh
+make web-deps        # once: npm ci in web/
+make build           # web/dist + bin/riskwatch
+make test            # go test -race ./... and vitest
+make lint            # golangci-lint run ./... ; tsc -b --noEmit ; eslint
+make gen             # regenerate web/src/api/schema.d.ts from api/openapi.yaml
+go test ./internal/server -run TestSPA   # a single Go test
+cd web && npx vitest run src/lib         # a single frontend test file
+```
+
+CI (`.github/workflows/ci.yml`) runs: `go mod tidy -diff`, `go vet`, `go test -race`, golangci-lint v2.16, the generated-client freshness check, typecheck, ESLint, Vitest, Vite build and a Docker build. Run `make lint test` before pushing.
+
+## Layout
+
+```
+cmd/riskwatch/        main: serve | healthcheck | version
+internal/config/      env config (RISKWATCH_*), validated in Load()
+internal/logging/     slog setup (text|json)
+internal/db/          SQLite open (WAL, FK on) + goose migrations
+  migrations/sqlite/  NNNNN_name.sql, embedded
+internal/server/      chi router, middleware, /healthz, /api/v1, SPA fallback
+internal/jobs/        in-process interval scheduler (no Redis/workers)
+internal/version/     build info via -ldflags
+api/openapi.yaml      OpenAPI 3.1 — source of truth for /api/v1
+deploy/install.sh     one-shot Ubuntu install/update (Docker); shellcheck-clean
+web/                  React + TS + Vite + Tailwind v4 + TanStack Query + React Router
+  embed.go            go:embed of web/dist
+  src/api/            schema.d.ts (generated), client.ts, queries.ts
+```
+
+## Conventions
+
+**Go**
+- Stdlib first. Allowed deps: chi, modernc.org/sqlite, goose, go.yaml.in/yaml (tests). Ask before adding more.
+- Pass dependencies explicitly (no globals); config via `config.Load(os.Getenv)`, so tests inject env maps.
+- Log with `*slog.Logger` and key/value pairs. **Never log secrets**: no query strings, no credentials. Xtream-style `/live/{user}/{pass}/...` paths are redacted by `redactPath` — extend it for any new credential-bearing route.
+- Tests are table-driven where there are cases, live next to the code, and use only synthetic fixtures (`testdata/`). Never commit real provider URLs, credentials or playlists.
+- No `WriteTimeout` on the HTTP server (streams are long-lived); put per-route timeouts on API groups instead.
+
+**Database**
+- Migrations are append-only goose SQL files in `internal/db/migrations/sqlite/`, with `-- +goose Up` and `-- +goose Down`. Never edit a merged migration.
+- Keep SQL portable for a future Postgres backend: `INTEGER PRIMARY KEY` ids, `TIMESTAMP` columns written as UTC `time.Time` from Go, no SQLite-only functions in queries. A Postgres set would live in `migrations/postgres/`.
+- Use `database/sql` with `?` placeholders through a small repository per domain; no ORM.
+
+**API**
+- REST under `/api/v1`, JSON, errors as `{"error":{"code","message"}}` via `writeError`.
+- Every route must be in `api/openapi.yaml`; `TestOpenAPIMatchesRoutes` fails otherwise. After editing the spec, run `make gen` and commit `schema.d.ts`.
+- Register v1 routes in `server.routesV1`.
+
+**Frontend**
+- Data fetching only through TanStack Query hooks in `src/api/queries.ts`, using the typed `api` client.
+- Use the theme tokens in `src/index.css` (`bg-surface`, `bg-panel`, `text-muted`, `border-border`, `text-live`, ...). Dark, dense, scannable.
+- Times are shown in the user's time zone.
+
+**Security ground rules**
+- Encrypt provider credentials at rest with `RISKWATCH_SECRET_KEY`; rate-limit auth endpoints; output URLs revocable per user.
+- Never scrape provider websites; use only their M3U, Xtream API and EPG.
+- Stream large inputs (XMLTV can be 200 MB); keep memory flat.
+
+**Licensing**
+- MIT. Do not copy code from Dispatcharr/Teamarr (AGPL) or Jellyfin/Sportarr (GPL). Re-implement from public behaviour and docs only.
+
+## Milestone status
+
+- **M0 (scaffold): done.** Config, logging, SQLite + migrations (`settings` table), health endpoints, system info, job scheduler, embedded UI shell with placeholder pages, OpenAPI spec + generated client, Docker (distroless, ~25 MB, non-root), compose (builds from source as `riskwatch:local`), one-shot `deploy/install.sh`, CI.
+- Next: **M1** providers and channel manager.
+
+## Decisions log
+
+- Go 1.27, chi v5, modernc.org/sqlite, goose v3 (Provider API, embedded FS).
+- Frontend: React 19, Vite 8, Tailwind 4, TanStack Query 5, React Router 8 (declarative mode), openapi-typescript + openapi-fetch. TypeScript pinned to 5.9 because openapi-typescript and typescript-eslint don't support TS 6+ yet.
+- Runtime image is `distroless/static` (no shell, no FFmpeg). An optional FFmpeg image variant is planned for M7's transcoding presets.
+- No published image yet: compose and `deploy/install.sh` build from source. Publishing to GHCR can come later.
+- `web/dist/.keep` is committed so `go build` works without a frontend build; the server then shows a "UI not built" page.
