@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 import type {
   AutoSettingsInput,
@@ -78,12 +78,19 @@ export function useProviderRefreshes(id: number | null) {
   });
 }
 
-export function useProviderGroups(id: number | null) {
-  return useQuery({
-    queryKey: ["providers", id, "groups"],
-    enabled: id !== null && id > 0,
-    queryFn: async () => unwrap(await api.GET("/providers/{id}/groups", { params: { path: { id: id! } } })),
+/** useGroupsOf lists the stream groups of one provider, or of every provider (id 0) added up. */
+export function useGroupsOf(providerId: number) {
+  const providers = useProviders();
+  const ids = providerId > 0 ? [providerId] : (providers.data ?? []).map((p) => p.id);
+  const results = useQueries({
+    queries: ids.map((id) => ({
+      queryKey: ["providers", id, "groups"],
+      queryFn: async () => unwrap(await api.GET("/providers/{id}/groups", { params: { path: { id } } })),
+    })),
   });
+  const pending = (providerId === 0 && providers.isPending) || results.some((r) => r.isPending);
+  const error = providers.error ?? results.find((r) => r.error)?.error ?? null;
+  return { lists: results.map((r) => r.data ?? []), pending, error };
 }
 
 /** useInvalidateCatalog refreshes everything derived from providers. */

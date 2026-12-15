@@ -1,3 +1,4 @@
+import { GroupPicker } from "../components/GroupPicker";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import {
@@ -200,12 +201,15 @@ function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: (
             ))}
           </Select>
         </Field>
-        <Field label="Provider groups" hint="A pattern, case-insensitive. Example: ^F1|Formula|Motorsport. Empty means every group.">
-          <Input value={groupInclude} onChange={(e) => setGroupInclude(e.target.value)} className="font-mono" />
-        </Field>
-        <Field label="Skip groups" hint="Optional pattern of groups to leave alone.">
-          <Input value={groupExclude} onChange={(e) => setGroupExclude(e.target.value)} className="font-mono" />
-        </Field>
+        <GroupPicker
+          label="Provider groups"
+          providerId={providerId}
+          value={groupInclude}
+          onChange={setGroupInclude}
+          emptyMeans="every group"
+          hint="Tick the groups to manage, or type a pattern (case-insensitive, e.g. ^F1|Formula) to also catch groups added later."
+        />
+        <GroupPicker label="Skip groups" providerId={providerId} value={groupExclude} onChange={setGroupExclude} emptyMeans="none skipped" />
         <Field label="Skip stream names" hint="Optional pattern, e.g. replay|radio.">
           <Input value={nameExclude} onChange={(e) => setNameExclude(e.target.value)} className="font-mono" />
         </Field>
