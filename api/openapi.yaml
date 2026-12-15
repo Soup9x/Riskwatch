@@ -33,6 +33,11 @@ tags:
     description: User management (admins only).
   - name: dashboard
     description: Live streams, provider connections and recent events (admins only).
+  - name: transcode
+    description: >
+      Optional FFmpeg transcoding presets. Available when FFmpeg is installed
+      (the riskwatch FFmpeg image). Client stream and playlist URLs accept
+      ?preset=<name>; playlists pass it on to every stream URL.
   - name: notifications
     description: >
       Admin notifications to Discord webhooks, ntfy, Gotify and generic
@@ -428,14 +433,23 @@ paths:
         shared-connection proxy, so failover, provider limits and the caller's
         stream limit apply, and the viewer shows on the dashboard as output
         "browser". The response lasts as long as playback; it has no timeout.
-        Any signed-in user may watch. Nothing is ever recorded.
+        Any signed-in user may watch. Nothing is ever recorded. With
+        ?preset= (see GET /transcode) the stream goes through FFmpeg first,
+        e.g. "browser" for MPEG-2 channels; one FFmpeg per channel and preset
+        is shared by everyone watching it.
+      parameters:
+        - $ref: "#/components/parameters/Preset"
       responses:
         "200":
           description: Endless MPEG-TS stream.
           content:
             video/mp2t:
               schema: { type: string, format: binary }
-        "400": { $ref: "#/components/responses/BadRequest" }
+        "400":
+          description: Invalid id or unknown preset (unknown_preset).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404":
@@ -453,8 +467,16 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "501":
+          description: The preset needs FFmpeg (or an encoder) this server doesn't have (transcode_unavailable).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503":
-          description: Every provider of the channel is at its connection limit (provider_limit).
+          description: >
+            Every provider of the channel is at its connection limit
+            (provider_limit), or the server is already transcoding as many
+            channels as allowed (transcode_limit).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -1004,6 +1026,34 @@ paths:
       responses:
         "204": { description: Changed. }
         "400": { $ref: "#/components/responses/BadRequest" }
+  /transcode:
+    get:
+      operationId: getTranscode
+      tags: [transcode]
+      summary: FFmpeg status, presets and transcoding settings
+      responses:
+        "200":
+          description: Status. Any signed-in user may read it (the player uses it).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TranscodeStatus" }
+    patch:
+      operationId: updateTranscode
+      tags: [transcode]
+      summary: Change transcoding settings (admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TranscodeSettingsInput" }
+      responses:
+        "200":
+          description: Updated status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TranscodeStatus" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /me/outputs:
     get:
       operationId: getMyOutputs
@@ -1309,6 +1359,11 @@ components:
       name: q
       in: query
       description: Search words; all must match, in any order, ignoring punctuation.
+      schema: { type: string }
+    Preset:
+      name: preset
+      in: query
+      description: Transcoding preset name, or "original". See GET /transcode.
       schema: { type: string }
     Limit:
       name: limit
@@ -1924,10 +1979,11 @@ components:
         bytes_out: { type: integer, format: int64 }
     ActiveStream:
       type: object
-      required: [channel_id, channel_name, stream_id, stream_name, provider_id, provider_name, started_at, bytes_in, failovers, lingering, viewers]
+      required: [channel_id, channel_name, preset, stream_id, stream_name, provider_id, provider_name, started_at, bytes_in, failovers, lingering, viewers]
       properties:
         channel_id: { type: integer, format: int64 }
         channel_name: { type: string }
+        preset: { type: string, description: 'Transcoding preset of this relay; "" for the original stream.' }
         stream_id: { type: integer, format: int64 }
         stream_name: { type: string, description: The provider's raw stream name. }
         provider_id: { type: integer, format: int64 }
@@ -1979,6 +2035,38 @@ components:
             users: { type: integer }
             viewers: { type: integer }
         events: { type: array, items: { $ref: "#/components/schemas/Event" } }
+    TranscodePreset:
+      type: object
+      required: [name, label, description, heavy, needs, available]
+      properties:
+        name: { type: string, example: browser }
+        label: { type: string }
+        description: { type: string }
+        heavy: { type: boolean, description: Re-encodes video (about one CPU core per channel). }
+        needs: { type: array, items: { type: string }, description: FFmpeg encoders it uses. }
+        available: { type: boolean, description: This server's FFmpeg can run it. }
+    FFmpegInfo:
+      type: object
+      required: [available, version, encoders, problem]
+      properties:
+        available: { type: boolean }
+        version: { type: string }
+        encoders: { type: array, items: { type: string } }
+        problem: { type: string, description: Why FFmpeg isn't available. }
+    TranscodeStatus:
+      type: object
+      required: [ffmpeg, presets, default_preset, max_sessions, active]
+      properties:
+        ffmpeg: { $ref: "#/components/schemas/FFmpegInfo" }
+        presets: { type: array, items: { $ref: "#/components/schemas/TranscodePreset" } }
+        default_preset: { type: string, description: 'Preset for app outputs (M3U, Xtream, HDHomeRun) when a URL names none; "" plays originals.' }
+        max_sessions: { type: integer, description: Concurrent FFmpeg processes allowed; 0 is unlimited. }
+        active: { type: integer, description: FFmpeg processes running now. }
+    TranscodeSettingsInput:
+      type: object
+      properties:
+        default_preset: { type: string, description: 'A preset name, or "" / "original" for none.' }
+        max_sessions: { type: integer, minimum: 0, maximum: 64 }
     NotificationKind:
       type: string
       enum: [discord, ntfy, gotify, webhook]

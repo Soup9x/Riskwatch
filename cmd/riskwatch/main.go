@@ -28,6 +28,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/secrets"
 	"github.com/Soup9x/Riskwatch/internal/server"
 	"github.com/Soup9x/Riskwatch/internal/stream"
+	"github.com/Soup9x/Riskwatch/internal/transcode"
 	"github.com/Soup9x/Riskwatch/internal/version"
 	"github.com/Soup9x/Riskwatch/web"
 )
@@ -144,7 +145,18 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	if n, err := users.CountUsers(ctx); err == nil && n == 0 {
 		log.Warn("no users yet: open the web UI to create the first admin account", "addr", cfg.Addr())
 	}
-	streams := stream.NewManager(stream.Options{Resolver: server.StreamResolver(provs.Store), Events: bus, Logger: log})
+	ffmpeg := transcode.Detect(ctx, cfg.FFmpeg)
+	if ffmpeg.Available {
+		log.Info("ffmpeg found: transcoding presets available", "version", ffmpeg.Version, "encoders", ffmpeg.Encoders)
+	} else {
+		log.Info("transcoding presets unavailable", "reason", ffmpeg.Problem)
+	}
+	tcSettings, err := transcode.NewStore(ctx, conn, nil)
+	if err != nil {
+		return err
+	}
+	streams := stream.NewManager(stream.Options{Resolver: server.StreamResolver(provs.Store), Events: bus, Logger: log,
+		FFmpeg: ffmpeg, MaxTranscodes: tcSettings.MaxSessions})
 	defer streams.Close()
 
 	sched := jobs.New(log)
@@ -163,7 +175,8 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	srv := &http.Server{
 		Addr: cfg.Addr(),
 		Handler: server.New(server.Options{Logger: log, DB: conn, UI: web.Dist(), Providers: provs, Channels: chans, EPG: guide,
-			Auth: users, Streams: streams, Events: bus, Notify: alerts, BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies}),
+			Auth: users, Streams: streams, Events: bus, Notify: alerts,
+			FFmpeg: ffmpeg, Transcode: tcSettings, BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		// No WriteTimeout: stream responses are long-lived by design.

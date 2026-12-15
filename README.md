@@ -27,6 +27,16 @@ Open that URL and create the admin account: the first visit to a new server asks
 
 To update, run it again (`sudo /opt/riskwatch/deploy/install.sh`). Your data and key are kept. You can change the defaults with environment variables, for example `RISKWATCH_PORT=8080`, `RISKWATCH_DIR=/srv/riskwatch` or `RISKWATCH_REF=v0.1.0`, passed as `curl … | sudo RISKWATCH_PORT=8080 bash`.
 
+### FFmpeg image (optional transcoding)
+
+The standard image has no FFmpeg (it's tiny and has nothing to patch). To use the transcoding presets below, install or switch with `RISKWATCH_FFMPEG=1`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Soup9x/Riskwatch/main/deploy/install.sh | sudo RISKWATCH_FFMPEG=1 bash
+```
+
+The choice is saved in `.env` (`RISKWATCH_TARGET=ffmpeg`), so later updates keep it; `RISKWATCH_FFMPEG=0` switches back. With plain compose, put `RISKWATCH_TARGET=ffmpeg` and `RISKWATCH_IMAGE_TAG=local-ffmpeg` in `.env`. The FFmpeg image is Alpine-based and about 60 MB larger.
+
 ## Manual Docker setup
 
 ```sh
@@ -51,6 +61,7 @@ Everything is set by environment variables, and every one has a default.
 | `RISKWATCH_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `RISKWATCH_LOG_FORMAT` | `text` | `text` or `json` |
 | `RISKWATCH_SHUTDOWN_TIMEOUT` | `15s` | Grace period for open connections on shutdown |
+| `RISKWATCH_FFMPEG_PATH` | `ffmpeg` | FFmpeg for transcoding presets. Found automatically in the FFmpeg image; `off` disables presets. Without FFmpeg, everything else works and presets are just unavailable |
 | `RISKWATCH_TRUSTED_PROXIES` | loopback and private networks | Comma-separated IPs/CIDRs of reverse proxies or tunnels (cloudflared, Caddy) whose `CF-Connecting-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` headers are believed. Used for sign-in rate limits, the dashboard and secure cookies. `none` trusts nobody |
 
 ## Using it (M1)
@@ -75,9 +86,24 @@ Everything is set by environment variables, and every one has a default.
 1. **First run** asks you to create the admin account. Sign in with it from then on; sessions last 30 days from last use.
 2. **Users** (admins): add people as *viewer* (guide, search and their own client URLs) or *admin* (everything). Set how many streams each may watch at once. Disabling a user or resetting their password signs them out and stops their streams. The last admin can't be removed or demoted.
 3. **Your account** shows your client URLs: an **M3U playlist**, an **XMLTV guide**, an **HDHomeRun tuner** address for Plex, Jellyfin, Emby or Channels, and **Xtream Codes** login details (server, your username, and a generated password that is *not* your sign-in password). Every URL carries your private token; *Revoke and regenerate* invalidates all of them at once (admins can do this for anyone). You can also create **API keys** for scripts (`Authorization: Bearer rwk_…`).
-4. **Streaming**: every client is served through Riskwatch's proxy. Viewers of the same channel share one connection to the provider. If a stream fails or stalls, Riskwatch moves to the channel's next stream (possibly from another provider). Each provider's *max connections* is respected; a connection left idle by someone who just stopped watching is handed over to the next channel rather than blocking it. HLS (`.m3u8`) sources are passed through as MPEG-TS; encrypted or fMP4 HLS needs the transcoding presets coming in M7.
+4. **Streaming**: every client is served through Riskwatch's proxy. Viewers of the same channel share one connection to the provider. If a stream fails or stalls, Riskwatch moves to the channel's next stream (possibly from another provider). Each provider's *max connections* is respected; a connection left idle by someone who just stopped watching is handed over to the next channel rather than blocking it. HLS (`.m3u8`) sources are passed through as MPEG-TS; encrypted or fMP4 HLS isn't supported yet.
 5. **Watch in the browser**: the **▶ Watch** button (on the Guide, Search and Channels pages, or a channel's name in the Guide) plays the channel live in the page, with what's on now and next. It goes through the same proxy, so failover, provider limits and the user's stream limit apply, and it shows on the dashboard as *web player*. Leaving the page stops the stream. No FFmpeg is needed: the browser remuxes the MPEG-TS itself ([mpegts.js](https://github.com/xqq/mpegts.js)). It plays H.264 or H.265 video with AAC, MP3 or Opus audio (H.265 and AC-3 only where the browser supports them); MPEG-2 video can't play in browsers, so for those channels use **Open in external player**, which opens VLC, IINA, mpv or similar. There is no DVR and nothing ever asks to record.
 6. **Dashboard** (admins) shows who is watching what, through which app and from where, each provider's connections in use, and recent activity: streams starting and stopping, failovers, limits being hit, playlist and guide refresh results, failed sign-ins. You can disconnect a viewer from there. The same events can be sent as notifications (below).
+
+## Transcoding presets (M7, optional)
+
+Streams are passed through untouched by default. With the FFmpeg image, these presets are available:
+
+| Preset | What it does | CPU |
+| --- | --- | --- |
+| `remux` | Rebuilds the MPEG-TS and its timestamps without re-encoding. Fixes some stutter or apps that reject a provider's stream | almost none |
+| `audio-aac` | Keeps the video, converts AC-3/E-AC-3/MP2 audio to stereo AAC | light |
+| `browser` | H.264 + AAC up to 1080p (deinterlaced): plays in every browser, for MPEG-2 or H.265 channels | ~1 core |
+| `h264-720p`, `h264-480p` | Smaller H.264 + AAC for remote or mobile viewing | ~1 core |
+
+- **Browser player:** when the browser can't decode a channel (MPEG-2 video, AC-3 audio), the player switches to the cheapest preset that fixes it (`audio-aac` if only the audio is the problem, else `browser`). A *Stream* menu under the player lets you pick a preset yourself.
+- **Apps:** add `?preset=<name>` to your playlist URL (M3U `…/playlist.m3u?preset=h264-720p` or Xtream `get.php?…&preset=…`), and every stream in it uses that preset. **System → Transcoding** sets a default preset for all apps (M3U, Xtream, HDHomeRun); `?preset=original` opts a playlist out.
+- One FFmpeg runs per channel and preset, shared by everyone watching it, and it reads from the same shared upstream connection as the original stream, so transcoding never uses an extra provider connection. **Max channels converting at once** (default 2) protects small servers; a converted channel nobody is watching gives its slot up. FFmpeg only ever sees the stream on its standard input, never a provider URL.
 
 ## Notifications (M7, part 1)
 
@@ -149,7 +175,7 @@ See [`CLAUDE.md`](CLAUDE.md) for the code layout and conventions.
 | M4 | Sports data: ESPN, TheSportsDB and provider-derived schedule sources |
 | M5 | Event matcher and auto-created event channels |
 | M6 | Sports UI: Live Events, My Teams, Where to watch, spoiler-free scores, racing and golf sessions, calendar and iCal |
-| M7 | Alerts (notifications ✅: Discord, ntfy, Gotify, webhooks), transcoding presets, docs and the API docs page |
+| M7 | Alerts ✅ (Discord, ntfy, Gotify, webhooks), transcoding presets + FFmpeg image ✅, docs and the API docs page |
 
 ## Acknowledgements
 

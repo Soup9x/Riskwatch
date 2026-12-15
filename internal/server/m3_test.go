@@ -23,6 +23,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/secrets"
 	"github.com/Soup9x/Riskwatch/internal/stream"
+	"github.com/Soup9x/Riskwatch/internal/transcode"
 )
 
 // testEnv is a fully wired server with an admin and their API key.
@@ -77,8 +78,12 @@ func buildEnv(t *testing.T, key string, mod func(*Options), withAdmin bool) *tes
 	alerts := notify.New(notify.Options{DB: conn, Box: box, Logger: quietLogger(), RetryDelay: time.Millisecond})
 	t.Cleanup(alerts.Close)
 	t.Cleanup(alerts.Start(bus))
+	tc, err := transcode.NewStore(ctx, conn, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	opts := Options{Logger: quietLogger(), DB: conn, Providers: provs, Channels: chans, EPG: guide, Auth: users,
-		Streams: mgr, Events: bus, Notify: alerts}
+		Streams: mgr, Events: bus, Notify: alerts, Transcode: tc}
 	if mod != nil {
 		mod(&opts)
 	}

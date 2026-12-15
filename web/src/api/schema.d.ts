@@ -294,7 +294,7 @@ export interface paths {
         };
         /**
          * Play a channel live in the browser
-         * @description Streams the channel as live MPEG-TS for the built-in web player (which remuxes it in the browser, so no FFmpeg is needed). It goes through the shared-connection proxy, so failover, provider limits and the caller's stream limit apply, and the viewer shows on the dashboard as output "browser". The response lasts as long as playback; it has no timeout. Any signed-in user may watch. Nothing is ever recorded.
+         * @description Streams the channel as live MPEG-TS for the built-in web player (which remuxes it in the browser, so no FFmpeg is needed). It goes through the shared-connection proxy, so failover, provider limits and the caller's stream limit apply, and the viewer shows on the dashboard as output "browser". The response lasts as long as playback; it has no timeout. Any signed-in user may watch. Nothing is ever recorded. With ?preset= (see GET /transcode) the stream goes through FFmpeg first, e.g. "browser" for MPEG-2 channels; one FFmpeg per channel and preset is shared by everyone watching it.
          */
         get: operations["watchChannel"];
         put?: never;
@@ -758,6 +758,24 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/transcode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** FFmpeg status, presets and transcoding settings */
+        get: operations["getTranscode"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change transcoding settings (admins) */
+        patch: operations["updateTranscode"];
         trace?: never;
     };
     "/me/outputs": {
@@ -1594,6 +1612,8 @@ export interface components {
             /** Format: int64 */
             channel_id: number;
             channel_name: string;
+            /** @description Transcoding preset of this relay; "" for the original stream. */
+            preset: string;
             /** Format: int64 */
             stream_id: number;
             /** @description The provider's raw stream name. */
@@ -1645,6 +1665,40 @@ export interface components {
                 viewers: number;
             };
             events: components["schemas"]["Event"][];
+        };
+        TranscodePreset: {
+            /** @example browser */
+            name: string;
+            label: string;
+            description: string;
+            /** @description Re-encodes video (about one CPU core per channel). */
+            heavy: boolean;
+            /** @description FFmpeg encoders it uses. */
+            needs: string[];
+            /** @description This server's FFmpeg can run it. */
+            available: boolean;
+        };
+        FFmpegInfo: {
+            available: boolean;
+            version: string;
+            encoders: string[];
+            /** @description Why FFmpeg isn't available. */
+            problem: string;
+        };
+        TranscodeStatus: {
+            ffmpeg: components["schemas"]["FFmpegInfo"];
+            presets: components["schemas"]["TranscodePreset"][];
+            /** @description Preset for app outputs (M3U, Xtream, HDHomeRun) when a URL names none; "" plays originals. */
+            default_preset: string;
+            /** @description Concurrent FFmpeg processes allowed; 0 is unlimited. */
+            max_sessions: number;
+            /** @description FFmpeg processes running now. */
+            active: number;
+        };
+        TranscodeSettingsInput: {
+            /** @description A preset name, or "" / "original" for none. */
+            default_preset?: string;
+            max_sessions?: number;
         };
         /** @enum {string} */
         NotificationKind: "discord" | "ntfy" | "gotify" | "webhook";
@@ -1769,6 +1823,8 @@ export interface components {
         Id: number;
         /** @description Search words; all must match, in any order, ignoring punctuation. */
         Query: string;
+        /** @description Transcoding preset name, or "original". See GET /transcode. */
+        Preset: string;
         Limit: number;
         Offset: number;
     };
@@ -2297,7 +2353,10 @@ export interface operations {
     };
     watchChannel: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Transcoding preset name, or "original". See GET /transcode. */
+                preset?: components["parameters"]["Preset"];
+            };
             header?: never;
             path: {
                 id: components["parameters"]["Id"];
@@ -2315,7 +2374,15 @@ export interface operations {
                     "video/mp2t": string;
                 };
             };
-            400: components["responses"]["BadRequest"];
+            /** @description Invalid id or unknown preset (unknown_preset). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             /** @description Channel not found or disabled (not_found), or it has no active streams (no_streams). */
@@ -2336,6 +2403,15 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description The preset needs FFmpeg (or an encoder) this server doesn't have (transcode_unavailable). */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description No stream of the channel could be opened (stream_unavailable). */
             502: {
                 headers: {
@@ -2345,7 +2421,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Every provider of the channel is at its connection limit (provider_limit). */
+            /** @description Every provider of the channel is at its connection limit (provider_limit), or the server is already transcoding as many channels as allowed (transcode_limit). */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3181,6 +3257,52 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["BadRequest"];
+        };
+    };
+    getTranscode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Status. Any signed-in user may read it (the player uses it). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscodeStatus"];
+                };
+            };
+        };
+    };
+    updateTranscode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TranscodeSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description Updated status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscodeStatus"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
         };
     };
     getMyOutputs: {

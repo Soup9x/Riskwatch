@@ -7,6 +7,7 @@ import type {
   GuideSettingsInput,
   GuideSourceInput,
   NotificationDestinationInput,
+  TranscodeSettingsInput,
   ProviderInput,
   SyncRuleInput,
   UserInput,
@@ -609,5 +610,23 @@ export function useTestNotificationDestination() {
       unwrap(await api.POST("/notifications/destinations/{id}/test", { params: { path: { id } } })),
     // The outcome is stored on the destination either way.
     onSettled: () => qc.invalidateQueries({ queryKey: ["notification-destinations"] }),
+  });
+}
+
+// ---- Transcoding ----
+
+export function useTranscode() {
+  return useQuery({
+    queryKey: ["transcode"],
+    queryFn: async () => unwrap(await api.GET("/transcode")),
+    staleTime: 60_000,
+  });
+}
+
+export function useUpdateTranscode() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: TranscodeSettingsInput) => unwrap(await api.PATCH("/transcode", { body: input })),
+    onSuccess: (data) => qc.setQueryData(["transcode"], data),
   });
 }

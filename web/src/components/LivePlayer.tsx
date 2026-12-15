@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type Mpegts from "mpegts.js";
-import { codecName, codecProblem, statusProblem, watchURL, type PlayerProblem } from "../lib/player";
-import { Button } from "./ui";
+import { useTranscode } from "../api/queries";
+import { codecName, codecProblem, fallbackPreset, statusProblem, watchURL, type PlayerProblem } from "../lib/player";
+import { Button, Select } from "./ui";
 
 type State =
   | { kind: "loading" }
@@ -15,26 +16,88 @@ type State =
  * covers the browser's own connection. */
 const MAX_RECONNECTS = 3;
 
+type Codecs = { video: string; audio: string };
+
 /**
  * LivePlayer plays a channel live in the page. The server sends MPEG-TS
  * through the shared-connection proxy and mpegts.js remuxes it to fragmented
- * MP4 for Media Source Extensions, so no FFmpeg is involved. It is live only:
- * there is no recording, timeshift or DVR.
+ * MP4 for Media Source Extensions. When the browser can't decode a channel
+ * (MPEG-2 video, AC-3 audio) and the server has FFmpeg, it switches to a
+ * server preset that converts it. It is live only: there is no recording,
+ * timeshift or DVR.
  */
 export function LivePlayer({ channelId, externalHref }: { channelId: number; externalHref?: string }) {
   // Bumped by "Try again": a new key mounts a fresh player.
   const [session, setSession] = useState(0);
+  const [preset, setPreset] = useState({ channelId, name: "", auto: false });
+  const transcode = useTranscode();
+  const presets = transcode.data?.presets.filter((p) => p.available) ?? [];
+  const available = new Set(presets.map((p) => p.name));
+  // A different channel starts from the original stream again.
+  const current = preset.channelId === channelId ? preset : { channelId, name: "", auto: false };
+  const label = presets.find((p) => p.name === current.name)?.label;
+
   return (
-    <PlayerView key={`${channelId}:${session}`} channelId={channelId} externalHref={externalHref} onRetry={() => setSession((n) => n + 1)} />
+    <div className="flex flex-col gap-2">
+      <PlayerView
+        key={`${channelId}:${session}:${current.name}`}
+        channelId={channelId}
+        preset={current.name}
+        externalHref={externalHref}
+        onRetry={() => setSession((n) => n + 1)}
+        onUnsupported={(codecs) => {
+          const next = fallbackPreset(codecs, available, current.name);
+          if (next) setPreset({ channelId, name: next, auto: true });
+          return next !== "";
+        }}
+      />
+      {presets.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+          <label className="flex items-center gap-2">
+            Stream
+            <Select
+              className="!py-0.5 text-xs"
+              value={current.name}
+              onChange={(e) => setPreset({ channelId, name: e.target.value, auto: false })}
+            >
+              <option value="">Original</option>
+              {presets.map((p) => (
+                <option key={p.name} value={p.name} title={p.description}>
+                  {p.label}
+                </option>
+              ))}
+            </Select>
+          </label>
+          {current.auto && label && <span>This browser can&apos;t play the original format, so the server is converting it ({label}).</span>}
+        </div>
+      )}
+    </div>
   );
 }
 
-function PlayerView({ channelId, externalHref, onRetry }: { channelId: number; externalHref?: string; onRetry: () => void }) {
+function PlayerView({
+  channelId,
+  preset,
+  externalHref,
+  onRetry,
+  onUnsupported,
+}: {
+  channelId: number;
+  preset: string;
+  externalHref?: string;
+  onRetry: () => void;
+  /** Called when the browser can't decode the stream; true if a converted stream will be tried instead. */
+  onUnsupported: (codecs: Codecs) => boolean;
+}) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<State>({ kind: "loading" });
   const [codecs, setCodecs] = useState<string[]>([]);
   // The error handler reads the latest codecs without restarting playback.
-  const codecsRef = useRef<string[]>([]);
+  const codecsRef = useRef<Codecs>({ video: "", audio: "" });
+  const unsupportedRef = useRef(onUnsupported);
+  useEffect(() => {
+    unsupportedRef.current = onUnsupported;
+  });
 
   useEffect(() => {
     const video = videoRef.current;
@@ -70,7 +133,7 @@ function PlayerView({ channelId, externalHref, onRetry }: { channelId: number; e
       }
       mpegts.LoggingControl.applyConfig({ enableDebug: false, enableVerbose: false, enableInfo: false, enableWarn: false });
       const p = mpegts.createPlayer(
-        { type: "mpegts", isLive: true, url: watchURL(channelId, window.location.href) },
+        { type: "mpegts", isLive: true, url: watchURL(channelId, window.location.href, preset) },
         {
           enableWorker: true,
           enableStashBuffer: true,
@@ -84,9 +147,14 @@ function PlayerView({ channelId, externalHref, onRetry }: { channelId: number; e
       );
       player = p;
       p.on(mpegts.Events.MEDIA_INFO, (info: Mpegts.MSEPlayerMediaInfo) => {
-        const list = [codecName(info.videoCodec), codecName(info.audioCodec)].filter(Boolean);
-        codecsRef.current = list;
-        setCodecs(list);
+        const c = { video: codecName(info.videoCodec), audio: codecName(info.audioCodec) };
+        codecsRef.current = c;
+        setCodecs([c.video, c.audio].filter(Boolean));
+        // No video track usually means one mpegts.js can't read (MPEG-2).
+        if (info.hasVideo === false && !stopped && unsupportedRef.current(c)) {
+          stopped = true;
+          teardown();
+        }
       });
       p.on(mpegts.Events.ERROR, (type: string, detail: string, info?: { code?: number }) => {
         if (stopped) return;
@@ -96,7 +164,9 @@ function PlayerView({ channelId, externalHref, onRetry }: { channelId: number; e
           return;
         }
         if (type === mpegts.ErrorTypes.MEDIA_ERROR) {
-          setState({ kind: "error", problem: codecProblem(codecsRef.current) });
+          if (unsupportedRef.current(codecsRef.current)) return;
+          const c = codecsRef.current;
+          setState({ kind: "error", problem: codecProblem([c.video, c.audio]) });
           return;
         }
         // The connection dropped: reconnect a few times, then give up.
@@ -134,7 +204,7 @@ function PlayerView({ channelId, externalHref, onRetry }: { channelId: number; e
       video.removeAttribute("src");
       video.load();
     };
-  }, [channelId]);
+  }, [channelId, preset]);
 
   const overlay = (() => {
     switch (state.kind) {
@@ -198,6 +268,7 @@ function PlayerView({ channelId, externalHref, onRetry }: { channelId: number; e
         <span>
           {state.kind === "playing" && <span className="mr-2 rounded bg-live px-1 text-[10px] font-semibold text-white">LIVE</span>}
           {codecs.length > 0 && codecs.join(" · ")}
+          {preset && <span className="ml-2 rounded bg-panel-hover px-1 text-[10px]">converted</span>}
         </span>
         <span>Live only. Nothing is recorded.</span>
       </div>

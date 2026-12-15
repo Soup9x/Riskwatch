@@ -41,6 +41,9 @@ type Config struct {
 	// and X-Forwarded-Proto headers are believed (for client IPs in rate
 	// limits and the dashboard, and for secure cookies).
 	TrustedProxies []netip.Prefix
+	// FFmpeg is the FFmpeg command or path for transcoding presets. "off"
+	// disables them. Missing FFmpeg just leaves presets unavailable.
+	FFmpeg string
 }
 
 // DefaultTrustedProxies covers loopback and private networks, where a reverse
@@ -69,6 +72,7 @@ func Load(getenv func(string) string) (Config, error) {
 		LogFormat: strings.ToLower(get("LOG_FORMAT", "text")),
 		BaseURL:   strings.TrimRight(get("BASE_URL", ""), "/"),
 		SecretKey: getenv(EnvPrefix + "SECRET_KEY"),
+		FFmpeg:    get("FFMPEG_PATH", "ffmpeg"),
 	}
 	cfg.DBPath = get("DB_PATH", filepath.Join(cfg.DataDir, "riskwatch.db"))
 

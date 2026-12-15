@@ -46,3 +46,6 @@ export type NotificationKind = S["NotificationKind"];
 export type NotificationTopic = S["NotificationTopic"];
 export type NotificationDestination = S["NotificationDestination"];
 export type NotificationDestinationInput = S["NotificationDestinationInput"];
+export type TranscodeStatus = S["TranscodeStatus"];
+export type TranscodePreset = S["TranscodePreset"];
+export type TranscodeSettingsInput = S["TranscodeSettingsInput"];

@@ -95,6 +95,7 @@ function StreamRow({ s, now }: { s: ActiveStream; now: Date }) {
           <div className="flex items-center gap-2">
             {!s.lingering && <span className="h-2 w-2 rounded-full bg-live" />}
             <span className="truncate font-medium">{s.channel_name}</span>
+            {s.preset && <Badge title="Converted by FFmpeg">{s.preset}</Badge>}
             {s.lingering && <Badge title="No viewers; kept open briefly so a quick reconnect is instant.">idle</Badge>}
             {s.failovers > 0 && <Badge tone="warn">{s.failovers} failover{s.failovers === 1 ? "" : "s"}</Badge>}
           </div>
