@@ -19,10 +19,12 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/db"
 	"github.com/Soup9x/Riskwatch/internal/epg"
 	"github.com/Soup9x/Riskwatch/internal/events"
+	"github.com/Soup9x/Riskwatch/internal/notify"
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/secrets"
 	"github.com/Soup9x/Riskwatch/internal/sports"
 	"github.com/Soup9x/Riskwatch/internal/stream"
+	"github.com/Soup9x/Riskwatch/internal/transcode"
 )
 
 // testEnv is a fully wired server with an admin and their API key.
@@ -75,6 +77,13 @@ func buildEnv(t *testing.T, key string, mod func(*Options), withAdmin bool) *tes
 	mgr := stream.NewManager(stream.Options{Resolver: StreamResolver(provs.Store), Events: bus, Linger: 20 * time.Millisecond,
 		StartTimeout: 3 * time.Second})
 	t.Cleanup(mgr.Close)
+	alerts := notify.New(notify.Options{DB: conn, Box: box, Logger: quietLogger(), RetryDelay: time.Millisecond})
+	t.Cleanup(alerts.Close)
+	t.Cleanup(alerts.Start(bus))
+	tc, err := transcode.NewStore(ctx, conn, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Schedule APIs point at a server that knows nothing, so tests never
 	// reach the network.
 	dead := httptest.NewServer(http.NotFoundHandler())
@@ -83,7 +92,7 @@ func buildEnv(t *testing.T, key string, mod func(*Options), withAdmin bool) *tes
 		ESPNBaseURL: dead.URL, TheSportsDBBaseURL: dead.URL})
 	t.Cleanup(sportsSvc.Close)
 	opts := Options{Logger: quietLogger(), DB: conn, Providers: provs, Channels: chans, EPG: guide, Auth: users,
-		Streams: mgr, Events: bus, Sports: sportsSvc}
+		Streams: mgr, Events: bus, Notify: alerts, Transcode: tc, Sports: sportsSvc}
 	if mod != nil {
 		mod(&opts)
 	}

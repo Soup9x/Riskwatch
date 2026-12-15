@@ -10,6 +10,7 @@ import DashboardPage from "./pages/Dashboard";
 import GuidePage from "./pages/Guide";
 import GuideMatchingPage from "./pages/GuideMatching";
 import GuideSourcesPage from "./pages/GuideSources";
+import NotificationsPage from "./pages/Notifications";
 import LeaguesPage from "./pages/Leagues";
 import SignIn from "./pages/Login";
 import Placeholder from "./pages/Placeholder";
@@ -74,6 +75,7 @@ function AppRoutes() {
         <Route path="guide/sources" element={<AdminOnly><GuideSourcesPage /></AdminOnly>} />
         <Route path="guide/matching" element={<AdminOnly><GuideMatchingPage /></AdminOnly>} />
         <Route path="users" element={<AdminOnly><UsersPage /></AdminOnly>} />
+        <Route path="notifications" element={<AdminOnly><NotificationsPage /></AdminOnly>} />
         <Route path="system" element={<AdminOnly><SystemPage /></AdminOnly>} />
         <Route path="*" element={<Placeholder title="Not found" text="This page does not exist." />} />
       </Route>

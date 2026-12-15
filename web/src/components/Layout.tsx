@@ -16,6 +16,7 @@ const nav = [
   { to: "/guide/sources", label: "Guide sources", admin: true },
   { to: "/sports/leagues", label: "Sports leagues", admin: true },
   { to: "/users", label: "Users", admin: true },
+  { to: "/notifications", label: "Notifications", admin: true },
   { to: "/system", label: "System", admin: true },
 ];
 

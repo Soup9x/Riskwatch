@@ -41,6 +41,9 @@ type Config struct {
 	// and X-Forwarded-Proto headers are believed (for client IPs in rate
 	// limits and the dashboard, and for secure cookies).
 	TrustedProxies []netip.Prefix
+	// FFmpeg is the FFmpeg command or path for transcoding presets. "off"
+	// disables them. Missing FFmpeg just leaves presets unavailable.
+	FFmpeg string
 	// TheSportsDBKey is the TheSportsDB API key for sports schedules. Empty
 	// uses the free test key, which returns few events per call.
 	TheSportsDBKey string
@@ -73,6 +76,7 @@ func Load(getenv func(string) string) (Config, error) {
 		BaseURL:        strings.TrimRight(get("BASE_URL", ""), "/"),
 		SecretKey:      getenv(EnvPrefix + "SECRET_KEY"),
 		TheSportsDBKey: strings.TrimSpace(getenv(EnvPrefix + "THESPORTSDB_API_KEY")),
+		FFmpeg:         get("FFMPEG_PATH", "ffmpeg"),
 	}
 	cfg.DBPath = get("DB_PATH", filepath.Join(cfg.DataDir, "riskwatch.db"))
 

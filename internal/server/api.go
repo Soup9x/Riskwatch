@@ -13,6 +13,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/auth"
 	"github.com/Soup9x/Riskwatch/internal/channels"
 	"github.com/Soup9x/Riskwatch/internal/epg"
+	"github.com/Soup9x/Riskwatch/internal/notify"
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/secrets"
 	"github.com/Soup9x/Riskwatch/internal/sports"
@@ -69,6 +70,8 @@ func (s *server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 		cv *channels.ValidationError
 		ev *epg.ValidationError
 		av *auth.ValidationError
+		nv *notify.ValidationError
+		de *notify.DeliveryError
 		sv *sports.ValidationError
 	)
 	switch {
@@ -88,7 +91,11 @@ func (s *server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 		writeError(w, http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, sports.ErrAlreadyRefreshing):
 		writeError(w, http.StatusConflict, "refresh_running", err.Error())
-	case errors.Is(err, auth.ErrNotFound):
+	case errors.As(err, &nv):
+		writeError(w, http.StatusBadRequest, "invalid", nv.Msg)
+	case errors.As(err, &de):
+		writeError(w, http.StatusBadGateway, "delivery_failed", de.Msg)
+	case errors.Is(err, auth.ErrNotFound), errors.Is(err, notify.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, auth.ErrConflict):
 		writeError(w, http.StatusConflict, "conflict", err.Error())

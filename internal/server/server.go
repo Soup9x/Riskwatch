@@ -17,9 +17,11 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/channels"
 	"github.com/Soup9x/Riskwatch/internal/epg"
 	"github.com/Soup9x/Riskwatch/internal/events"
+	"github.com/Soup9x/Riskwatch/internal/notify"
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/sports"
 	"github.com/Soup9x/Riskwatch/internal/stream"
+	"github.com/Soup9x/Riskwatch/internal/transcode"
 )
 
 // Options are the dependencies of the HTTP server.
@@ -43,6 +45,12 @@ type Options struct {
 	Sports *sports.Service
 	// Events receives sign-in and user events and feeds the dashboard.
 	Events *events.Bus
+	// Notify sends admin notifications (M7). Nil makes its routes answer 503.
+	Notify *notify.Service
+	// FFmpeg and Transcode describe transcoding presets. A nil Transcode
+	// store makes /transcode answer 503 and apps get original streams.
+	FFmpeg    transcode.Info
+	Transcode *transcode.Store
 	// BaseURL overrides the scheme and host used in output URLs.
 	BaseURL string
 	// TrustedProxies may set forwarding headers.
@@ -60,6 +68,9 @@ type server struct {
 	auth           *auth.Store
 	streams        *stream.Manager
 	events         *events.Bus
+	notify         *notify.Service
+	ffmpeg         transcode.Info
+	transcode      *transcode.Store
 	sports         *sports.Service
 	baseURL        string
 	trustedProxies []netip.Prefix
@@ -83,7 +94,7 @@ func New(opts Options) http.Handler {
 		now = time.Now
 	}
 	s := &server{log: opts.Logger, db: opts.DB, providers: opts.Providers, channels: opts.Channels, epg: opts.EPG,
-		auth: opts.Auth, streams: opts.Streams, events: opts.Events, sports: opts.Sports, baseURL: opts.BaseURL, trustedProxies: opts.TrustedProxies,
+		auth: opts.Auth, streams: opts.Streams, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, baseURL: opts.BaseURL, trustedProxies: opts.TrustedProxies,
 		started: now(), now: now}
 	s.loginLimit, s.tokenLimit = newLimiters(now)
 
@@ -127,6 +138,8 @@ func (s *server) routesV1(r chi.Router) {
 			r.Post("/auth/logout", s.handleLogout)
 			r.Get("/me", s.handleMe)
 			r.Put("/me/password", s.handleChangePassword)
+			r.With(adminWrites, s.requireTranscode).Get("/transcode", s.handleGetTranscode)
+			r.With(adminWrites, s.requireTranscode).Patch("/transcode", s.handleUpdateTranscode)
 			r.Get("/me/outputs", s.handleMyOutputs)
 			r.Post("/me/outputs/rotate", s.handleRotateMyOutputs)
 			r.Get("/me/api-keys", s.handleListAPIKeys)
@@ -143,6 +156,7 @@ func (s *server) routesV1(r chi.Router) {
 				r.Post("/users/{id}/outputs/rotate", s.handleRotateUserOutputs)
 				r.Get("/dashboard", s.handleDashboard)
 				r.Delete("/dashboard/viewers/{id}", s.handleKickViewer)
+				r.With(s.requireNotify).Group(s.routesNotify)
 			})
 
 			r.Group(func(r chi.Router) {

@@ -33,6 +33,17 @@ tags:
     description: User management (admins only).
   - name: dashboard
     description: Live streams, provider connections and recent events (admins only).
+  - name: transcode
+    description: >
+      Optional FFmpeg transcoding presets. Available when FFmpeg is installed
+      (the riskwatch FFmpeg image). Client stream and playlist URLs accept
+      ?preset=<name>; playlists pass it on to every stream URL.
+  - name: notifications
+    description: >
+      Admin notifications to Discord webhooks, ntfy, Gotify and generic
+      webhooks (admins only). Each destination picks topics; identical
+      notifications are sent once per dedup window and each destination is
+      rate limited, with suppressed ones summarised.
   - name: sports
     description: >
       Sports schedules (M4): leagues followed from ESPN, TheSportsDB or your
@@ -427,14 +438,23 @@ paths:
         shared-connection proxy, so failover, provider limits and the caller's
         stream limit apply, and the viewer shows on the dashboard as output
         "browser". The response lasts as long as playback; it has no timeout.
-        Any signed-in user may watch. Nothing is ever recorded.
+        Any signed-in user may watch. Nothing is ever recorded. With
+        ?preset= (see GET /transcode) the stream goes through FFmpeg first,
+        e.g. "browser" for MPEG-2 channels; one FFmpeg per channel and preset
+        is shared by everyone watching it.
+      parameters:
+        - $ref: "#/components/parameters/Preset"
       responses:
         "200":
           description: Endless MPEG-TS stream.
           content:
             video/mp2t:
               schema: { type: string, format: binary }
-        "400": { $ref: "#/components/responses/BadRequest" }
+        "400":
+          description: Invalid id or unknown preset (unknown_preset).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404":
@@ -452,8 +472,16 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "501":
+          description: The preset needs FFmpeg (or an encoder) this server doesn't have (transcode_unavailable).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503":
-          description: Every provider of the channel is at its connection limit (provider_limit).
+          description: >
+            Every provider of the channel is at its connection limit
+            (provider_limit), or the server is already transcoding as many
+            channels as allowed (transcode_limit).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -1003,6 +1031,34 @@ paths:
       responses:
         "204": { description: Changed. }
         "400": { $ref: "#/components/responses/BadRequest" }
+  /transcode:
+    get:
+      operationId: getTranscode
+      tags: [transcode]
+      summary: FFmpeg status, presets and transcoding settings
+      responses:
+        "200":
+          description: Status. Any signed-in user may read it (the player uses it).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TranscodeStatus" }
+    patch:
+      operationId: updateTranscode
+      tags: [transcode]
+      summary: Change transcoding settings (admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TranscodeSettingsInput" }
+      responses:
+        "200":
+          description: Updated status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TranscodeStatus" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /me/outputs:
     get:
       operationId: getMyOutputs
@@ -1180,6 +1236,114 @@ paths:
       responses:
         "204": { description: Disconnected. }
         "404": { $ref: "#/components/responses/NotFound" }
+  /notifications/topics:
+    get:
+      operationId: listNotificationTopics
+      tags: [notifications]
+      summary: Topics a destination can subscribe to
+      responses:
+        "200":
+          description: Every topic, grouped for display, in catalog order.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/NotificationTopic" }
+  /notifications/destinations:
+    get:
+      operationId: listNotificationDestinations
+      tags: [notifications]
+      summary: List notification destinations
+      responses:
+        "200":
+          description: All destinations by name. URLs and tokens are never returned.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/NotificationDestination" }
+    post:
+      operationId: createNotificationDestination
+      tags: [notifications]
+      summary: Add a notification destination
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotificationDestinationInput" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationDestination" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /notifications/destinations/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getNotificationDestination
+      tags: [notifications]
+      summary: Get a notification destination
+      responses:
+        "200":
+          description: The destination.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationDestination" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateNotificationDestination
+      tags: [notifications]
+      summary: Change a notification destination
+      description: Omitted fields are kept, including the write-only URL, token and secret.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotificationDestinationInput" }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationDestination" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      operationId: deleteNotificationDestination
+      tags: [notifications]
+      summary: Delete a notification destination
+      responses:
+        "204": { description: Deleted. }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /notifications/destinations/{id}/test:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: testNotificationDestination
+      tags: [notifications]
+      summary: Send a test notification now
+      description: Ignores topics, dedup and the rate limit. The outcome is also stored as last_sent_at / last_error.
+      responses:
+        "200":
+          description: Delivered.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [sent] }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "502":
+          description: The destination refused or could not be reached (code delivery_failed).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /sports/events:
     get:
       operationId: listSportsEvents
@@ -1434,6 +1598,11 @@ components:
       name: q
       in: query
       description: Search words; all must match, in any order, ignoring punctuation.
+      schema: { type: string }
+    Preset:
+      name: preset
+      in: query
+      description: Transcoding preset name, or "original". See GET /transcode.
       schema: { type: string }
     Limit:
       name: limit
@@ -2049,10 +2218,11 @@ components:
         bytes_out: { type: integer, format: int64 }
     ActiveStream:
       type: object
-      required: [channel_id, channel_name, stream_id, stream_name, provider_id, provider_name, started_at, bytes_in, failovers, lingering, viewers]
+      required: [channel_id, channel_name, preset, stream_id, stream_name, provider_id, provider_name, started_at, bytes_in, failovers, lingering, viewers]
       properties:
         channel_id: { type: integer, format: int64 }
         channel_name: { type: string }
+        preset: { type: string, description: 'Transcoding preset of this relay; "" for the original stream.' }
         stream_id: { type: integer, format: int64 }
         stream_name: { type: string, description: The provider's raw stream name. }
         provider_id: { type: integer, format: int64 }
@@ -2104,6 +2274,83 @@ components:
             users: { type: integer }
             viewers: { type: integer }
         events: { type: array, items: { $ref: "#/components/schemas/Event" } }
+    TranscodePreset:
+      type: object
+      required: [name, label, description, heavy, needs, available]
+      properties:
+        name: { type: string, example: browser }
+        label: { type: string }
+        description: { type: string }
+        heavy: { type: boolean, description: Re-encodes video (about one CPU core per channel). }
+        needs: { type: array, items: { type: string }, description: FFmpeg encoders it uses. }
+        available: { type: boolean, description: This server's FFmpeg can run it. }
+    FFmpegInfo:
+      type: object
+      required: [available, version, encoders, problem]
+      properties:
+        available: { type: boolean }
+        version: { type: string }
+        encoders: { type: array, items: { type: string } }
+        problem: { type: string, description: Why FFmpeg isn't available. }
+    TranscodeStatus:
+      type: object
+      required: [ffmpeg, presets, default_preset, max_sessions, active]
+      properties:
+        ffmpeg: { $ref: "#/components/schemas/FFmpegInfo" }
+        presets: { type: array, items: { $ref: "#/components/schemas/TranscodePreset" } }
+        default_preset: { type: string, description: 'Preset for app outputs (M3U, Xtream, HDHomeRun) when a URL names none; "" plays originals.' }
+        max_sessions: { type: integer, description: Concurrent FFmpeg processes allowed; 0 is unlimited. }
+        active: { type: integer, description: FFmpeg processes running now. }
+    TranscodeSettingsInput:
+      type: object
+      properties:
+        default_preset: { type: string, description: 'A preset name, or "" / "original" for none.' }
+        max_sessions: { type: integer, minimum: 0, maximum: 64 }
+    NotificationKind:
+      type: string
+      enum: [discord, ntfy, gotify, webhook]
+    NotificationTopic:
+      type: object
+      required: [key, label, group, default]
+      properties:
+        key: { type: string, example: stream.started }
+        label: { type: string }
+        group: { type: string, description: "Streams, Limits, Sync, Security; later milestones add Sports." }
+        default: { type: boolean, description: Preselected for new destinations. }
+    NotificationDestination:
+      type: object
+      required: [id, name, kind, enabled, target, has_token, has_secret, topics, dedup_minutes, rate_per_minute,
+        last_sent_at, last_error, last_error_at, created_at, updated_at]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        kind: { $ref: "#/components/schemas/NotificationKind" }
+        enabled: { type: boolean }
+        target: { type: string, description: Host notifications are posted to. }
+        has_token: { type: boolean }
+        has_secret: { type: boolean }
+        topics: { type: array, items: { type: string } }
+        dedup_minutes: { type: integer }
+        rate_per_minute: { type: integer }
+        last_sent_at: { type: [string, "null"], format: date-time }
+        last_error: { type: string }
+        last_error_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    NotificationDestinationInput:
+      type: object
+      properties:
+        name: { type: string, maxLength: 100 }
+        kind: { $ref: "#/components/schemas/NotificationKind" }
+        enabled: { type: boolean }
+        url: { type: string, description: "Webhook URL (discord, webhook). Write-only." }
+        server: { type: string, description: "Server URL (ntfy, default https://ntfy.sh; gotify). Write-only." }
+        topic: { type: string, description: "ntfy topic. Write-only." }
+        token: { type: string, description: "ntfy access token (optional) or Gotify application token. Write-only." }
+        secret: { type: string, description: "Generic webhook signing secret (optional): bodies are signed as X-Riskwatch-Signature: sha256=<hex HMAC>. Write-only." }
+        topics: { type: array, items: { type: string }, description: Topic keys; defaults to the default topics. }
+        dedup_minutes: { type: integer, minimum: 0, maximum: 1440, default: 10 }
+        rate_per_minute: { type: integer, minimum: 1, maximum: 60, default: 10 }
     Error:
       type: object
       required: [error]

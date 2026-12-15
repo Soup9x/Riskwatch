@@ -6,6 +6,8 @@ import type {
   GuideMappingInput,
   GuideSettingsInput,
   GuideSourceInput,
+  NotificationDestinationInput,
+  TranscodeSettingsInput,
   LeagueInput,
   ProviderInput,
   SyncRuleInput,
@@ -562,6 +564,71 @@ export function useKickViewer() {
   return useMutation({
     mutationFn: async (id: number) => unwrap(await api.DELETE("/dashboard/viewers/{id}", { params: { path: { id } } })),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["dashboard"] }),
+  });
+}
+
+// ---- Notifications (admin) ----
+
+export function useNotificationTopics() {
+  return useQuery({
+    queryKey: ["notification-topics"],
+    queryFn: async () => unwrap(await api.GET("/notifications/topics")),
+    staleTime: Infinity,
+  });
+}
+
+export function useNotificationDestinations() {
+  return useQuery({
+    queryKey: ["notification-destinations"],
+    queryFn: async () => unwrap(await api.GET("/notifications/destinations")),
+  });
+}
+
+export function useSaveNotificationDestination() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, input }: { id?: number; input: NotificationDestinationInput }) =>
+      id
+        ? unwrap(await api.PATCH("/notifications/destinations/{id}", { params: { path: { id } }, body: input }))
+        : unwrap(await api.POST("/notifications/destinations", { body: input })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["notification-destinations"] }),
+  });
+}
+
+export function useDeleteNotificationDestination() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: number) =>
+      unwrap(await api.DELETE("/notifications/destinations/{id}", { params: { path: { id } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["notification-destinations"] }),
+  });
+}
+
+export function useTestNotificationDestination() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: number) =>
+      unwrap(await api.POST("/notifications/destinations/{id}/test", { params: { path: { id } } })),
+    // The outcome is stored on the destination either way.
+    onSettled: () => qc.invalidateQueries({ queryKey: ["notification-destinations"] }),
+  });
+}
+
+// ---- Transcoding ----
+
+export function useTranscode() {
+  return useQuery({
+    queryKey: ["transcode"],
+    queryFn: async () => unwrap(await api.GET("/transcode")),
+    staleTime: 60_000,
+  });
+}
+
+export function useUpdateTranscode() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: TranscodeSettingsInput) => unwrap(await api.PATCH("/transcode", { body: input })),
+    onSuccess: (data) => qc.setQueryData(["transcode"], data),
   });
 }
 
