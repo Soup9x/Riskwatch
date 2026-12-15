@@ -7,6 +7,7 @@ import { floorTo, formatClock, formatDay, formatRange, isAiring, MINUTE, place, 
 import { playLinks } from "../lib/play";
 import { useDebounced } from "../lib/useDebounced";
 import { useUser } from "../lib/user";
+import { WatchButton } from "../components/WatchButton";
 
 const HOURS = 6;
 const PX_PER_MIN = 4;
@@ -60,7 +61,7 @@ export default function GuidePage() {
         title="Guide"
         subtitle={
           <>
-            What&apos;s on, in your time zone. Selecting a programme only shows its details; Riskwatch never records.{" "}
+            What&apos;s on, in your time zone. Select a channel to watch it live, or a programme for its details; Riskwatch never records.{" "}
             <Link to="/guide/matching" className="text-fg underline decoration-border underline-offset-2 hover:decoration-muted">
               Fix a channel&apos;s guide
             </Link>
@@ -169,8 +170,11 @@ function Row({ row, start, end, now, onOpen }: { row: GuideRow; start: Date; end
         title={row.guide_channel_name ? `Guide: ${row.guide_channel_name}` : undefined}
       >
         <span className="w-8 shrink-0 text-right text-xs tabular-nums text-muted">{row.number ?? ""}</span>
-        <Logo src={row.logo_url} name={row.name} />
-        <span className="min-w-0 truncate text-sm">{row.name}</span>
+        <Link to={`/watch/${row.channel_id}`} className="group flex min-w-0 items-center gap-2" title={`Watch ${row.name} live`}>
+          <Logo src={row.logo_url} name={row.name} />
+          <span className="min-w-0 truncate text-sm group-hover:underline">{row.name}</span>
+          <span className="hidden shrink-0 text-xs text-accent group-hover:inline">▶</span>
+        </Link>
       </div>
       <div className="relative flex-1">
         {row.effective === "none" && <span className="absolute inset-y-0 left-3 flex items-center text-xs text-muted">No guide</span>}
@@ -217,21 +221,24 @@ function Row({ row, start, end, now, onOpen }: { row: GuideRow; start: Date; end
   );
 }
 
-/** WatchChannel plays the channel now in an external player. There is no
- * DVR: nothing here ever schedules or offers a recording. */
+/** WatchChannel plays the channel now, in the browser or an external
+ * player. There is no DVR: nothing here ever schedules or offers a
+ * recording. */
 function WatchChannel({ channelId }: { channelId: number }) {
   const out = useMyOutputs();
-  if (!out.data) return null;
-  const links = playLinks(out.data.stream_url_template, channelId);
+  const links = out.data ? playLinks(out.data.stream_url_template, channelId) : null;
   return (
     <div className="mt-2 flex flex-col gap-2 border-t border-border pt-3">
-      <div className="flex items-center gap-2">
-        <a href={links.playlist} className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-1 text-sm font-medium text-white hover:bg-accent/85">
-          ▶ Watch in player
-        </a>
-        <span className="text-xs text-muted">Opens the live channel in VLC, IINA, mpv or similar.</span>
+      <div className="flex flex-wrap items-center gap-2">
+        <WatchButton channelId={channelId} />
+        {links && (
+          <a href={links.playlist} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-panel-hover px-2.5 py-1 text-sm font-medium hover:bg-border">
+            Open in external player
+          </a>
+        )}
       </div>
-      <CopyField label="Stream URL" value={links.stream} />
+      <span className="text-xs text-muted">Watch plays live in this page. The external player option opens VLC, IINA, mpv or similar.</span>
+      {links && <CopyField label="Stream URL" value={links.stream} />}
     </div>
   );
 }

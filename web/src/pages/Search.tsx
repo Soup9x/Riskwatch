@@ -3,7 +3,9 @@ import { Link, useSearchParams } from "react-router";
 import { useSaveChannel, useSearch } from "../api/queries";
 import type { Stream } from "../api/types";
 import { Badge, Button, Empty, ErrorText, Highlight, Input, Logo, PageHeader } from "../components/ui";
+import { WatchButton } from "../components/WatchButton";
 import { useDebounced } from "../lib/useDebounced";
+import { useUser } from "../lib/user";
 
 export default function SearchPage() {
   const [params, setParams] = useSearchParams();
@@ -28,6 +30,7 @@ export default function SearchPage() {
     if (q.trim() !== urlQ) setQ(urlQ);
   }
 
+  const isAdmin = useUser().role === "admin";
   const data = result.data;
   return (
     <section>
@@ -51,8 +54,11 @@ export default function SearchPage() {
             {data.channels.length === 0 && <p className="text-sm text-muted">No channels match.</p>}
             <ul className="flex flex-col gap-1">
               {data.channels.map((c) => (
-                <li key={c.id}>
-                  <Link to={`/channels?channel=${c.id}`} className="flex items-center gap-2 rounded-md border border-border bg-panel px-3 py-2 hover:bg-panel-hover">
+                <li key={c.id} className="flex items-center gap-2 rounded-md border border-border bg-panel pr-2 hover:bg-panel-hover">
+                  <Link
+                    to={isAdmin ? `/channels?channel=${c.id}` : `/watch/${c.id}`}
+                    className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2"
+                  >
                     <span className="w-10 text-right text-xs tabular-nums text-muted">{c.number ?? "—"}</span>
                     <Logo src={c.logo_url} name={c.name} />
                     <span className="min-w-0 flex-1 truncate font-medium">
@@ -63,6 +69,7 @@ export default function SearchPage() {
                       {c.active_stream_count} stream{c.active_stream_count === 1 ? "" : "s"}
                     </Badge>
                   </Link>
+                  {c.enabled && c.active_stream_count > 0 && <WatchButton channelId={c.id} compact />}
                 </li>
               ))}
             </ul>

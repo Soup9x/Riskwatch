@@ -47,7 +47,7 @@ type Viewer struct {
 	MaxStreams int // 0 means unlimited
 	ClientIP   string
 	UserAgent  string
-	Output     string // which output the request came through (m3u, xtream, hdhr, ui)
+	Output     string // which output the request came through (m3u, xtream, hdhr, ui, browser)
 }
 
 // Errors returned by Open.

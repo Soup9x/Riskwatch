@@ -17,6 +17,7 @@ import RulesPage from "./pages/Rules";
 import SearchPage from "./pages/Search";
 import SystemPage from "./pages/System";
 import UsersPage from "./pages/Users";
+import WatchPage from "./pages/Watch";
 
 export default function App() {
   const status = useAuthStatus();
@@ -60,6 +61,7 @@ function AppRoutes() {
         />
         <Route path="search" element={<SearchPage />} />
         <Route path="guide" element={<GuidePage />} />
+        <Route path="watch/:id" element={<WatchPage />} />
         <Route path="account" element={<AccountPage />} />
         <Route path="dashboard" element={<AdminOnly><DashboardPage /></AdminOnly>} />
         <Route path="channels" element={<AdminOnly><ChannelsPage /></AdminOnly>} />

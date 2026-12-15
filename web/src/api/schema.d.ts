@@ -283,6 +283,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/channels/{id}/watch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Play a channel live in the browser
+         * @description Streams the channel as live MPEG-TS for the built-in web player (which remuxes it in the browser, so no FFmpeg is needed). It goes through the shared-connection proxy, so failover, provider limits and the caller's stream limit apply, and the viewer shows on the dashboard as output "browser". The response lasts as long as playback; it has no timeout. Any signed-in user may watch. Nothing is ever recorded.
+         */
+        get: operations["watchChannel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/channel-groups": {
         parameters: {
             query?: never;
@@ -1480,7 +1502,7 @@ export interface components {
             username: string;
             client_ip: string;
             user_agent: string;
-            /** @description m3u, xtream, hdhr or ui */
+            /** @description m3u, xtream, hdhr, ui or browser (the built-in web player) */
             output: string;
             /** Format: date-time */
             started_at: string;
@@ -2135,6 +2157,67 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    watchChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Endless MPEG-TS stream. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp2t": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Channel not found or disabled (not_found), or it has no active streams (no_streams). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description You are already watching as many streams as your account allows (user_limit). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No stream of the channel could be opened (stream_unavailable). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Every provider of the channel is at its connection limit (provider_limit). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listChannelGroups: {

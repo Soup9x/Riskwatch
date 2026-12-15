@@ -198,6 +198,14 @@ func (s *server) routesV1(r chi.Router) {
 		r.With(s.requireCatalog).Post("/providers/{id}/upload", s.handleUploadProvider)
 		r.With(s.requireGuide).Post("/guide/sources/{id}/upload", s.handleUploadGuideSource)
 	})
+
+	// The browser player streams for as long as someone watches, so its
+	// route has no timeout. Viewers may watch; their stream limit applies.
+	r.Group(func(r chi.Router) {
+		r.Use(s.authenticate)
+		r.Use(s.requireCatalog)
+		r.Get("/channels/{id}/watch", s.handleWatch)
+	})
 }
 
 // requireAuthStore answers 503 when users are not wired.

@@ -14,6 +14,7 @@ import {
 } from "../api/queries";
 import type { Channel, ChannelGroup, ChannelInput, ChannelStream, Stream } from "../api/types";
 import { Badge, Button, Checkbox, Drawer, Empty, ErrorText, Field, Highlight, Input, Logo, PageHeader, Select } from "../components/ui";
+import { WatchButton } from "../components/WatchButton";
 import { move, toggle } from "../lib/order";
 import { useDebounced } from "../lib/useDebounced";
 
@@ -155,6 +156,11 @@ function ChannelRow({ c, query, checked, onCheck, onOpen }: { c: Channel; query:
             </span>
           )}
           {!c.enabled && <Badge>disabled</Badge>}
+          {c.enabled && c.active_stream_count > 0 && (
+            <span className="ml-auto">
+              <WatchButton channelId={c.id} compact />
+            </span>
+          )}
         </div>
       </td>
       <td className="px-2 py-1.5 text-muted">{c.group_name || "—"}</td>

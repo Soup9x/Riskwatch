@@ -4,7 +4,7 @@
 
 It ships as one small Docker image: one port, one `/data` volume, no Postgres, Redis or worker containers.
 
-> **Status: early development (milestone M3).** You can add providers, build a channel list with a TV guide, sign in with local accounts, and watch through any IPTV app, Plex, Jellyfin or Emby via M3U, XMLTV, the Xtream Codes API or a virtual HDHomeRun tuner. The sports features land in the milestones below.
+> **Status: early development (milestone M3).** You can add providers, build a channel list with a TV guide, sign in with local accounts, watch live in the browser, and watch through any IPTV app, Plex, Jellyfin or Emby via M3U, XMLTV, the Xtream Codes API or a virtual HDHomeRun tuner. The sports features land in the milestones below.
 
 Riskwatch manages streams you are already entitled to. It does not include, link to or recommend any provider or playlist.
 
@@ -76,7 +76,7 @@ Everything is set by environment variables, and every one has a default.
 2. **Users** (admins): add people as *viewer* (guide, search and their own client URLs) or *admin* (everything). Set how many streams each may watch at once. Disabling a user or resetting their password signs them out and stops their streams. The last admin can't be removed or demoted.
 3. **Your account** shows your client URLs: an **M3U playlist**, an **XMLTV guide**, an **HDHomeRun tuner** address for Plex, Jellyfin, Emby or Channels, and **Xtream Codes** login details (server, your username, and a generated password that is *not* your sign-in password). Every URL carries your private token; *Revoke and regenerate* invalidates all of them at once (admins can do this for anyone). You can also create **API keys** for scripts (`Authorization: Bearer rwk_…`).
 4. **Streaming**: every client is served through Riskwatch's proxy. Viewers of the same channel share one connection to the provider. If a stream fails or stalls, Riskwatch moves to the channel's next stream (possibly from another provider). Each provider's *max connections* is respected; a connection left idle by someone who just stopped watching is handed over to the next channel rather than blocking it. HLS (`.m3u8`) sources are passed through as MPEG-TS; encrypted or fMP4 HLS needs the transcoding presets coming in M7.
-5. **Guide → programme → Watch in player** opens the live channel in VLC, IINA, mpv or similar. There is no DVR and nothing ever asks to record.
+5. **Watch in the browser**: the **▶ Watch** button (on the Guide, Search and Channels pages, or a channel's name in the Guide) plays the channel live in the page, with what's on now and next. It goes through the same proxy, so failover, provider limits and the user's stream limit apply, and it shows on the dashboard as *web player*. Leaving the page stops the stream. No FFmpeg is needed: the browser remuxes the MPEG-TS itself ([mpegts.js](https://github.com/xqq/mpegts.js)). It plays H.264 or H.265 video with AAC, MP3 or Opus audio (H.265 and AC-3 only where the browser supports them); MPEG-2 video can't play in browsers, so for those channels use **Open in external player**, which opens VLC, IINA, mpv or similar. There is no DVR and nothing ever asks to record.
 6. **Dashboard** (admins) shows who is watching what, through which app and from where, each provider's connections in use, and recent activity: streams starting and stopping, failovers, limits being hit, playlist and guide refresh results, failed sign-ins. You can disconnect a viewer from there. These events are what the M7 notifications (Discord, ntfy, webhooks) will send.
 
 **Security notes.** Passwords are stored as PBKDF2-SHA256 hashes; session cookies are HttpOnly and SameSite=Lax (and Secure over HTTPS); signed-in writes from another site are refused. After 10 failed sign-ins from one IP (or 20 for one username) in 15 minutes, sign-in is blocked until the window ends. Output tokens never appear in logs. Behind Cloudflare Access or another proxy, keep `RISKWATCH_TRUSTED_PROXIES` covering only that proxy so client IPs can't be spoofed. Clients such as Plex can't pass Cloudflare Access's login, so give their URLs a bypass rule (they carry their own token) or point them at the LAN address.
@@ -139,6 +139,7 @@ See [`CLAUDE.md`](CLAUDE.md) for the code layout and conventions.
 | **M1** ✅ | Providers (M3U and Xtream ingest, last-known-good snapshots, diffs, encrypted credentials), channel manager, sync rules, search |
 | **M2** ✅ | EPG: streaming XMLTV import, auto-matching with confidence, overrides, dummy EPG, guide grid |
 | **M3** ✅ | Outputs (M3U, XMLTV, Xtream Codes API, HDHomeRun), shared-connection stream proxy with failover, users and API keys, dashboard |
+| **Player** ✅ | Built-in browser player (live only, no FFmpeg), Watch buttons across the UI |
 | M4 | Sports data: ESPN, TheSportsDB and provider-derived schedule sources |
 | M5 | Event matcher and auto-created event channels |
 | M6 | Sports UI: Live Events, My Teams, Where to watch, spoiler-free scores, racing and golf sessions, calendar and iCal |

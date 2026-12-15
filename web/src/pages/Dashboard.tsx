@@ -113,7 +113,7 @@ function StreamRow({ s, now }: { s: ActiveStream; now: Date }) {
               <span className="min-w-0 truncate">
                 <span className="font-medium text-fg">{v.username}</span>{" "}
                 <span className="text-muted" title={v.user_agent}>
-                  via {v.output} from {v.client_ip} · {formatDuration(sinceSeconds(v.started_at, now))} · {formatBytes(v.bytes_out)}
+                  via {v.output === "browser" ? "web player" : v.output} from {v.client_ip} · {formatDuration(sinceSeconds(v.started_at, now))} · {formatBytes(v.bytes_out)}
                 </span>
               </span>
               <Button variant="ghost" onClick={() => kick.mutate(v.id)} title="Disconnect this viewer">

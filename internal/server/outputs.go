@@ -196,12 +196,17 @@ func (s *server) handleTokenStream(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("from") == "ui" {
 		output = "ui"
 	}
-	s.serveStream(w, r, outputUser(r.Context()), id, output)
+	s.serveStream(w, r, outputUser(r.Context()), id, output, false)
 }
 
 // serveStream proxies a channel to the client through the shared relay.
-func (s *server) serveStream(w http.ResponseWriter, r *http.Request, u auth.User, channelID int64, output string) {
+// apiErrors answers failures as /api/v1 JSON errors instead of plain text.
+func (s *server) serveStream(w http.ResponseWriter, r *http.Request, u auth.User, channelID int64, output string, apiErrors bool) {
 	if s.streams == nil {
+		if apiErrors {
+			notConfigured(w, "the stream proxy")
+			return
+		}
 		http.Error(w, "the stream proxy is not configured", http.StatusServiceUnavailable)
 		return
 	}
@@ -215,15 +220,21 @@ func (s *server) serveStream(w http.ResponseWriter, r *http.Request, u auth.User
 		ClientIP: s.clientIP(r), UserAgent: r.UserAgent(), Output: output,
 	})
 	if err != nil {
-		code := http.StatusBadGateway
+		code, apiCode := http.StatusBadGateway, "stream_unavailable"
 		switch {
-		case errors.Is(err, stream.ErrNotFound), errors.Is(err, stream.ErrNoSources):
-			code = http.StatusNotFound
+		case errors.Is(err, stream.ErrNotFound):
+			code, apiCode = http.StatusNotFound, "not_found"
+		case errors.Is(err, stream.ErrNoSources):
+			code, apiCode = http.StatusNotFound, "no_streams"
 		case errors.Is(err, stream.ErrUserLimit):
-			code = http.StatusTooManyRequests
+			code, apiCode = http.StatusTooManyRequests, "user_limit"
 		case errors.Is(err, stream.ErrProviderLimit):
-			code = http.StatusServiceUnavailable
+			code, apiCode = http.StatusServiceUnavailable, "provider_limit"
 		case r.Context().Err() != nil:
+			return
+		}
+		if apiErrors {
+			writeError(w, code, apiCode, err.Error())
 			return
 		}
 		http.Error(w, err.Error(), code)
@@ -371,7 +382,7 @@ func (s *server) handleHDHRTune(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, c := range chans {
 		if c.Number == n {
-			s.serveStream(w, r, outputUser(r.Context()), c.ID, "hdhr")
+			s.serveStream(w, r, outputUser(r.Context()), c.ID, "hdhr", false)
 			return
 		}
 	}
@@ -620,5 +631,5 @@ func (s *server) handleXtreamStream(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.serveStream(w, r, u, id, "xtream")
+	s.serveStream(w, r, u, id, "xtream", false)
 }
