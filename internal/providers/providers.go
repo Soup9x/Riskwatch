@@ -441,3 +441,16 @@ func CheckKey(ctx context.Context, db *sql.DB, box *secrets.Box, now time.Time) 
 	_, err = box.Open(sealed)
 	return err
 }
+
+// GuideURL returns the XMLTV guide URL published by an Xtream Codes provider
+// and the provider's user agent. The URL embeds credentials: never log it.
+func (st *Store) GuideURL(ctx context.Context, id int64) (guideURL, userAgent string, err error) {
+	kind, ua, c, err := st.loadCreds(ctx, id)
+	if err != nil {
+		return "", "", err
+	}
+	if kind != KindXtream {
+		return "", "", invalid("only Xtream Codes providers publish a guide; add the M3U provider's XMLTV URL as its own source")
+	}
+	return xtream.GuideURL(c.account()), ua, nil
+}

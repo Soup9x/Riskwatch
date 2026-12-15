@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/Soup9x/Riskwatch/internal/channels"
+	"github.com/Soup9x/Riskwatch/internal/epg"
 	"github.com/Soup9x/Riskwatch/internal/providers"
 )
 
@@ -26,6 +27,8 @@ type Options struct {
 	// handlers (they answer 503), which keeps small tests simple.
 	Providers *providers.Service
 	Channels  *channels.Store
+	// EPG backs the M2 guide API. Nil makes those routes answer 503.
+	EPG *epg.Service
 	// Now is overridable for tests.
 	Now func() time.Time
 }
@@ -35,6 +38,7 @@ type server struct {
 	db        *sql.DB
 	providers *providers.Service
 	channels  *channels.Store
+	epg       *epg.Service
 	started   time.Time
 	now       func() time.Time
 }
@@ -45,7 +49,7 @@ func New(opts Options) http.Handler {
 	if now == nil {
 		now = time.Now
 	}
-	s := &server{log: opts.Logger, db: opts.DB, providers: opts.Providers, channels: opts.Channels, started: now(), now: now}
+	s := &server{log: opts.Logger, db: opts.DB, providers: opts.Providers, channels: opts.Channels, epg: opts.EPG, started: now(), now: now}
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -91,35 +95,75 @@ func (s *server) routesV1(r chi.Router) {
 			r.Get("/streams", s.handleListStreams)
 			r.Get("/search", s.handleSearch)
 
-			r.Get("/channels", s.handleListChannels)
-			r.Post("/channels", s.handleCreateChannel)
-			r.Post("/channels/bulk", s.handleBulkChannels)
-			r.Get("/channels/{id}", s.handleGetChannel)
-			r.Patch("/channels/{id}", s.handleUpdateChannel)
-			r.Delete("/channels/{id}", s.handleDeleteChannel)
-			r.Put("/channels/{id}/streams", s.handleSetChannelStreams)
+			r.Group(func(r chi.Router) {
+				r.Use(s.markGuideDirty)
+				s.routesChannels(r)
+			})
+		})
 
-			r.Get("/channel-groups", s.handleListGroups)
-			r.Post("/channel-groups", s.handleCreateGroup)
-			r.Patch("/channel-groups/{id}", s.handleUpdateGroup)
-			r.Delete("/channel-groups/{id}", s.handleDeleteGroup)
-
-			r.Get("/sync-rules", s.handleListRules)
-			r.Post("/sync-rules", s.handleCreateRule)
-			r.Post("/sync-rules/preview", s.handlePreviewRule)
-			r.Post("/sync-rules/apply", s.handleApplyRules)
-			r.Get("/sync-rules/{id}", s.handleGetRule)
-			r.Patch("/sync-rules/{id}", s.handleUpdateRule)
-			r.Delete("/sync-rules/{id}", s.handleDeleteRule)
+		r.Group(func(r chi.Router) {
+			r.Use(s.requireGuide)
+			r.Get("/guide", s.handleGuide)
+			r.Get("/guide/sources", s.handleListGuideSources)
+			r.Post("/guide/sources", s.handleCreateGuideSource)
+			r.Get("/guide/sources/{id}", s.handleGetGuideSource)
+			r.Patch("/guide/sources/{id}", s.handleUpdateGuideSource)
+			r.Delete("/guide/sources/{id}", s.handleDeleteGuideSource)
+			r.Post("/guide/sources/{id}/refresh", s.handleRefreshGuideSource)
+			r.Get("/guide/sources/{id}/refreshes", s.handleListGuideRefreshes)
+			r.Get("/guide/channels", s.handleListGuideChannels)
+			r.Get("/guide/mappings", s.handleListMappings)
+			r.Post("/guide/match", s.handleRunMatch)
+			r.Get("/guide/settings", s.handleGetGuideSettings)
+			r.Patch("/guide/settings", s.handleUpdateGuideSettings)
+			r.Get("/channels/{id}/guide", s.handleGetChannelGuide)
+			r.Put("/channels/{id}/guide", s.handleSetChannelGuide)
+			r.Get("/channels/{id}/guide/suggestions", s.handleChannelGuideSuggestions)
 		})
 	})
 
-	// Playlist uploads can be large and slow to send, so they get a longer
-	// timeout than the rest of the API.
+	// Playlist and guide uploads can be large and slow to send, so they get
+	// a longer timeout than the rest of the API.
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Timeout(10 * time.Minute))
-		r.Use(s.requireCatalog)
-		r.Post("/providers/{id}/upload", s.handleUploadProvider)
+		r.With(s.requireCatalog).Post("/providers/{id}/upload", s.handleUploadProvider)
+		r.With(s.requireGuide).Post("/guide/sources/{id}/upload", s.handleUploadGuideSource)
+	})
+}
+
+// routesChannels registers the channel manager routes, which can change what
+// the guide matcher sees.
+func (s *server) routesChannels(r chi.Router) {
+	r.Get("/channels", s.handleListChannels)
+	r.Post("/channels", s.handleCreateChannel)
+	r.Post("/channels/bulk", s.handleBulkChannels)
+	r.Get("/channels/{id}", s.handleGetChannel)
+	r.Patch("/channels/{id}", s.handleUpdateChannel)
+	r.Delete("/channels/{id}", s.handleDeleteChannel)
+	r.Put("/channels/{id}/streams", s.handleSetChannelStreams)
+
+	r.Get("/channel-groups", s.handleListGroups)
+	r.Post("/channel-groups", s.handleCreateGroup)
+	r.Patch("/channel-groups/{id}", s.handleUpdateGroup)
+	r.Delete("/channel-groups/{id}", s.handleDeleteGroup)
+
+	r.Get("/sync-rules", s.handleListRules)
+	r.Post("/sync-rules", s.handleCreateRule)
+	r.Post("/sync-rules/preview", s.handlePreviewRule)
+	r.Post("/sync-rules/apply", s.handleApplyRules)
+	r.Get("/sync-rules/{id}", s.handleGetRule)
+	r.Patch("/sync-rules/{id}", s.handleUpdateRule)
+	r.Delete("/sync-rules/{id}", s.handleDeleteRule)
+}
+
+// requireGuide answers 503 when the EPG service is not wired.
+func (s *server) requireGuide(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.epg == nil || s.channels == nil {
+			notConfigured(w, "the guide")
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 

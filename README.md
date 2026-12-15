@@ -4,7 +4,7 @@
 
 It ships as one small Docker image: one port, one `/data` volume, no Postgres, Redis or worker containers.
 
-> **Status: early development (milestone M1).** You can add providers and build a channel list. EPG, outputs (M3U/Xtream/HDHomeRun), the stream proxy, users and the sports features land in the milestones below. There is no login yet (users arrive in M3), so keep Riskwatch on a private network until then.
+> **Status: early development (milestone M2).** You can add providers, build a channel list and give it a TV guide. Outputs (M3U/Xtream/HDHomeRun), the stream proxy, users and the sports features land in the milestones below. There is no login yet (users arrive in M3), so keep Riskwatch on a private network until then.
 
 Riskwatch manages streams you are already entitled to. It does not include, link to or recommend any provider or playlist.
 
@@ -58,6 +58,15 @@ Everything is set by environment variables, and every one has a default.
 4. **Channels**: groups, numbering, logos, enable/disable, bulk move/renumber/delete, and several streams per channel (from any provider) in failover order. The provider's raw stream name is always shown next to each stream.
 5. **Search** (sidebar box or the Search page) finds channels and provider streams by any words in any order, ignoring punctuation: `raptors hornets` finds `NBA 01: Raptors vs Hornets 7:00 PM ET`.
 
+## Using it (M2: TV guide)
+
+1. **Guide sources** → *Add guide*: an XMLTV URL (plain or `.gz`), an uploaded XMLTV file, or an Xtream provider's own guide (its `xmltv.php`, using the credentials you already stored). Imports stream the file, so a 200 MB guide uses about as little memory as a small one. Riskwatch keeps listings from 12 hours ago to 14 days ahead.
+2. Like playlists, a guide that fails to download, isn't XMLTV, has no listings or shrinks by more than 90% never replaces the last good one (*Accept anyway* takes a real shrink). Each import is listed under *History*.
+3. **Guide matching** shows how every channel gets its guide. Riskwatch matches automatically by tvg-id (the channel's, then its streams'), then by name, ignoring things like `US:` prefixes and `HD`/`FHD`/`4K` tags. Numbers must agree, so *Sky Sports 1* never matches *Sky Sports 2* and *Channel 4 +1* never matches *Channel 4*. Each match has a confidence score; anything below the threshold (75% by default, under *Settings*) is left unmatched for you, and *Needs review* lists matches under 90%.
+4. Open a channel to see ranked suggestions with the reason for each, search every guide channel, or choose *Placeholder* or *No guide*. Your choices are never changed by re-matching. A per-channel *shift* handles +1 channels and feeds that run at a different time.
+5. Channels without guide data get **placeholder blocks** named after the channel (on by default, block length configurable), so clients never show an empty row.
+6. **Guide** is a grid in your time zone with a now-line, live and new tags, and programme details. Selecting a programme only shows its details: Riskwatch has no DVR and never asks to record.
+
 ## API
 
 REST under `/api/v1`, described in [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1). Main resources so far:
@@ -72,6 +81,10 @@ REST under `/api/v1`, described in [`api/openapi.yaml`](api/openapi.yaml) (OpenA
 | `/api/v1/channel-groups` | Channel groups |
 | `/api/v1/sync-rules` (+ `/preview`, `/apply`) | Auto-sync rules |
 | `GET /api/v1/search?q=` | Search channels and streams together |
+| `GET /api/v1/guide` | The guide grid for a time window |
+| `/api/v1/guide/sources` (+ `/{id}/refresh`, `/upload`, `/refreshes`) | XMLTV guide sources and their imports |
+| `GET /api/v1/guide/channels`, `/guide/mappings`; `POST /guide/match`; `/guide/settings` | Guide channels, per-channel mappings, re-matching and settings |
+| `/api/v1/channels/{id}/guide` (+ `/suggestions`) | A channel's guide override and ranked suggestions |
 
 ## Development
 
@@ -96,7 +109,7 @@ See [`CLAUDE.md`](CLAUDE.md) for the code layout and conventions.
 | --- | --- |
 | **M0** ✅ | Scaffold: Go layout, embedded UI, migrations, config, logging, health checks, Docker, CI |
 | **M1** ✅ | Providers (M3U and Xtream ingest, last-known-good snapshots, diffs, encrypted credentials), channel manager, sync rules, search |
-| M2 | EPG: streaming XMLTV import, auto-matching with confidence, overrides, dummy EPG |
+| **M2** ✅ | EPG: streaming XMLTV import, auto-matching with confidence, overrides, dummy EPG, guide grid |
 | M3 | Outputs (M3U, XMLTV, Xtream Codes API, HDHomeRun), shared-connection stream proxy with failover, users and API keys, dashboard |
 | M4 | Sports data: ESPN, TheSportsDB and provider-derived schedule sources |
 | M5 | Event matcher and auto-created event channels |
