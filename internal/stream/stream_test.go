@@ -338,6 +338,12 @@ func TestParsePlaylist(t *testing.T) {
 	}{
 		{"media", "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:9\n#EXTINF:6,\n1.ts\n#EXTINF:6,\nhttp://cdn.test/2.ts\n", nil, 2, ""},
 		{"master picks highest", "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5,RESOLUTION=1x1\nlo.m3u8\n#EXT-X-STREAM-INF:CODECS=\"a,b\",BANDWIDTH=50\nhi.m3u8\n", nil, 0, "http://h.test/a/hi.m3u8"},
+		{"master prefers muxed audio", "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"English\",URI=\"audio/en.m3u8\"\n" +
+			"#EXT-X-STREAM-INF:BANDWIDTH=9000,AUDIO=\"aud\"\nvideo-only.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=3000\nmuxed.m3u8\n", nil, 0,
+			"http://h.test/a/muxed.m3u8"},
+		{"master audio group without URI is muxed", "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"Main\"\n" +
+			"#EXT-X-STREAM-INF:BANDWIDTH=9000,AUDIO=\"a\"\nbig.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=3000\nsmall.m3u8\n", nil, 0,
+			"http://h.test/a/big.m3u8"},
 		{"encrypted", "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXTINF:6,\n1.ts\n", ErrUnsupportedHLS, 0, ""},
 		{"key none ok", "#EXTM3U\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:6,\n1.ts\n", nil, 1, ""},
 		{"fmp4", "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n", ErrUnsupportedHLS, 0, ""},

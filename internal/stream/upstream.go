@@ -101,7 +101,10 @@ type mediaPlaylist struct {
 }
 
 // parsePlaylist reads an HLS playlist. For a master playlist it returns the
-// URI of the highest-bandwidth variant instead.
+// URI of the highest-bandwidth variant instead, preferring variants whose
+// audio is in the same stream: a variant that takes its sound from a
+// separate audio playlist (#EXT-X-MEDIA TYPE=AUDIO with a URI) would play
+// silently, since the proxy relays one playlist.
 func parsePlaylist(r io.Reader, base *url.URL) (*mediaPlaylist, *url.URL, error) {
 	sc := bufio.NewScanner(io.LimitReader(r, maxPlaylist))
 	sc.Buffer(make([]byte, 64*1024), 64*1024)
@@ -112,6 +115,10 @@ func parsePlaylist(r io.Reader, base *url.URL) (*mediaPlaylist, *url.URL, error)
 		variant           *url.URL
 		bestBW, pendingBW int64
 		pendingVariant    bool
+		// audio groups whose tracks are separate playlists
+		separateAudio            = map[string]bool{}
+		pendingAudio, bestSepAud bool
+		pendingGroup             string
 	)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -126,9 +133,14 @@ func parsePlaylist(r io.Reader, base *url.URL) (*mediaPlaylist, *url.URL, error)
 			continue
 		}
 		switch {
+		case strings.HasPrefix(line, "#EXT-X-MEDIA:"):
+			if attr(line, "TYPE") == "AUDIO" && attr(line, "URI") != "" {
+				separateAudio[attr(line, "GROUP-ID")] = true
+			}
 		case strings.HasPrefix(line, "#EXT-X-STREAM-INF:"):
 			pendingVariant = true
 			pendingBW, _ = strconv.ParseInt(attr(line, "BANDWIDTH"), 10, 64)
+			pendingGroup = attr(line, "AUDIO")
 		case strings.HasPrefix(line, "#EXT-X-TARGETDURATION:"):
 			if n, err := strconv.Atoi(strings.TrimPrefix(line, "#EXT-X-TARGETDURATION:")); err == nil && n > 0 {
 				pl.target = time.Duration(n) * time.Second
@@ -152,8 +164,10 @@ func parsePlaylist(r io.Reader, base *url.URL) (*mediaPlaylist, *url.URL, error)
 				continue
 			}
 			if pendingVariant {
-				if variant == nil || pendingBW > bestBW {
-					variant, bestBW = u, pendingBW
+				pendingAudio = pendingGroup != "" && separateAudio[pendingGroup]
+				better := variant == nil || (bestSepAud && !pendingAudio) || (bestSepAud == pendingAudio && pendingBW > bestBW)
+				if better {
+					variant, bestBW, bestSepAud = u, pendingBW, pendingAudio
 				}
 				pendingVariant = false
 				continue
