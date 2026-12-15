@@ -37,6 +37,8 @@ internal/xtream/      upstream Xtream Codes client (player_api.php)
 internal/providers/   provider CRUD, refresh service, snapshot diff, streams
 internal/channels/    channels, groups, bulk edit, sync rules engine
 internal/search/      forgiving word search -> portable LOWER/LIKE SQL
+internal/xmltv/       streaming XMLTV parser (gzip, callback per channel/programme)
+internal/epg/         guide sources, batched import, matcher, mappings, guide grid
 internal/version/     build info via -ldflags
 api/openapi.yaml      OpenAPI 3.1 — source of truth for /api/v1
 deploy/install.sh     one-shot Ubuntu install/update (Docker); shellcheck-clean
@@ -81,7 +83,8 @@ web/                  React + TS + Vite + Tailwind v4 + TanStack Query + React R
 
 - **M0 (scaffold): done.** Config, logging, SQLite + migrations (`settings` table), health endpoints, system info, job scheduler, embedded UI shell with placeholder pages, OpenAPI spec + generated client, Docker (distroless, ~25 MB, non-root), compose (builds from source as `riskwatch:local`), one-shot `deploy/install.sh`, CI.
 - **M1 (providers + channels): done.** Migration 00002. Providers (m3u_url, m3u_upload, xtream) with sealed credentials; refresh job every minute picks due providers; last-known-good + diff history; channel manager, groups, bulk, sync rules with preview; search API + UI (Search page, sidebar box); Providers / Channels / Sync rules pages.
-- Next: **M2** EPG.
+- **M2 (EPG): done.** Migration 00003. Guide sources (xmltv_url, xmltv_upload, provider = Xtream xmltv.php); `epg.refresh` job every minute picks due sources and re-runs matching when marked dirty; auto-match with confidence + reasons, manual/dummy/none overrides, per-channel shift, placeholder (dummy) programmes; guide grid API + UI; Guide sources / Guide matching pages.
+- Next: **M3** outputs, proxy, users.
 
 ## Decisions log
 
@@ -93,4 +96,7 @@ web/                  React + TS + Vite + Tailwind v4 + TanStack Query + React R
 - Sync rules only add: they create missing channels (keyed by `rule_id`+`rule_key`) and link new streams, never overwrite user edits. User-removed links go to `channel_stream_exclusions`; deleted rule channels go to `sync_rule_ignores`. `merge_by_name` is opt-in (Nolan prefers provider names by default; grouping one game's many streams belongs to M5 event matching, without forcing a merge).
 - Search splits queries into words on non-alphanumerics; every word must match some field (AND of ORs, `LOWER(..) LIKE`). Channel search also matches linked streams' raw names. M6 makes it sports-aware.
 - The M1 API has no auth yet (M3 adds users); `/api/v1` never returns credentials or stream URLs.
+- EPG data model (M2): programmes are written in batches of 5,000 rows per transaction into a new `generation` and the source switches to it only after a good import, so a large import never holds SQLite's write lock for long and a failed/empty/>90%-shrunk import (`?force=true` accepts a shrink) leaves the last good guide in place. Old generations are deleted in batches. Only programmes from 12 h ago to 14 days ahead are stored. Guide channels are keyed by (source, xmltv_id) and soft-removed, so mappings survive refreshes.
+- Matching (M2): confidence 1.0 channel tvg-id, 0.97 stream tvg-id, 0.92 exact name, 0.88 exact stream name, up to 0.85 fuzzy (Dice on words). Names drop country prefixes and quality tags; digits must agree exactly ("Sports 1" ≠ "Sports 2", "+1" ≠ live). Ties prefer guide channels with programmes, then lower source priority. Threshold (default 0.75) and placeholder settings live in `settings` (`epg.*`). Matching re-runs after each import, after provider refreshes and on the next tick after any channel/rule change (`markGuideDirty`).
+- No DVR, ever: the guide UI only shows programme details. Playing from the guide arrives with the M3 proxy and must never offer recording.
 - `web/dist/.keep` is committed so `go build` works without a frontend build; the server then shows a "UI not built" page.

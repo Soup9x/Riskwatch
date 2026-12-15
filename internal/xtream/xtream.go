@@ -263,3 +263,12 @@ func (f *flex) UnmarshalJSON(b []byte) error {
 }
 
 func (f flex) String() string { return string(f) }
+
+// GuideURL returns the panel's XMLTV guide URL (xmltv.php). It embeds the
+// credentials, so callers must keep it sealed and out of logs.
+func GuideURL(a Account) string {
+	q := url.Values{}
+	q.Set("username", a.Username)
+	q.Set("password", a.Password)
+	return a.Server + "/xmltv.php?" + q.Encode()
+}

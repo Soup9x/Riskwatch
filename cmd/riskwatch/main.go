@@ -18,6 +18,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/channels"
 	"github.com/Soup9x/Riskwatch/internal/config"
 	"github.com/Soup9x/Riskwatch/internal/db"
+	"github.com/Soup9x/Riskwatch/internal/epg"
 	"github.com/Soup9x/Riskwatch/internal/jobs"
 	"github.com/Soup9x/Riskwatch/internal/logging"
 	"github.com/Soup9x/Riskwatch/internal/providers"
@@ -115,7 +116,12 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 	chans := channels.NewStore(conn, nil)
 	provs := providers.NewService(providers.Options{DB: conn, Box: box, Logger: log})
+	guide := epg.NewService(epg.NewStore(conn, box, nil), log, nil)
+	guide.GuideURL = provs.Store.GuideURL
+	defer guide.Close()
 	provs.OnChanged = func(ctx context.Context, _ int64) error {
+		// New streams can carry tvg-ids and names that match guide channels.
+		guide.MarkDirty()
 		res, err := chans.ApplyRules(ctx)
 		if err == nil && (res.ChannelsCreated > 0 || res.StreamsLinked > 0) {
 			log.Info("sync rules applied", "channels_created", res.ChannelsCreated, "streams_linked", res.StreamsLinked)
@@ -128,12 +134,15 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	if err := sched.Add(jobs.Job{Name: "providers.refresh", Interval: time.Minute, RunOnStart: true, Run: provs.RefreshDue}); err != nil {
 		return err
 	}
+	if err := sched.Add(jobs.Job{Name: "epg.refresh", Interval: time.Minute, RunOnStart: true, Run: guide.Tick}); err != nil {
+		return err
+	}
 	sched.Start(ctx)
 	defer sched.Stop()
 
 	srv := &http.Server{
 		Addr:              cfg.Addr(),
-		Handler:           server.New(server.Options{Logger: log, DB: conn, UI: web.Dist(), Providers: provs, Channels: chans}),
+		Handler:           server.New(server.Options{Logger: log, DB: conn, UI: web.Dist(), Providers: provs, Channels: chans, EPG: guide}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		// No WriteTimeout: stream responses are long-lived by design.

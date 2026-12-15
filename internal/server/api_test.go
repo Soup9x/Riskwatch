@@ -11,6 +11,7 @@ import (
 
 	"github.com/Soup9x/Riskwatch/internal/channels"
 	"github.com/Soup9x/Riskwatch/internal/db"
+	"github.com/Soup9x/Riskwatch/internal/epg"
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/secrets"
 )
@@ -34,7 +35,9 @@ func newCatalogServer(t *testing.T, key string) http.Handler {
 	provs := providers.NewService(providers.Options{DB: conn, Box: box, Logger: quietLogger()})
 	provs.OnChanged = func(ctx context.Context, _ int64) error { _, err := chans.ApplyRules(ctx); return err }
 	t.Cleanup(provs.Close)
-	return New(Options{Logger: quietLogger(), DB: conn, Providers: provs, Channels: chans})
+	guide := epg.NewService(epg.NewStore(conn, box, nil), quietLogger(), nil)
+	t.Cleanup(guide.Close)
+	return New(Options{Logger: quietLogger(), DB: conn, Providers: provs, Channels: chans, EPG: guide})
 }
 
 // call sends a request and decodes a JSON response into out (if non-nil).

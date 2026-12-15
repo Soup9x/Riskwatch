@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Soup9x/Riskwatch/internal/channels"
+	"github.com/Soup9x/Riskwatch/internal/epg"
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/secrets"
 )
@@ -64,17 +65,20 @@ func (s *server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 	var (
 		pv *providers.ValidationError
 		cv *channels.ValidationError
+		ev *epg.ValidationError
 	)
 	switch {
 	case errors.As(err, &pv):
 		writeError(w, http.StatusBadRequest, "invalid", pv.Msg)
 	case errors.As(err, &cv):
 		writeError(w, http.StatusBadRequest, "invalid", cv.Msg)
-	case errors.Is(err, providers.ErrNotFound), errors.Is(err, channels.ErrNotFound):
+	case errors.As(err, &ev):
+		writeError(w, http.StatusBadRequest, "invalid", ev.Msg)
+	case errors.Is(err, providers.ErrNotFound), errors.Is(err, channels.ErrNotFound), errors.Is(err, epg.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, channels.ErrConflict):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
-	case errors.Is(err, providers.ErrAlreadyRefreshing):
+	case errors.Is(err, providers.ErrAlreadyRefreshing), errors.Is(err, epg.ErrAlreadyRefreshing):
 		writeError(w, http.StatusConflict, "refresh_running", err.Error())
 	case errors.Is(err, secrets.ErrNoKey):
 		writeError(w, http.StatusConflict, "secret_key_missing", err.Error())

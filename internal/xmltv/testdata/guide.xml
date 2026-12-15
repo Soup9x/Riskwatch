@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE tv SYSTEM "xmltv.dtd">
+<tv generator-info-name="synthetic">
+  <channel id="arena1.example">
+    <display-name lang="en">Arena Sports 1</display-name>
+    <display-name>Arena 1 HD</display-name>
+    <icon src="https://img.example/arena1.png"/>
+  </channel>
+  <channel id="news.example">
+    <display-name>Example News</display-name>
+  </channel>
+  <channel id="">
+    <display-name>No id</display-name>
+  </channel>
+  <programme start="20261215180000 +0000" stop="20261215200000 +0000" channel="arena1.example">
+    <title lang="en">Hoops: Raptors at Hornets</title>
+    <sub-title>Regular season</sub-title>
+    <desc>Synthetic game &amp; analysis&nbsp;here.</desc>
+    <category>Sports</category>
+    <category>Live</category>
+    <episode-num system="xmltv_ns">2025.11.0/1</episode-num>
+    <new/>
+  </programme>
+  <programme start="20261215200000 -0500" channel="arena1.example">
+    <title>Late Show</title>
+    <episode-num system="onscreen">S03E04</episode-num>
+  </programme>
+  <programme start="garbage" channel="news.example"><title>Bad time</title></programme>
+  <programme start="20261215180000" stop="20261215183000" channel="news.example">
+    <title>  Evening   News </title>
+    <unknown><nested>x</nested></unknown>
+  </programme>
+</tv>

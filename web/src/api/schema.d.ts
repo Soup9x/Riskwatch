@@ -400,6 +400,239 @@ export interface paths {
         patch: operations["updateSyncRule"];
         trace?: never;
     };
+    "/guide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The guide grid for a time window
+         * @description Enabled channels in number order with their programmes overlapping [start, start + hours). Channels without guide data get placeholder programmes (dummy true) unless that is turned off in the guide settings.
+         */
+        get: operations["getGuide"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guide/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List guide (XMLTV) sources */
+        get: operations["listGuideSources"];
+        put?: never;
+        /**
+         * Add a guide source
+         * @description URL and provider sources start their first import right away.
+         */
+        post: operations["createGuideSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guide/sources/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Get a guide source */
+        get: operations["getGuideSource"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a guide source with its channels and programmes
+         * @description Channels mapped to it go back to auto matching.
+         */
+        delete: operations["deleteGuideSource"];
+        options?: never;
+        head?: never;
+        /** Update a guide source */
+        patch: operations["updateGuideSource"];
+        trace?: never;
+    };
+    "/guide/sources/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an import in the background */
+        post: operations["refreshGuideSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guide/sources/{id}/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload an XMLTV file (plain or gzip) to an xmltv_upload source */
+        post: operations["uploadGuide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guide/sources/{id}/refreshes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** The source's last 20 imports, newest first */
+        get: operations["listGuideRefreshes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guide/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Browse and search the channels listed by guide sources */
+        get: operations["listGuideChannels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guide/mappings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Channels with how each gets its guide */
+        get: operations["listGuideMappings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guide/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Re-run auto matching now
+         * @description Channels in manual, dummy or none mode are never changed.
+         */
+        post: operations["runGuideMatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guide/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Guide settings */
+        get: operations["getGuideSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update guide settings */
+        patch: operations["updateGuideSettings"];
+        trace?: never;
+    };
+    "/channels/{id}/guide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** How a channel gets its guide */
+        get: operations["getChannelGuide"];
+        /** Override (or reset to auto) a channel's guide */
+        put: operations["setChannelGuide"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channels/{id}/guide/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** The best guide channels for a channel, best first */
+        get: operations["getChannelGuideSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -682,6 +915,211 @@ export interface components {
             channels_total: number;
             streams: components["schemas"]["Stream"][];
             streams_total: number;
+        };
+        /**
+         * @description provider = the xmltv.php guide of an Xtream Codes provider.
+         * @enum {string}
+         */
+        GuideSourceKind: "xmltv_url" | "xmltv_upload" | "provider";
+        GuideSource: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            kind: components["schemas"]["GuideSourceKind"];
+            enabled: boolean;
+            /** @description Host of the URL; the URL itself is never returned. */
+            source_host: string;
+            /** Format: int64 */
+            provider_id: number | null;
+            provider_name: string;
+            /** @description Lower wins when sources carry the same channel. */
+            priority: number;
+            /** @description Shifts every programme */
+            time_offset_minutes: number;
+            /** @description 0 = manual only. */
+            refresh_interval_minutes: number;
+            channel_count: number;
+            /** @description Programmes stored (12 hours back to 14 days ahead). */
+            programme_count: number;
+            /** Format: date-time */
+            guide_start: string | null;
+            /** Format: date-time */
+            guide_end: string | null;
+            /** Format: date-time */
+            last_refresh_at: string | null;
+            /** Format: date-time */
+            last_success_at: string | null;
+            last_error: string;
+            refreshing: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        GuideSourceInput: {
+            name?: string;
+            kind?: components["schemas"]["GuideSourceKind"];
+            enabled?: boolean;
+            /** @description XMLTV URL (xmltv_url only */
+            url?: string;
+            /**
+             * Format: int64
+             * @description Xtream provider (provider kind only).
+             */
+            provider_id?: number;
+            priority?: number;
+            time_offset_minutes?: number;
+            refresh_interval_minutes?: number;
+        };
+        GuideRefresh: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            source_id: number;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at: string;
+            /**
+             * @description ok: applied. kept: rejected, last known good guide kept. failed: download or parse error.
+             * @enum {string}
+             */
+            status: "ok" | "kept" | "failed";
+            channels: number;
+            programmes: number;
+            /** @description Programmes without a channel */
+            skipped: number;
+            message: string;
+        };
+        GuideChannel: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            source_id: number;
+            source_name: string;
+            xmltv_id: string;
+            name: string;
+            alt_names: string[];
+            icon_url: string;
+            programme_count: number;
+            /** @description The source no longer lists it. */
+            removed: boolean;
+        };
+        GuideChannelPage: {
+            items: components["schemas"]["GuideChannel"][];
+            total: number;
+        };
+        /** @enum {string} */
+        GuideMode: "auto" | "manual" | "dummy" | "none";
+        GuideMapping: {
+            /** Format: int64 */
+            channel_id: number;
+            channel_name: string;
+            number: number | null;
+            group_name: string;
+            logo_url: string;
+            enabled: boolean;
+            mode: components["schemas"]["GuideMode"];
+            guide_channel: components["schemas"]["GuideChannel"] | null;
+            confidence: number;
+            /** @description Why the matcher chose (or did not choose) a guide channel. */
+            reason: string;
+            shift_minutes: number;
+            /**
+             * @description What the channel's guide shows right now.
+             * @enum {string}
+             */
+            effective: "guide" | "dummy" | "none";
+        };
+        GuideMappingInput: {
+            mode: components["schemas"]["GuideMode"];
+            /**
+             * Format: int64
+             * @description Required with mode manual.
+             */
+            guide_channel_id?: number;
+            shift_minutes?: number;
+        };
+        GuideMappingPage: {
+            items: components["schemas"]["GuideMapping"][];
+            total: number;
+            summary: {
+                total: number;
+                matched: number;
+                review: number;
+                unmatched: number;
+                manual: number;
+                dummy: number;
+                none: number;
+            };
+        };
+        GuideSuggestion: {
+            guide_channel: components["schemas"]["GuideChannel"];
+            confidence: number;
+            reason: string;
+        };
+        MatchResult: {
+            matched: number;
+            unmatched: number;
+            changed: number;
+            /** @description Channels in manual */
+            manual: number;
+        };
+        GuideSettings: {
+            /** @description Confidence an auto match needs. */
+            match_threshold: number;
+            /** @description Give channels without guide data placeholder blocks. */
+            dummy_unmatched: boolean;
+            /** @enum {integer} */
+            dummy_minutes: 30 | 60 | 90 | 120 | 180 | 240 | 360;
+        };
+        GuideSettingsInput: {
+            match_threshold?: number;
+            dummy_unmatched?: boolean;
+            /** @enum {integer} */
+            dummy_minutes?: 30 | 60 | 90 | 120 | 180 | 240 | 360;
+        };
+        Programme: {
+            /**
+             * Format: int64
+             * @description 0 for placeholder programmes.
+             */
+            id: number;
+            /** Format: date-time */
+            start: string;
+            /** Format: date-time */
+            stop: string;
+            title: string;
+            sub_title: string;
+            description: string;
+            categories: string[];
+            episode: string;
+            icon_url: string;
+            is_new: boolean;
+            is_live: boolean;
+            dummy: boolean;
+        };
+        GuideRow: {
+            /** Format: int64 */
+            channel_id: number;
+            name: string;
+            number: number | null;
+            /** @description The channel's logo */
+            logo_url: string;
+            group_name: string;
+            /** @enum {string} */
+            effective: "guide" | "dummy" | "none";
+            guide_channel_name: string;
+            programmes: components["schemas"]["Programme"][];
+        };
+        Guide: {
+            /** Format: date-time */
+            start: string;
+            /** Format: date-time */
+            end: string;
+            /** @description Matching channels (for paging). */
+            total: number;
+            channels: components["schemas"]["GuideRow"][];
         };
         Error: {
             error: {
@@ -1511,6 +1949,434 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getGuide: {
+        parameters: {
+            query?: {
+                /** @description RFC 3339 start of the window. Defaults to now, rounded down to 30 minutes. */
+                start?: string;
+                hours?: number;
+                group_id?: number;
+                /** @description Search words; all must match, in any order, ignoring punctuation. */
+                q?: components["parameters"]["Query"];
+                limit?: number;
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The guide window. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Guide"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    listGuideSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sources by priority. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideSource"][];
+                };
+            };
+        };
+    };
+    createGuideSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuideSourceInput"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideSource"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getGuideSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The source. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideSource"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteGuideSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateGuideSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuideSourceInput"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideSource"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    refreshGuideSource: {
+        parameters: {
+            query?: {
+                /** @description Accept a guide with under 10% of the previous programmes. */
+                force?: boolean;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started. Poll the source's `refreshing` flag and refresh history. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "started";
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    uploadGuide: {
+        parameters: {
+            query?: {
+                /** @description Accept a guide with under 10% of the previous programmes. */
+                force?: boolean;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description The recorded attempt; check `status` (ok, kept or failed). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideRefresh"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listGuideRefreshes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Import history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideRefresh"][];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listGuideChannels: {
+        parameters: {
+            query?: {
+                source_id?: number;
+                /** @description Search words; all must match, in any order, ignoring punctuation. */
+                q?: components["parameters"]["Query"];
+                limit?: components["parameters"]["Limit"];
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of guide channels. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideChannelPage"];
+                };
+            };
+        };
+    };
+    listGuideMappings: {
+        parameters: {
+            query?: {
+                /** @description review = auto matches under 90% confidence. */
+                status?: "matched" | "review" | "unmatched" | "manual" | "dummy" | "none";
+                group_id?: number;
+                /** @description Search words; all must match, in any order, ignoring punctuation. */
+                q?: components["parameters"]["Query"];
+                limit?: components["parameters"]["Limit"];
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of mappings and counts per status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideMappingPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    runGuideMatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchResult"];
+                };
+            };
+        };
+    };
+    getGuideSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideSettings"];
+                };
+            };
+        };
+    };
+    updateGuideSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuideSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    getChannelGuide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The mapping. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideMapping"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setChannelGuide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuideMappingInput"];
+            };
+        };
+        responses: {
+            /** @description The new mapping. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideMapping"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getChannelGuideSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to 8 suggestions with confidence and reason. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideSuggestion"][];
+                };
+            };
             404: components["responses"]["NotFound"];
         };
     };

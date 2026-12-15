@@ -8,7 +8,9 @@ const nav = [
   { to: "/channels", label: "Channels", end: true },
   { to: "/channels/rules", label: "Sync rules" },
   { to: "/providers", label: "Providers" },
-  { to: "/guide", label: "Guide" },
+  { to: "/guide", label: "Guide", end: true },
+  { to: "/guide/matching", label: "Guide matching" },
+  { to: "/guide/sources", label: "Guide sources" },
   { to: "/system", label: "System" },
 ];
 

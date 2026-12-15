@@ -3,6 +3,9 @@ import { api } from "./client";
 import type {
   BulkAction,
   ChannelInput,
+  GuideMappingInput,
+  GuideSettingsInput,
+  GuideSourceInput,
   ProviderInput,
   SyncRuleInput,
 } from "./types";
@@ -80,7 +83,7 @@ export function useProviderGroups(id: number | null) {
 function useInvalidateCatalog() {
   const qc = useQueryClient();
   return () => {
-    for (const key of ["providers", "streams", "channels", "channel-groups", "sync-rules", "search"]) {
+    for (const key of ["providers", "streams", "channels", "channel-groups", "sync-rules", "search", "guide"]) {
       void qc.invalidateQueries({ queryKey: [key] });
     }
   };
@@ -284,5 +287,150 @@ export function useRulePreview(input: SyncRuleInput & { rule_id?: number }, enab
     placeholderData: keepPreviousData,
     retry: false,
     queryFn: async () => unwrap(await api.POST("/sync-rules/preview", { body: input })),
+  });
+}
+
+// ---- Guide (EPG) ----
+
+/** useInvalidateGuide refreshes everything derived from guide data. */
+function useInvalidateGuide() {
+  const qc = useQueryClient();
+  return () => void qc.invalidateQueries({ queryKey: ["guide"] });
+}
+
+export type GuideQuery = { start?: string; hours?: number; group_id?: number; q?: string; limit?: number; offset?: number };
+
+export function useGuide(query: GuideQuery) {
+  return useQuery({
+    queryKey: ["guide", "grid", query],
+    placeholderData: keepPreviousData,
+    queryFn: async () => unwrap(await api.GET("/guide", { params: { query } })),
+    refetchInterval: 5 * 60_000,
+  });
+}
+
+export function useGuideSources() {
+  return useQuery({
+    queryKey: ["guide", "sources"],
+    queryFn: async () => unwrap(await api.GET("/guide/sources")),
+    refetchInterval: (q) => (q.state.data?.some((s) => s.refreshing) ? 2_000 : 30_000),
+  });
+}
+
+export function useGuideRefreshes(id: number | null) {
+  return useQuery({
+    queryKey: ["guide", "sources", id, "refreshes"],
+    enabled: id !== null,
+    queryFn: async () => unwrap(await api.GET("/guide/sources/{id}/refreshes", { params: { path: { id: id! } } })),
+  });
+}
+
+export function useSaveGuideSource() {
+  const invalidate = useInvalidateGuide();
+  return useMutation({
+    mutationFn: async ({ id, input }: { id?: number; input: GuideSourceInput }) =>
+      id
+        ? unwrap(await api.PATCH("/guide/sources/{id}", { params: { path: { id } }, body: input }))
+        : unwrap(await api.POST("/guide/sources", { body: input })),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteGuideSource() {
+  const invalidate = useInvalidateGuide();
+  return useMutation({
+    mutationFn: async (id: number) => unwrap(await api.DELETE("/guide/sources/{id}", { params: { path: { id } } })),
+    onSuccess: invalidate,
+  });
+}
+
+export function useRefreshGuideSource() {
+  const invalidate = useInvalidateGuide();
+  return useMutation({
+    mutationFn: async ({ id, force }: { id: number; force?: boolean }) =>
+      unwrap(await api.POST("/guide/sources/{id}/refresh", { params: { path: { id }, query: { force } } })),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUploadGuide() {
+  const invalidate = useInvalidateGuide();
+  return useMutation({
+    mutationFn: async ({ id, file, force }: { id: number; file: File; force?: boolean }) =>
+      unwrap(
+        await api.POST("/guide/sources/{id}/upload", {
+          params: { path: { id }, query: { force } },
+          body: file as unknown as string,
+          bodySerializer: (b) => b as unknown as BodyInit,
+          headers: { "Content-Type": "application/octet-stream" },
+        }),
+      ),
+    onSuccess: invalidate,
+  });
+}
+
+export type GuideMappingQuery = {
+  status?: "matched" | "review" | "unmatched" | "manual" | "dummy" | "none";
+  group_id?: number;
+  q?: string;
+  limit?: number;
+  offset?: number;
+};
+
+export function useGuideMappings(query: GuideMappingQuery) {
+  return useQuery({
+    queryKey: ["guide", "mappings", query],
+    placeholderData: keepPreviousData,
+    queryFn: async () => unwrap(await api.GET("/guide/mappings", { params: { query } })),
+  });
+}
+
+export function useGuideChannels(query: { q?: string; source_id?: number; limit?: number }, enabled = true) {
+  return useQuery({
+    queryKey: ["guide", "channels", query],
+    enabled,
+    placeholderData: keepPreviousData,
+    queryFn: async () => unwrap(await api.GET("/guide/channels", { params: { query } })),
+  });
+}
+
+export function useGuideSuggestions(channelId: number | null) {
+  return useQuery({
+    queryKey: ["guide", "suggestions", channelId],
+    enabled: channelId !== null,
+    queryFn: async () =>
+      unwrap(await api.GET("/channels/{id}/guide/suggestions", { params: { path: { id: channelId! } } })),
+  });
+}
+
+export function useSetChannelGuide() {
+  const invalidate = useInvalidateGuide();
+  return useMutation({
+    mutationFn: async ({ id, input }: { id: number; input: GuideMappingInput }) =>
+      unwrap(await api.PUT("/channels/{id}/guide", { params: { path: { id } }, body: input })),
+    onSuccess: invalidate,
+  });
+}
+
+export function useRunGuideMatch() {
+  const invalidate = useInvalidateGuide();
+  return useMutation({
+    mutationFn: async () => unwrap(await api.POST("/guide/match")),
+    onSuccess: invalidate,
+  });
+}
+
+export function useGuideSettings() {
+  return useQuery({
+    queryKey: ["guide", "settings"],
+    queryFn: async () => unwrap(await api.GET("/guide/settings")),
+  });
+}
+
+export function useSaveGuideSettings() {
+  const invalidate = useInvalidateGuide();
+  return useMutation({
+    mutationFn: async (body: GuideSettingsInput) => unwrap(await api.PATCH("/guide/settings", { body })),
+    onSuccess: invalidate,
   });
 }

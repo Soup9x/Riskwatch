@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Riskwatch API
-  version: 0.1.0
+  version: 0.2.0
   summary: REST API of Riskwatch, a self-hosted sports-first IPTV manager.
   license:
     name: MIT
@@ -19,6 +19,8 @@ tags:
     description: Auto-sync rules that turn provider streams into channels.
   - name: search
     description: Free-text search across channels and provider streams.
+  - name: guide
+    description: EPG sources (XMLTV), channel matching and overrides, and the guide grid.
 paths:
   /health:
     get:
@@ -554,6 +556,302 @@ paths:
       responses:
         "204": { description: Deleted. }
         "404": { $ref: "#/components/responses/NotFound" }
+  /guide:
+    get:
+      operationId: getGuide
+      tags: [guide]
+      summary: The guide grid for a time window
+      description: >
+        Enabled channels in number order with their programmes overlapping
+        [start, start + hours). Channels without guide data get placeholder
+        programmes (dummy true) unless that is turned off in the guide settings.
+      parameters:
+        - name: start
+          in: query
+          description: RFC 3339 start of the window. Defaults to now, rounded down to 30 minutes.
+          schema: { type: string, format: date-time }
+        - name: hours
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 24, default: 6 }
+        - name: group_id
+          in: query
+          schema: { type: integer, format: int64 }
+        - $ref: "#/components/parameters/Query"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: The guide window.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Guide" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /guide/sources:
+    get:
+      operationId: listGuideSources
+      tags: [guide]
+      summary: List guide (XMLTV) sources
+      responses:
+        "200":
+          description: Sources by priority.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/GuideSource" }
+    post:
+      operationId: createGuideSource
+      tags: [guide]
+      summary: Add a guide source
+      description: URL and provider sources start their first import right away.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GuideSourceInput" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GuideSource" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /guide/sources/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getGuideSource
+      tags: [guide]
+      summary: Get a guide source
+      responses:
+        "200":
+          description: The source.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GuideSource" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateGuideSource
+      tags: [guide]
+      summary: Update a guide source
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GuideSourceInput" }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GuideSource" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteGuideSource
+      tags: [guide]
+      summary: Delete a guide source with its channels and programmes
+      description: Channels mapped to it go back to auto matching.
+      responses:
+        "204": { description: Deleted. }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /guide/sources/{id}/refresh:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: refreshGuideSource
+      tags: [guide]
+      summary: Start an import in the background
+      parameters:
+        - name: force
+          in: query
+          description: Accept a guide with under 10% of the previous programmes.
+          schema: { type: boolean }
+      responses:
+        "202":
+          description: Started. Poll the source's `refreshing` flag and refresh history.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [started] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /guide/sources/{id}/upload:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: uploadGuide
+      tags: [guide]
+      summary: Upload an XMLTV file (plain or gzip) to an xmltv_upload source
+      parameters:
+        - name: force
+          in: query
+          description: Accept a guide with under 10% of the previous programmes.
+          schema: { type: boolean }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: The recorded attempt; check `status` (ok, kept or failed).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GuideRefresh" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /guide/sources/{id}/refreshes:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: listGuideRefreshes
+      tags: [guide]
+      summary: The source's last 20 imports, newest first
+      responses:
+        "200":
+          description: Import history.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/GuideRefresh" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /guide/channels:
+    get:
+      operationId: listGuideChannels
+      tags: [guide]
+      summary: Browse and search the channels listed by guide sources
+      parameters:
+        - name: source_id
+          in: query
+          schema: { type: integer, format: int64 }
+        - $ref: "#/components/parameters/Query"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: A page of guide channels.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GuideChannelPage" }
+  /guide/mappings:
+    get:
+      operationId: listGuideMappings
+      tags: [guide]
+      summary: Channels with how each gets its guide
+      parameters:
+        - name: status
+          in: query
+          description: "review = auto matches under 90% confidence."
+          schema: { type: string, enum: [matched, review, unmatched, manual, dummy, none] }
+        - name: group_id
+          in: query
+          schema: { type: integer, format: int64 }
+        - $ref: "#/components/parameters/Query"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: A page of mappings and counts per status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GuideMappingPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /guide/match:
+    post:
+      operationId: runGuideMatch
+      tags: [guide]
+      summary: Re-run auto matching now
+      description: Channels in manual, dummy or none mode are never changed.
+      responses:
+        "200":
+          description: Result.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MatchResult" }
+  /guide/settings:
+    get:
+      operationId: getGuideSettings
+      tags: [guide]
+      summary: Guide settings
+      responses:
+        "200":
+          description: Settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GuideSettings" }
+    patch:
+      operationId: updateGuideSettings
+      tags: [guide]
+      summary: Update guide settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GuideSettingsInput" }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GuideSettings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /channels/{id}/guide:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getChannelGuide
+      tags: [guide]
+      summary: How a channel gets its guide
+      responses:
+        "200":
+          description: The mapping.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GuideMapping" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      operationId: setChannelGuide
+      tags: [guide]
+      summary: Override (or reset to auto) a channel's guide
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GuideMappingInput" }
+      responses:
+        "200":
+          description: The new mapping.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GuideMapping" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /channels/{id}/guide/suggestions:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getChannelGuideSuggestions
+      tags: [guide]
+      summary: The best guide channels for a channel, best first
+      responses:
+        "200":
+          description: Up to 8 suggestions with confidence and reason.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/GuideSuggestion" }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
   parameters:
     Id:
@@ -876,6 +1174,199 @@ components:
         channels_total: { type: integer }
         streams: { type: array, items: { $ref: "#/components/schemas/Stream" } }
         streams_total: { type: integer }
+    GuideSourceKind:
+      type: string
+      enum: [xmltv_url, xmltv_upload, provider]
+      description: "provider = the xmltv.php guide of an Xtream Codes provider."
+    GuideSource:
+      type: object
+      required: [id, name, kind, enabled, source_host, provider_id, provider_name, priority, time_offset_minutes,
+        refresh_interval_minutes, channel_count, programme_count, guide_start, guide_end, last_refresh_at,
+        last_success_at, last_error, refreshing, created_at, updated_at]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        kind: { $ref: "#/components/schemas/GuideSourceKind" }
+        enabled: { type: boolean }
+        source_host: { type: string, description: Host of the URL; the URL itself is never returned. }
+        provider_id: { type: [integer, "null"], format: int64 }
+        provider_name: { type: string }
+        priority: { type: integer, description: Lower wins when sources carry the same channel. }
+        time_offset_minutes: { type: integer, description: Shifts every programme, for feeds with a wrong offset. }
+        refresh_interval_minutes: { type: integer, description: "0 = manual only." }
+        channel_count: { type: integer }
+        programme_count: { type: integer, description: Programmes stored (12 hours back to 14 days ahead). }
+        guide_start: { type: [string, "null"], format: date-time }
+        guide_end: { type: [string, "null"], format: date-time }
+        last_refresh_at: { type: [string, "null"], format: date-time }
+        last_success_at: { type: [string, "null"], format: date-time }
+        last_error: { type: string }
+        refreshing: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    GuideSourceInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, maxLength: 100 }
+        kind: { $ref: "#/components/schemas/GuideSourceKind" }
+        enabled: { type: boolean }
+        url: { type: string, description: XMLTV URL (xmltv_url only, plain or gzip). Write-only. }
+        provider_id: { type: integer, format: int64, description: Xtream provider (provider kind only). }
+        priority: { type: integer, minimum: 0, maximum: 1000 }
+        time_offset_minutes: { type: integer, minimum: -1440, maximum: 1440 }
+        refresh_interval_minutes: { type: integer, minimum: 0, maximum: 10080 }
+    GuideRefresh:
+      type: object
+      required: [id, source_id, started_at, finished_at, status, channels, programmes, skipped, message]
+      properties:
+        id: { type: integer, format: int64 }
+        source_id: { type: integer, format: int64 }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        status:
+          type: string
+          enum: [ok, kept, failed]
+          description: "ok: applied. kept: rejected, last known good guide kept. failed: download or parse error."
+        channels: { type: integer }
+        programmes: { type: integer }
+        skipped: { type: integer, description: Programmes without a channel, title or valid start. }
+        message: { type: string }
+    GuideChannel:
+      type: object
+      required: [id, source_id, source_name, xmltv_id, name, alt_names, icon_url, programme_count, removed]
+      properties:
+        id: { type: integer, format: int64 }
+        source_id: { type: integer, format: int64 }
+        source_name: { type: string }
+        xmltv_id: { type: string }
+        name: { type: string }
+        alt_names: { type: array, items: { type: string } }
+        icon_url: { type: string }
+        programme_count: { type: integer }
+        removed: { type: boolean, description: The source no longer lists it. }
+    GuideChannelPage:
+      type: object
+      required: [items, total]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/GuideChannel" } }
+        total: { type: integer }
+    GuideMode:
+      type: string
+      enum: [auto, manual, dummy, none]
+    GuideMapping:
+      type: object
+      required: [channel_id, channel_name, number, group_name, logo_url, enabled, mode, guide_channel, confidence,
+        reason, shift_minutes, effective]
+      properties:
+        channel_id: { type: integer, format: int64 }
+        channel_name: { type: string }
+        number: { type: [integer, "null"] }
+        group_name: { type: string }
+        logo_url: { type: string }
+        enabled: { type: boolean }
+        mode: { $ref: "#/components/schemas/GuideMode" }
+        guide_channel:
+          oneOf:
+            - $ref: "#/components/schemas/GuideChannel"
+            - type: "null"
+        confidence: { type: number, minimum: 0, maximum: 1 }
+        reason: { type: string, description: Why the matcher chose (or did not choose) a guide channel. }
+        shift_minutes: { type: integer }
+        effective:
+          type: string
+          enum: [guide, dummy, none]
+          description: What the channel's guide shows right now.
+    GuideMappingInput:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode: { $ref: "#/components/schemas/GuideMode" }
+        guide_channel_id: { type: integer, format: int64, description: Required with mode manual. }
+        shift_minutes: { type: integer, minimum: -1440, maximum: 1440 }
+    GuideMappingPage:
+      type: object
+      required: [items, total, summary]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/GuideMapping" } }
+        total: { type: integer }
+        summary:
+          type: object
+          required: [total, matched, review, unmatched, manual, dummy, none]
+          properties:
+            total: { type: integer }
+            matched: { type: integer }
+            review: { type: integer }
+            unmatched: { type: integer }
+            manual: { type: integer }
+            dummy: { type: integer }
+            none: { type: integer }
+    GuideSuggestion:
+      type: object
+      required: [guide_channel, confidence, reason]
+      properties:
+        guide_channel: { $ref: "#/components/schemas/GuideChannel" }
+        confidence: { type: number }
+        reason: { type: string }
+    MatchResult:
+      type: object
+      required: [matched, unmatched, changed, manual]
+      properties:
+        matched: { type: integer }
+        unmatched: { type: integer }
+        changed: { type: integer }
+        manual: { type: integer, description: Channels in manual, dummy or none mode (left alone). }
+    GuideSettings:
+      type: object
+      required: [match_threshold, dummy_unmatched, dummy_minutes]
+      properties:
+        match_threshold: { type: number, minimum: 0.5, maximum: 1, description: Confidence an auto match needs. }
+        dummy_unmatched: { type: boolean, description: Give channels without guide data placeholder blocks. }
+        dummy_minutes: { type: integer, enum: [30, 60, 90, 120, 180, 240, 360] }
+    GuideSettingsInput:
+      type: object
+      additionalProperties: false
+      properties:
+        match_threshold: { type: number, minimum: 0.5, maximum: 1 }
+        dummy_unmatched: { type: boolean }
+        dummy_minutes: { type: integer, enum: [30, 60, 90, 120, 180, 240, 360] }
+    Programme:
+      type: object
+      required: [id, start, stop, title, sub_title, description, categories, episode, icon_url, is_new, is_live, dummy]
+      properties:
+        id: { type: integer, format: int64, description: 0 for placeholder programmes. }
+        start: { type: string, format: date-time }
+        stop: { type: string, format: date-time }
+        title: { type: string }
+        sub_title: { type: string }
+        description: { type: string }
+        categories: { type: array, items: { type: string } }
+        episode: { type: string }
+        icon_url: { type: string }
+        is_new: { type: boolean }
+        is_live: { type: boolean }
+        dummy: { type: boolean }
+    GuideRow:
+      type: object
+      required: [channel_id, name, number, logo_url, group_name, effective, guide_channel_name, programmes]
+      properties:
+        channel_id: { type: integer, format: int64 }
+        name: { type: string }
+        number: { type: [integer, "null"] }
+        logo_url: { type: string, description: The channel's logo, else the guide channel's icon. }
+        group_name: { type: string }
+        effective: { type: string, enum: [guide, dummy, none] }
+        guide_channel_name: { type: string }
+        programmes: { type: array, items: { $ref: "#/components/schemas/Programme" } }
+    Guide:
+      type: object
+      required: [start, end, total, channels]
+      properties:
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+        total: { type: integer, description: Matching channels (for paging). }
+        channels: { type: array, items: { $ref: "#/components/schemas/GuideRow" } }
     Error:
       type: object
       required: [error]
