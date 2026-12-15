@@ -78,3 +78,21 @@ function NowNext({ channelId, name }: { channelId: number; name: string }) {
     </ul>
   );
 }
+
+/** StreamWatchPage plays one provider feed of a sports event, e.g. a driver cam. */
+export function StreamWatchPage() {
+  const id = Number(useParams().id);
+  const valid = Number.isInteger(id) && id > 0;
+  if (!valid) return <p className="text-sm text-muted">No such stream.</p>;
+  return (
+    <section className="mx-auto flex max-w-5xl flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-xl font-semibold">Event feed</h1>
+        <Link to="/sports" className="ml-auto text-sm text-muted hover:text-fg">
+          Back to schedule
+        </Link>
+      </div>
+      <LivePlayer channelId={0} streamId={id} />
+    </section>
+  );
+}

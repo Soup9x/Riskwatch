@@ -10,6 +10,8 @@ const nav = [
   { to: "/sports", label: "Sports schedule", end: true },
   { to: "/dashboard", label: "Dashboard", admin: true },
   { to: "/channels", label: "Channels", end: true, admin: true },
+  { to: "/auto", label: "Automatic channels", admin: true },
+  { to: "/fix", label: "Fix", admin: true },
   { to: "/channels/rules", label: "Sync rules", admin: true },
   { to: "/providers", label: "Providers", admin: true },
   { to: "/guide/matching", label: "Guide matching", admin: true },

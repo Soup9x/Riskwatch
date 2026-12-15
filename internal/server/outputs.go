@@ -108,7 +108,7 @@ func (s *server) tokenBase(r *http.Request) string {
 }
 
 func (s *server) lineup(w http.ResponseWriter, r *http.Request) ([]outputs.Channel, bool) {
-	chans, err := outputs.Lineup(r.Context(), s.db)
+	chans, err := outputs.Lineup(r.Context(), s.db, s.now())
 	if err != nil {
 		s.log.Error("lineup", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -269,8 +269,14 @@ func StreamResolver(st *providers.Store) stream.Resolver { return resolver{st} }
 
 type resolver struct{ st *providers.Store }
 
+// ChannelSources resolves a channel. A negative id is a single stream (the
+// browser player's "watch this feed"), relayed like a one-stream channel.
 func (r resolver) ChannelSources(ctx context.Context, id int64) (string, []stream.Source, error) {
-	name, list, err := r.st.ChannelSources(ctx, id)
+	get := r.st.ChannelSources
+	if id < 0 {
+		id, get = -id, r.st.StreamSource
+	}
+	name, list, err := get(ctx, id)
 	if errors.Is(err, providers.ErrChannelNotFound) {
 		return "", nil, stream.ErrNotFound
 	}

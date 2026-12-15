@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Soup9x/Riskwatch/internal/auth"
+	"github.com/Soup9x/Riskwatch/internal/auto"
 	"github.com/Soup9x/Riskwatch/internal/channels"
 	"github.com/Soup9x/Riskwatch/internal/db"
 	"github.com/Soup9x/Riskwatch/internal/epg"
@@ -82,8 +83,10 @@ func buildEnv(t *testing.T, key string, mod func(*Options), withAdmin bool) *tes
 	sportsSvc := sports.NewService(sports.Options{DB: conn, Logger: quietLogger(), HTTP: dead.Client(),
 		ESPNBaseURL: dead.URL, TheSportsDBBaseURL: dead.URL})
 	t.Cleanup(sportsSvc.Close)
+	autoSvc := auto.NewService(auto.Options{DB: conn, Events: bus, Guide: guide.Store})
+	chans.SkipStreams = autoSvc.ClaimedStreams
 	opts := Options{Logger: quietLogger(), DB: conn, Providers: provs, Channels: chans, EPG: guide, Auth: users,
-		Streams: mgr, Events: bus, Sports: sportsSvc}
+		Streams: mgr, Events: bus, Sports: sportsSvc, Auto: autoSvc}
 	if mod != nil {
 		mod(&opts)
 	}

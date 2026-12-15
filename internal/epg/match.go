@@ -317,6 +317,9 @@ func (st *Store) loadSubjects(ctx context.Context, id int64) ([]subject, error) 
 	if id > 0 {
 		q += ` WHERE id = ?`
 		args = append(args, id)
+	} else {
+		// Automatic event channels get their guide from the schedule.
+		q += ` WHERE id NOT IN (SELECT channel_id FROM channel_auto WHERE kind = 'event')`
 	}
 	rows, err := st.db.QueryContext(ctx, q+` ORDER BY id`, args...)
 	if err != nil {

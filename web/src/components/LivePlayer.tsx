@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type Mpegts from "mpegts.js";
-import { codecName, codecProblem, statusProblem, watchURL, type PlayerProblem } from "../lib/player";
+import { codecName, codecProblem, statusProblem, streamWatchURL, watchURL, type PlayerProblem } from "../lib/player";
 import { Button } from "./ui";
 
 type State =
@@ -21,15 +21,32 @@ const MAX_RECONNECTS = 3;
  * MP4 for Media Source Extensions, so no FFmpeg is involved. It is live only:
  * there is no recording, timeshift or DVR.
  */
-export function LivePlayer({ channelId, externalHref }: { channelId: number; externalHref?: string }) {
+export function LivePlayer({ channelId, streamId, externalHref }: { channelId: number; streamId?: number; externalHref?: string }) {
   // Bumped by "Try again": a new key mounts a fresh player.
   const [session, setSession] = useState(0);
   return (
-    <PlayerView key={`${channelId}:${session}`} channelId={channelId} externalHref={externalHref} onRetry={() => setSession((n) => n + 1)} />
+    <PlayerView
+      key={`${channelId}:${streamId ?? 0}:${session}`}
+      channelId={channelId}
+      streamId={streamId}
+      externalHref={externalHref}
+      onRetry={() => setSession((n) => n + 1)}
+    />
   );
 }
 
-function PlayerView({ channelId, externalHref, onRetry }: { channelId: number; externalHref?: string; onRetry: () => void }) {
+/** PlayerView plays a channel, or one feed of an event when streamId is set. */
+function PlayerView({
+  channelId,
+  streamId,
+  externalHref,
+  onRetry,
+}: {
+  channelId: number;
+  streamId?: number;
+  externalHref?: string;
+  onRetry: () => void;
+}) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<State>({ kind: "loading" });
   const [codecs, setCodecs] = useState<string[]>([]);
@@ -70,7 +87,7 @@ function PlayerView({ channelId, externalHref, onRetry }: { channelId: number; e
       }
       mpegts.LoggingControl.applyConfig({ enableDebug: false, enableVerbose: false, enableInfo: false, enableWarn: false });
       const p = mpegts.createPlayer(
-        { type: "mpegts", isLive: true, url: watchURL(channelId, window.location.href) },
+        { type: "mpegts", isLive: true, url: streamId ? streamWatchURL(streamId, window.location.href) : watchURL(channelId, window.location.href) },
         {
           enableWorker: true,
           enableStashBuffer: true,
@@ -134,7 +151,7 @@ function PlayerView({ channelId, externalHref, onRetry }: { channelId: number; e
       video.removeAttribute("src");
       video.load();
     };
-  }, [channelId]);
+  }, [channelId, streamId]);
 
   const overlay = (() => {
     switch (state.kind) {

@@ -200,6 +200,9 @@ const (
 	EffectiveGuide = "guide"
 	EffectiveDummy = "dummy"
 	EffectiveNone  = "none"
+	// EffectiveEvent: an automatic event channel (M5) whose guide is made
+	// from the event's schedule.
+	EffectiveEvent = "event"
 )
 
 // Mapping is how one channel gets its guide.
@@ -216,6 +219,19 @@ type Mapping struct {
 	Reason       string        `json:"reason"`
 	ShiftMinutes int           `json:"shift_minutes"`
 	Effective    string        `json:"effective"`
+	// Event is set for automatic event channels.
+	Event *EventGuide `json:"event"`
+}
+
+// EventGuide is what the guide shows for an automatic event channel.
+type EventGuide struct {
+	Title       string     `json:"title"`
+	Description string     `json:"description"`
+	Category    string     `json:"category"`
+	StartsAt    *time.Time `json:"starts_at"`
+	EndsAt      *time.Time `json:"ends_at"`
+	ActiveFrom  *time.Time `json:"active_from"`
+	ActiveUntil *time.Time `json:"active_until"`
 }
 
 // MappingFilter narrows ListMappings. Status is one of "", matched, review,
@@ -245,7 +261,8 @@ const mappingFrom = ` FROM channels c
 	LEFT JOIN channel_groups g ON g.id = c.group_id
 	LEFT JOIN channel_epg m ON m.channel_id = c.id
 	LEFT JOIN epg_channels e ON e.id = m.epg_channel_id
-	LEFT JOIN epg_sources s ON s.id = e.source_id`
+	LEFT JOIN epg_sources s ON s.id = e.source_id
+	LEFT JOIN channel_auto ca ON ca.channel_id = c.id AND ca.kind = 'event'`
 
 const (
 	condAuto      = `COALESCE(m.mode, 'auto') = 'auto'`
@@ -346,7 +363,8 @@ func (st *Store) queryMappings(ctx context.Context, set Settings, tail string, a
 		COALESCE(m.mode, 'auto'), COALESCE(m.confidence, 0), COALESCE(m.reason, ''), COALESCE(m.shift_minutes, 0),
 		e.id, COALESCE(e.source_id, 0), COALESCE(s.name, ''), COALESCE(e.xmltv_id, ''), COALESCE(e.name, ''),
 		COALESCE(e.alt_names, ''), COALESCE(e.icon_url, ''), COALESCE(e.programme_count, 0), e.removed_at IS NOT NULL,
-		COALESCE(s.enabled, ?)` + mappingFrom + tail
+		COALESCE(s.enabled, ?), ca.channel_id, COALESCE(ca.title, ''), COALESCE(ca.description, ''),
+		COALESCE(ca.category, ''), ca.starts_at, ca.ends_at, ca.active_from, ca.active_until` + mappingFrom + tail
 	rows, err := st.db.QueryContext(ctx, q, append([]any{true}, args...)...)
 	if err != nil {
 		return nil, err
@@ -362,10 +380,14 @@ func (st *Store) queryMappings(ctx context.Context, set Settings, tail string, a
 			alt       string
 			removed   sql.NullBool
 			srcEnable bool
+			evID      sql.NullInt64
+			ev        EventGuide
+			evTimes   [4]sql.NullTime
 		)
 		if err := rows.Scan(&m.ChannelID, &m.ChannelName, &num, &m.GroupName, &m.LogoURL, &m.Enabled,
 			&m.Mode, &m.Confidence, &m.Reason, &m.ShiftMinutes,
-			&eid, &gc.SourceID, &gc.SourceName, &gc.XMLTVID, &gc.Name, &alt, &gc.IconURL, &gc.ProgrammeCount, &removed, &srcEnable); err != nil {
+			&eid, &gc.SourceID, &gc.SourceName, &gc.XMLTVID, &gc.Name, &alt, &gc.IconURL, &gc.ProgrammeCount, &removed, &srcEnable,
+			&evID, &ev.Title, &ev.Description, &ev.Category, &evTimes[0], &evTimes[1], &evTimes[2], &evTimes[3]); err != nil {
 			return nil, err
 		}
 		if num.Valid {
@@ -379,6 +401,14 @@ func (st *Store) queryMappings(ctx context.Context, set Settings, tail string, a
 			m.GuideChannel = &gc
 		}
 		m.Effective = effective(m.Mode, m.GuideChannel != nil && !gc.Removed && srcEnable, set.DummyUnmatched)
+		if evID.Valid {
+			ev.StartsAt, ev.EndsAt = nullTimePtr(evTimes[0]), nullTimePtr(evTimes[1])
+			ev.ActiveFrom, ev.ActiveUntil = nullTimePtr(evTimes[2]), nullTimePtr(evTimes[3])
+			m.Event = &ev
+			if m.Mode == ModeAuto && ev.StartsAt != nil {
+				m.Effective = EffectiveEvent
+			}
+		}
 		out = append(out, m)
 	}
 	return out, rows.Err()
@@ -586,8 +616,11 @@ func (st *Store) Guide(ctx context.Context, f GuideFilter) (Guide, error) {
 		}
 	}
 	for i := range g.Channels {
-		if g.Channels[i].Effective == EffectiveDummy {
+		switch g.Channels[i].Effective {
+		case EffectiveDummy:
 			g.Channels[i].Programmes = dummy(g.Channels[i].Name, g.Start, g.End, time.Duration(set.DummyMinutes)*time.Minute)
+		case EffectiveEvent:
+			g.Channels[i].Programmes = eventProgrammes(maps[i].Event, g.Start, g.End)
 		}
 	}
 	return g, nil

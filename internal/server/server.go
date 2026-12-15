@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/Soup9x/Riskwatch/internal/auth"
+	"github.com/Soup9x/Riskwatch/internal/auto"
 	"github.com/Soup9x/Riskwatch/internal/channels"
 	"github.com/Soup9x/Riskwatch/internal/epg"
 	"github.com/Soup9x/Riskwatch/internal/events"
@@ -41,6 +42,8 @@ type Options struct {
 	Streams *stream.Manager
 	// Sports keeps league schedules (M4). Nil makes those routes answer 503.
 	Sports *sports.Service
+	// Auto runs automatic channels (M5). Nil makes those routes answer 503.
+	Auto *auto.Service
 	// Events receives sign-in and user events and feeds the dashboard.
 	Events *events.Bus
 	// BaseURL overrides the scheme and host used in output URLs.
@@ -61,6 +64,7 @@ type server struct {
 	streams        *stream.Manager
 	events         *events.Bus
 	sports         *sports.Service
+	auto           *auto.Service
 	baseURL        string
 	trustedProxies []netip.Prefix
 	loginLimit     *auth.Limiter
@@ -83,7 +87,7 @@ func New(opts Options) http.Handler {
 		now = time.Now
 	}
 	s := &server{log: opts.Logger, db: opts.DB, providers: opts.Providers, channels: opts.Channels, epg: opts.EPG,
-		auth: opts.Auth, streams: opts.Streams, events: opts.Events, sports: opts.Sports, baseURL: opts.BaseURL, trustedProxies: opts.TrustedProxies,
+		auth: opts.Auth, streams: opts.Streams, events: opts.Events, sports: opts.Sports, auto: opts.Auto, baseURL: opts.BaseURL, trustedProxies: opts.TrustedProxies,
 		started: now(), now: now}
 	s.loginLimit, s.tokenLimit = newLimiters(now)
 
@@ -209,6 +213,27 @@ func (s *server) routesV1(r chi.Router) {
 					r.Get("/sports/leagues/{id}/refreshes", s.handleListLeagueRefreshes)
 				})
 			})
+
+			r.Group(func(r chi.Router) {
+				r.Use(s.requireAuto)
+				r.Use(requireAdmin)
+				r.Get("/auto/sources", s.handleListAutoSources)
+				r.Post("/auto/sources", s.handleCreateAutoSource)
+				r.Get("/auto/sources/{id}", s.handleGetAutoSource)
+				r.Patch("/auto/sources/{id}", s.handleUpdateAutoSource)
+				r.Delete("/auto/sources/{id}", s.handleDeleteAutoSource)
+				r.Get("/auto/sources/{id}/preview", s.handlePreviewAutoSource)
+				r.Get("/auto/settings", s.handleGetAutoSettings)
+				r.Patch("/auto/settings", s.handleUpdateAutoSettings)
+				r.Get("/auto/status", s.handleAutoStatus)
+				r.Post("/auto/run", s.handleRunAuto)
+				r.Get("/auto/issues", s.handleListAutoIssues)
+				r.Post("/auto/issues/{id}/dismiss", s.handleDismissAutoIssue)
+				r.Get("/auto/ignored", s.handleListAutoIgnored)
+				r.Delete("/auto/ignored", s.handleRestoreAutoIgnored)
+				r.Get("/streams/{id}/event-candidates", s.handleStreamEventCandidates)
+				r.Put("/streams/{id}/event-link", s.handleSetStreamEventLink)
+			})
 		})
 	})
 
@@ -228,6 +253,7 @@ func (s *server) routesV1(r chi.Router) {
 		r.Use(s.authenticate)
 		r.Use(s.requireCatalog)
 		r.Get("/channels/{id}/watch", s.handleWatch)
+		r.Get("/streams/{id}/watch", s.handleWatchStream)
 	})
 }
 

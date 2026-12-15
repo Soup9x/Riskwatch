@@ -6,6 +6,11 @@ export function watchURL(channelId: number, base: string): string {
   return new URL(`/api/v1/channels/${channelId}/watch`, base).href;
 }
 
+/** streamWatchURL is the browser stream of one feed of an event. */
+export function streamWatchURL(streamId: number, base: string): string {
+  return new URL(`/api/v1/streams/${streamId}/watch`, base).href;
+}
+
 export type PlayerProblem = {
   /** What the person sees. */
   message: string;

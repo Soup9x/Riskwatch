@@ -71,8 +71,11 @@ func (st *Store) Export(ctx context.Context, channelIDs []int64, from, to time.T
 				continue
 			}
 			ec := ExportChannel{ChannelID: id, Effective: m.Effective, Programmes: progs[i]}
-			if m.Effective == EffectiveDummy {
+			switch m.Effective {
+			case EffectiveDummy:
 				ec.Programmes = dummy(m.ChannelName, from, to, time.Duration(set.DummyMinutes)*time.Minute)
+			case EffectiveEvent:
+				ec.Programmes = eventProgrammes(m.Event, from, to)
 			}
 			if err := fn(ec); err != nil {
 				return err

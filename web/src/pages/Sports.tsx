@@ -155,7 +155,10 @@ function EventRow({ e }: { e: SportsEvent }) {
         <ul className="mt-1.5 ml-19 flex flex-col gap-0.5 text-xs text-muted">
           {e.streams.map((s) => (
             <li key={s.stream_id} className="truncate" title={s.name}>
-              {s.feed && <Badge>{s.feed}</Badge>} <span className="font-mono">{s.name}</span> · {s.provider_name}
+              {s.feed && <Badge>{s.feed}</Badge>} <span className="font-mono">{s.name}</span> · {s.provider_name}{" "}
+              <Link to={`/watch/stream/${s.stream_id}`} className="text-accent hover:underline">
+                Watch
+              </Link>
             </li>
           ))}
         </ul>

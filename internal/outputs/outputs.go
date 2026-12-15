@@ -33,15 +33,18 @@ func (c Channel) XMLTVID() string { return "riskwatch." + strconv.FormatInt(c.ID
 
 // Lineup returns enabled channels that have at least one active stream, in
 // number order. Channels without a number get numbers after the highest one,
-// in name order, so every output has a stable guide number.
-func Lineup(ctx context.Context, db *sql.DB) ([]Channel, error) {
+// in name order, so every output has a stable guide number. Automatic event
+// channels are listed only inside their window around the event (at now).
+func Lineup(ctx context.Context, db *sql.DB, now time.Time) ([]Channel, error) {
+	now = now.UTC()
 	rows, err := db.QueryContext(ctx, `SELECT c.id, c.number, c.name, COALESCE(c.group_id, 0), COALESCE(g.name, ''),
 		COALESCE(NULLIF(c.logo_url, ''), (SELECT s.tvg_logo FROM channel_streams cs JOIN streams s ON s.id = cs.stream_id
 			WHERE cs.channel_id = c.id AND s.removed_at IS NULL AND s.tvg_logo <> '' ORDER BY cs.priority LIMIT 1), '')
-		FROM channels c LEFT JOIN channel_groups g ON g.id = c.group_id
+		FROM channels c LEFT JOIN channel_groups g ON g.id = c.group_id LEFT JOIN channel_auto ca ON ca.channel_id = c.id
 		WHERE c.enabled = ? AND EXISTS (SELECT 1 FROM channel_streams cs JOIN streams s ON s.id = cs.stream_id
 			JOIN providers p ON p.id = s.provider_id WHERE cs.channel_id = c.id AND s.removed_at IS NULL AND p.enabled = ?)
-		ORDER BY CASE WHEN c.number IS NULL THEN 1 ELSE 0 END, c.number, LOWER(c.name), c.id`, true, true)
+		AND (ca.active_from IS NULL OR ca.active_from <= ?) AND (ca.active_until IS NULL OR ca.active_until > ?)
+		ORDER BY CASE WHEN c.number IS NULL THEN 1 ELSE 0 END, c.number, LOWER(c.name), c.id`, true, true, now, now)
 	if err != nil {
 		return nil, err
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/Soup9x/Riskwatch/internal/auth"
+	"github.com/Soup9x/Riskwatch/internal/auto"
 	"github.com/Soup9x/Riskwatch/internal/channels"
 	"github.com/Soup9x/Riskwatch/internal/epg"
 	"github.com/Soup9x/Riskwatch/internal/providers"
@@ -70,6 +71,7 @@ func (s *server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 		ev *epg.ValidationError
 		av *auth.ValidationError
 		sv *sports.ValidationError
+		xv *auto.ValidationError
 	)
 	switch {
 	case errors.As(err, &pv):
@@ -82,6 +84,10 @@ func (s *server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 		writeError(w, http.StatusBadRequest, "invalid", av.Msg)
 	case errors.As(err, &sv):
 		writeError(w, http.StatusBadRequest, "invalid", sv.Msg)
+	case errors.As(err, &xv):
+		writeError(w, http.StatusBadRequest, "invalid", xv.Msg)
+	case errors.Is(err, auto.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, sports.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, sports.ErrConflict):

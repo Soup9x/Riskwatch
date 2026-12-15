@@ -1,0 +1,405 @@
+import { useState, type FormEvent } from "react";
+import { Link } from "react-router";
+import {
+  useAutoIgnored,
+  useAutoPreview,
+  useAutoSettings,
+  useAutoSources,
+  useAutoStatus,
+  useChannelGroups,
+  useDeleteAutoSource,
+  useProviders,
+  useRestoreIgnored,
+  useRunAuto,
+  useSaveAutoSettings,
+  useSaveAutoSource,
+} from "../api/queries";
+import type { AutoSource, AutoSourceInput, AutoStreamKind } from "../api/types";
+import { Badge, Button, Card, Checkbox, Drawer, Empty, ErrorText, Field, Input, PageHeader, Select } from "../components/ui";
+import { kindLabel } from "../lib/auto";
+import { formatDateTime, relativeTime } from "../lib/time";
+
+const groupModes = [
+  { v: "league", label: "One group per series or league (F1, F1 events, ...)" },
+  { v: "source", label: "Same as the provider's group" },
+  { v: "fixed", label: "One group I pick" },
+  { v: "none", label: "No group" },
+] as const;
+
+export default function AutoChannelsPage() {
+  const sources = useAutoSources();
+  const [editing, setEditing] = useState<AutoSource | "new" | null>(null);
+  const [preview, setPreview] = useState<AutoSource | null>(null);
+  return (
+    <section>
+      <PageHeader
+        title="Automatic channels"
+        subtitle={
+          <>
+            Hand provider groups to Riskwatch. Empty slots are skipped, event feeds become event channels named from the{" "}
+            <Link to="/sports" className="text-fg underline decoration-border underline-offset-2">
+              sports schedule
+            </Link>{" "}
+            that only exist around game time, and regular channels are merged across providers with their name, logo and guide. Your
+            edits always win. Problems go to the{" "}
+            <Link to="/fix" className="text-fg underline decoration-border underline-offset-2">
+              Fix screen
+            </Link>
+            .
+          </>
+        }
+        actions={
+          <Button variant="primary" onClick={() => setEditing("new")}>
+            + Add source
+          </Button>
+        }
+      />
+      <RunStatus />
+      <ErrorText error={sources.error} />
+      {sources.data?.length === 0 && <Empty>Nothing is managed yet. Add a source with the provider groups you want Riskwatch to look after.</Empty>}
+      <div className="grid gap-3">
+        {sources.data?.map((s) => (
+          <SourceRow key={s.id} s={s} onEdit={() => setEditing(s)} onPreview={() => setPreview(s)} />
+        ))}
+      </div>
+      <div className="mt-6 grid gap-4 lg:grid-cols-2">
+        <SettingsCard />
+        <IgnoredCard />
+      </div>
+      {editing && <SourceForm source={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {preview && <PreviewDrawer source={preview} onClose={() => setPreview(null)} />}
+    </section>
+  );
+}
+
+function RunStatus() {
+  const status = useAutoStatus();
+  const run = useRunAuto();
+  const last = run.data ?? status.data?.last;
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-panel px-4 py-2 text-sm">
+      {last ? (
+        <>
+          <span className="text-muted" title={formatDateTime(last.ran_at)}>
+            Last run {relativeTime(last.ran_at)}
+          </span>
+          <span>
+            {last.event_channels} event channels · {last.regular_channels} regular
+          </span>
+          <span className="text-muted">
+            {last.streams} streams: {last.event_feeds} event feeds, {last.alternate_feeds} alternate, {last.regular} regular,{" "}
+            {last.placeholders} empty slots
+          </span>
+          {last.issues > 0 && (
+            <Link to="/fix">
+              <Badge tone="warn">{last.issues} to fix</Badge>
+            </Link>
+          )}
+        </>
+      ) : (
+        <span className="text-muted">Runs every minute after changes, and every 5 minutes anyway.</span>
+      )}
+      <Button className="ml-auto" onClick={() => run.mutate()} disabled={run.isPending}>
+        {run.isPending ? "Running…" : "Run now"}
+      </Button>
+      <ErrorText error={run.error} />
+    </div>
+  );
+}
+
+function SourceRow({ s, onEdit, onPreview }: { s: AutoSource; onEdit: () => void; onPreview: () => void }) {
+  const what = [
+    s.regular_channels && "regular channels",
+    s.event_channels && "event channels",
+    s.event_channels && s.alternate_feeds && "alternate feed channels",
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const where = [s.provider_name || "all providers", s.group_include && `group ~ ${s.group_include}`, s.group_exclude && `not ${s.group_exclude}`]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-border bg-panel px-4 py-3">
+      <div className="min-w-48 flex-1">
+        <div className="flex items-center gap-2">
+          <span className="font-semibold">{s.name}</span>
+          {s.enabled ? <Badge tone="ok">On</Badge> : <Badge>Off</Badge>}
+        </div>
+        <div className="mt-0.5 truncate text-xs text-muted">
+          {where} · makes {what || "nothing"}
+        </div>
+      </div>
+      <div className="text-sm tabular-nums">
+        {s.channel_count} channel{s.channel_count === 1 ? "" : "s"}
+      </div>
+      <Button variant="ghost" onClick={onPreview}>
+        Preview
+      </Button>
+      <Button variant="ghost" onClick={onEdit}>
+        Edit
+      </Button>
+    </div>
+  );
+}
+
+function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: () => void }) {
+  const save = useSaveAutoSource();
+  const del = useDeleteAutoSource();
+  const providers = useProviders();
+  const groups = useChannelGroups();
+  const [name, setName] = useState(source?.name ?? "");
+  const [enabled, setEnabled] = useState(source?.enabled ?? true);
+  const [providerId, setProviderId] = useState(source?.provider_id ?? 0);
+  const [groupInclude, setGroupInclude] = useState(source?.group_include ?? "");
+  const [groupExclude, setGroupExclude] = useState(source?.group_exclude ?? "");
+  const [nameExclude, setNameExclude] = useState(source?.name_exclude ?? "");
+  const [timeZone, setTimeZone] = useState(source?.time_zone ?? "America/New_York");
+  const [regular, setRegular] = useState(source?.regular_channels ?? true);
+  const [eventsOn, setEventsOn] = useState(source?.event_channels ?? true);
+  const [alternates, setAlternates] = useState(source?.alternate_feeds ?? false);
+  const [groupMode, setGroupMode] = useState<string>(source?.group_mode ?? "league");
+  const [targetGroup, setTargetGroup] = useState(source?.target_group_id ?? 0);
+  const [numberStart, setNumberStart] = useState(source?.number_start ? String(source.number_start) : "");
+  const [sortOrder, setSortOrder] = useState(String(source?.sort_order ?? 0));
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const input: AutoSourceInput = {
+      name,
+      enabled,
+      provider_id: providerId,
+      group_include: groupInclude,
+      group_exclude: groupExclude,
+      name_exclude: nameExclude,
+      time_zone: timeZone,
+      regular_channels: regular,
+      event_channels: eventsOn,
+      alternate_feeds: alternates,
+      group_mode: groupMode as AutoSourceInput["group_mode"],
+      target_group_id: groupMode === "fixed" ? targetGroup : 0,
+      number_start: numberStart ? Number(numberStart) : 0,
+      sort_order: Number(sortOrder) || 0,
+    };
+    save.mutate({ id: source?.id, input }, { onSuccess: onClose });
+  };
+
+  return (
+    <Drawer title={source ? `Edit ${source.name}` : "Add managed source"} onClose={onClose}>
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        <Field label="Name">
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="F1" required />
+        </Field>
+        <Field label="Provider">
+          <Select value={providerId} onChange={(e) => setProviderId(Number(e.target.value))}>
+            <option value={0}>All providers</option>
+            {providers.data?.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Provider groups" hint="A pattern, case-insensitive. Example: ^F1|Formula|Motorsport. Empty means every group.">
+          <Input value={groupInclude} onChange={(e) => setGroupInclude(e.target.value)} className="font-mono" />
+        </Field>
+        <Field label="Skip groups" hint="Optional pattern of groups to leave alone.">
+          <Input value={groupExclude} onChange={(e) => setGroupExclude(e.target.value)} className="font-mono" />
+        </Field>
+        <Field label="Skip stream names" hint="Optional pattern, e.g. replay|radio.">
+          <Input value={nameExclude} onChange={(e) => setNameExclude(e.target.value)} className="font-mono" />
+        </Field>
+        <Field label="Time zone of times in stream names">
+          <Input value={timeZone} onChange={(e) => setTimeZone(e.target.value)} />
+        </Field>
+        <div className="flex flex-col gap-2">
+          <Checkbox label="Regular channels (merged across providers, named and guided from XMLTV)" checked={regular} onChange={setRegular} />
+          <Checkbox label="Event channels (around game time, named from the schedule)" checked={eventsOn} onChange={setEventsOn} />
+          <Checkbox
+            label="Alternate feeds as their own event channels (driver cams, onboards, other broadcasters)"
+            checked={alternates}
+            onChange={setAlternates}
+          />
+          <p className="text-xs text-muted">
+            Without that last option, alternate feeds are listed on the event in the sports schedule and can be watched in the browser.
+          </p>
+        </div>
+        <Field label="Channel groups">
+          <Select value={groupMode} onChange={(e) => setGroupMode(e.target.value)}>
+            {groupModes.map((g) => (
+              <option key={g.v} value={g.v}>
+                {g.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        {groupMode === "fixed" && (
+          <Field label="Group">
+            <Select value={targetGroup} onChange={(e) => setTargetGroup(Number(e.target.value))}>
+              <option value={0}>Pick a group…</option>
+              {groups.data?.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="First regular channel number" hint="Empty: the first free number.">
+            <Input type="number" min={1} max={99999} value={numberStart} onChange={(e) => setNumberStart(e.target.value)} />
+          </Field>
+          <Field label="Order" hint="Lower claims streams first.">
+            <Input type="number" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} />
+          </Field>
+        </div>
+        <Checkbox label="Enabled" checked={enabled} onChange={setEnabled} />
+        <ErrorText error={save.error ?? del.error} />
+        <div className="flex items-center gap-2">
+          <Button type="submit" variant="primary" disabled={save.isPending}>
+            Save
+          </Button>
+          <Button onClick={onClose}>Cancel</Button>
+          {source &&
+            (confirmDelete ? (
+              <Button variant="danger" className="ml-auto" onClick={() => del.mutate(source.id, { onSuccess: onClose })}>
+                Stop managing (channels stay)
+              </Button>
+            ) : (
+              <Button variant="ghost" className="ml-auto" onClick={() => setConfirmDelete(true)}>
+                Delete
+              </Button>
+            ))}
+        </div>
+      </form>
+    </Drawer>
+  );
+}
+
+const kinds: AutoStreamKind[] = ["event", "alternate", "camera", "regular", "placeholder", "ignored"];
+
+function PreviewDrawer({ source, onClose }: { source: AutoSource; onClose: () => void }) {
+  const [kind, setKind] = useState<string>("");
+  const preview = useAutoPreview(source.id, kind || undefined);
+  const p = preview.data;
+  return (
+    <Drawer title={`What happens to ${source.name}`} onClose={onClose} wide>
+      <ErrorText error={preview.error} />
+      {p && (
+        <p className="mb-3 text-sm text-muted">
+          {Object.values(p.counts).reduce((a, b) => a + b, 0)} streams make {p.channels} channel{p.channels === 1 ? "" : "s"}.
+        </p>
+      )}
+      <div className="mb-3 flex flex-wrap gap-1.5">
+        <Button variant={kind === "" ? "default" : "ghost"} onClick={() => setKind("")}>
+          All
+        </Button>
+        {kinds.map((k) => (
+          <Button key={k} variant={kind === k ? "default" : "ghost"} onClick={() => setKind(k)}>
+            {kindLabel[k]} {p?.counts[k] ? `(${p.counts[k]})` : ""}
+          </Button>
+        ))}
+      </div>
+      <div className="flex flex-col divide-y divide-border rounded-lg border border-border">
+        {p?.items.map((it) => (
+          <div key={it.stream_id} className="px-3 py-2 text-sm">
+            <div className="flex items-center gap-2">
+              <Badge tone={it.kind === "placeholder" || it.kind === "ignored" ? "muted" : "ok"}>{kindLabel[it.kind]}</Badge>
+              <span className="truncate font-mono text-xs" title={it.name}>
+                {it.name}
+              </span>
+            </div>
+            <div className="mt-0.5 text-xs text-muted">
+              {it.channel ? (
+                <>
+                  → <span className="text-fg">{it.channel}</span>
+                  {it.active_from && it.active_until && ` · listed ${formatDateTime(it.active_from)} – ${formatDateTime(it.active_until)}`}
+                </>
+              ) : (
+                it.note
+              )}
+              {it.match && ` · ${Math.round(it.match.confidence * 100)}% ${it.match.reason}`}
+            </div>
+          </div>
+        ))}
+        {p && p.items.length === 0 && <div className="px-3 py-4 text-sm text-muted">Nothing here.</div>}
+      </div>
+      {p && p.total > p.items.length && <p className="mt-2 text-xs text-muted">Showing {p.items.length} of {p.total}.</p>}
+    </Drawer>
+  );
+}
+
+function SettingsCard() {
+  const settings = useAutoSettings();
+  const save = useSaveAutoSettings();
+  const s = settings.data;
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  if (!s) return <Card title="Event channels">{settings.isPending ? "Loading…" : <ErrorText error={settings.error} />}</Card>;
+  const val = (k: keyof typeof s) => draft[k] ?? String(s[k]);
+  const set = (k: string) => (e: { target: { value: string } }) => setDraft({ ...draft, [k]: e.target.value });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    save.mutate(
+      {
+        event_lead_minutes: Number(val("event_lead_minutes")),
+        event_lag_minutes: Number(val("event_lag_minutes")),
+        event_number_start: Number(val("event_number_start")),
+        match_threshold: Number(val("match_threshold")),
+        keep_ended_hours: Number(val("keep_ended_hours")),
+      },
+      { onSuccess: () => setDraft({}) },
+    );
+  };
+  return (
+    <Card title="Event channels">
+      <form onSubmit={submit} className="grid grid-cols-2 gap-3">
+        <Field label="Appear before the start (minutes)">
+          <Input type="number" min={0} max={1440} value={val("event_lead_minutes")} onChange={set("event_lead_minutes")} />
+        </Field>
+        <Field label="Stay after the end (minutes)">
+          <Input type="number" min={0} max={720} value={val("event_lag_minutes")} onChange={set("event_lag_minutes")} />
+        </Field>
+        <Field label="First event channel number">
+          <Input type="number" min={1} max={99000} value={val("event_number_start")} onChange={set("event_number_start")} />
+        </Field>
+        <Field label="Match threshold" hint="0.5–1. Weaker matches stay unlinked and show on the Fix screen.">
+          <Input type="number" step={0.05} min={0.5} max={1} value={val("match_threshold")} onChange={set("match_threshold")} />
+        </Field>
+        <Field label="Delete ended channels after (hours)">
+          <Input type="number" min={0} max={168} value={val("keep_ended_hours")} onChange={set("keep_ended_hours")} />
+        </Field>
+        <div className="col-span-2 flex items-center gap-2">
+          <Button type="submit" variant="primary" disabled={save.isPending || Object.keys(draft).length === 0}>
+            Save
+          </Button>
+          <ErrorText error={save.error} />
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+function IgnoredCard() {
+  const ignored = useAutoIgnored();
+  const restore = useRestoreIgnored();
+  return (
+    <Card title="Deleted automatic channels">
+      <p className="mb-2 text-xs text-muted">Channels you deleted are not created again. Restore one to let Riskwatch bring it back.</p>
+      <ErrorText error={ignored.error ?? restore.error} />
+      {ignored.data?.length === 0 && <p className="text-sm text-muted">None.</p>}
+      <ul className="flex flex-col divide-y divide-border">
+        {ignored.data?.map((i) => (
+          <li key={i.key} className="flex items-center gap-2 py-1.5 text-sm">
+            <span className="min-w-0 flex-1 truncate" title={i.key}>
+              {i.name || i.key}
+            </span>
+            <span className="text-xs text-muted">{relativeTime(i.created_at)}</span>
+            <Button variant="ghost" onClick={() => restore.mutate(i.key)} disabled={restore.isPending}>
+              Restore
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
