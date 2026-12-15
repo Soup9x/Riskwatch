@@ -12,7 +12,8 @@ func TypicalLength(kind Kind, sport string, session Session) time.Duration {
 		switch session {
 		case SessionRace:
 			return 150 * time.Minute
-		case SessionSprint, SessionSprintQualifying, SessionPreRace, SessionPostRace:
+		case SessionSprint, SessionSprintQualifying, SessionPreRace, SessionPostRace, SessionPreQualifying,
+			SessionPostQualifying, SessionWarmUp:
 			return time.Hour
 		case SessionNone:
 			return 2 * time.Hour

@@ -463,3 +463,20 @@ func TestGuideGrid(t *testing.T) {
 		t.Errorf("after delete = %+v", m)
 	}
 }
+
+func TestThinMatch(t *testing.T) {
+	cases := []struct {
+		a, b string
+		thin bool
+	}{
+		{"F1 TV", "F1 Channel", true},       // different channels sharing one short word
+		{"F1 TV", "UK: F1 TV HD", false},    // same name
+		{"Golf Channel", "The Golf", false}, // a real word
+		{"Sky Sports F1", "Sky F1", false},  // more than one word
+	}
+	for _, c := range cases {
+		if got := thinMatch(form(c.a), form(c.b)); got != c.thin {
+			t.Errorf("thinMatch(%q, %q) = %v, want %v", c.a, c.b, got, c.thin)
+		}
+	}
+}

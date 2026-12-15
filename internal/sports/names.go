@@ -66,6 +66,9 @@ var (
 	noiseRe    = regexp.MustCompile(`(?i)\b(?:live|hd|fhd|uhd|4k|sd|replay|show|session)\b`)
 )
 
+// gpSeries name their race weekends "X Grand Prix".
+var gpSeries = map[string]bool{"F1": true, "F2": true, "F3": true, "F1 Academy": true, "MotoGP": true}
+
 type seriesDef struct {
 	name       string
 	re         *regexp.Regexp
@@ -153,6 +156,12 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		hints = append(hints, s[:i])
 		s = s[i+1:]
 	}
+	// The feed label first, so a broadcaster tag in front of it
+	// ("Practice 3 (Sky TV) [Sky TV]") is still read as a trailing tag.
+	if m := bracketRe.FindAllStringSubmatch(s, -1); m != nil {
+		p.Feed = strings.TrimSpace(m[len(m)-1][1])
+		s = strings.TrimSpace(bracketRe.ReplaceAllString(s, " "))
+	}
 	for {
 		m := leadParenRe.FindStringSubmatch(s)
 		if m == nil {
@@ -168,10 +177,6 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		}
 		hints = append(hints, s[m[2]:m[3]])
 		s = s[:m[0]]
-	}
-	if m := bracketRe.FindAllStringSubmatch(s, -1); m != nil {
-		p.Feed = strings.TrimSpace(m[len(m)-1][1])
-		s = bracketRe.ReplaceAllString(s, " ")
 	}
 	s = strings.TrimSpace(s)
 	if m := slotRe.FindStringSubmatch(s); m != nil {
@@ -319,7 +324,8 @@ func (p *ParsedName) parseMotorsport(series *seriesDef) {
 		return // a channel or onboard camera, not a race weekend
 	}
 	meeting = gpRe.ReplaceAllString(meeting, "Grand Prix")
-	if meeting != "" && (p.Series == "F1" || p.Series == "MotoGP") && !grandPrixW.MatchString(meeting) {
+	// F2, F3 and F1 Academy race on F1 weekends: the same meeting name.
+	if meeting != "" && gpSeries[p.Series] && !grandPrixW.MatchString(meeting) {
 		meeting += " Grand Prix"
 	}
 	p.Meeting = meeting

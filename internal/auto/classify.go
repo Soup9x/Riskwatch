@@ -41,6 +41,9 @@ var (
 		regexp.MustCompile(`(?i)\bhd\b|\b720p\b`),
 	}
 	sdRe = regexp.MustCompile(`(?i)\bsd\b|\b(?:480|576)[pi]\b`)
+	// Driver info feeds: "Driver Name | Team | ABC" (name, team, the
+	// three-letter timing code). They are onboard feeds, never channels.
+	driverInfoRe = regexp.MustCompile(`^\s*([^|]*\p{L}[^|]*?)\s*\|\s*([^|]*\p{L}[^|]*?)\s*\|\s*(\p{Lu}{3})\s*$`)
 )
 
 // classify decides what a parsed stream name is.
@@ -48,7 +51,7 @@ func classify(raw string, p sports.ParsedName) Kind {
 	if p.Placeholder {
 		return KindPlaceholder
 	}
-	camera := cameraRe.MatchString(raw)
+	camera := cameraRe.MatchString(raw) || driverInfoRe.MatchString(raw)
 	eventish := p.Title != "" && (p.Start != nil || (p.Home != "" && p.Away != "") ||
 		(p.Meeting != "" && p.Session != sports.SessionNone))
 	switch {
@@ -88,6 +91,9 @@ func displayName(s string) string {
 // feedLabel names an alternate feed: its bracketed label, else the part of
 // the name that isn't prefixes ("Ferrari Lewis Hamilton").
 func feedLabel(raw string, p sports.ParsedName) string {
+	if m := driverInfoRe.FindStringSubmatch(sports.FixMojibake(raw)); m != nil {
+		return m[1] + " (" + m[2] + ")"
+	}
 	if p.Feed != "" {
 		return p.Feed
 	}

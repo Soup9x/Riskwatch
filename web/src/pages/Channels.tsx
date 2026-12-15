@@ -158,7 +158,8 @@ function AutoNote({ channel }: { channel: Channel }) {
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-panel px-3 py-2 text-xs text-muted">
       <span>
-        {auto.kind === "event" ? "Event channel" : "Automatic channel"}: Riskwatch keeps its name, logo, guide and backup streams up to date.
+        {auto.kind === "event" ? "Event channel" : "Automatic channel"}: Riskwatch keeps its name, logo, guide and backup streams up to date
+        {auto.kind === "regular" ? " (backups: the same channel from any of the provider's groups; see each stream's group below)." : "."}
         {locked.length > 0 ? ` ${lockedLabel(locked)} (kept as you set them).` : " Edits you make here are kept."}
       </span>
       {locked.length > 0 && (

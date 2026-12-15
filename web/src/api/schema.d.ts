@@ -2205,7 +2205,7 @@ export interface components {
          */
         SportsKind: "team" | "motorsport" | "other";
         /** @enum {string} */
-        SportsSession: "" | "practice" | "practice_1" | "practice_2" | "practice_3" | "sprint_qualifying" | "sprint" | "qualifying" | "race" | "pre_race" | "post_race";
+        SportsSession: "" | "practice" | "practice_1" | "practice_2" | "practice_3" | "sprint_qualifying" | "sprint" | "qualifying" | "race" | "pre_race" | "post_race" | "pre_qualifying" | "post_qualifying" | "warm_up";
         /** @enum {string} */
         SportsEventStatus: "scheduled" | "live" | "final" | "postponed" | "canceled";
         League: {

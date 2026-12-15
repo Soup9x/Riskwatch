@@ -227,6 +227,11 @@ function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: (
           <p className="text-xs text-muted">
             Without that last option, alternate feeds are listed on the event in the sports schedule and can be watched in the browser.
           </p>
+          <p className="text-xs text-muted">
+            Regular channels also take backup streams from groups this source doesn't pick: streams with the same guide id, or the same
+            name once country and quality tags are dropped ("UK: Sample TV HD" for "Sample TV"). If the source is limited to one provider,
+            only that provider's. Each stream shows its provider and group in the channel editor.
+          </p>
         </div>
         <Field label="Channel groups">
           <Select value={groupMode} onChange={(e) => setGroupMode(e.target.value)}>

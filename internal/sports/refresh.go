@@ -222,6 +222,9 @@ func (s *Service) refresh(ctx context.Context, id int64, force bool) (Refresh, e
 		rec.Status, rec.Message = StatusFailed, fetch.Redact(err).Error()
 		return rec, s.finish(ctx, &rec)
 	}
+	if l.Kind == KindMotorsport {
+		numberPractices(sch.Events)
+	}
 	if err := s.Store.apply(ctx, l, sch, force, &rec); err != nil {
 		rec.Status, rec.Message = StatusFailed, err.Error()
 	}

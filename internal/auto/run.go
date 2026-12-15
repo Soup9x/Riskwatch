@@ -425,6 +425,22 @@ func (s *Service) apply(ctx context.Context, pl *plan) (Result, []issue, error) 
 				continue
 			}
 		}
+		if len(ex.locked) == 0 {
+			// No source produces it any more (its streams went, or a
+			// source's filters or settings changed): it goes, unless that
+			// is only because its source or provider is switched off.
+			paused, err := pausedOrphan(ctx, tx, ex, pl.sources)
+			if err != nil {
+				return res, nil, err
+			}
+			if !paused {
+				if _, err := tx.ExecContext(ctx, `DELETE FROM channels WHERE id = ?`, ex.id); err != nil {
+					return res, nil, err
+				}
+				res.ChannelsRemoved++
+				continue
+			}
+		}
 		if ex.locked[LockStreams] {
 			continue
 		}
@@ -611,6 +627,30 @@ func setLinks(ctx context.Context, tx *sql.Tx, channelID int64, ids []int64) (bo
 		}
 	}
 	return true, nil
+}
+
+// pausedOrphan reports whether a managed channel nothing produced this run
+// is only missing because its source is disabled or one of its streams'
+// providers is: those channels are kept for when it is switched back on.
+// Channels the user edited are never passed here; they are kept as they are.
+func pausedOrphan(ctx context.Context, tx *sql.Tx, ex *existingChannel, enabled []*Source) (bool, error) {
+	if !ex.sourceID.Valid {
+		return false, nil // its source was deleted
+	}
+	on := false
+	for _, s := range enabled {
+		if s.ID == ex.sourceID.Int64 {
+			on = true
+		}
+	}
+	if !on {
+		return true, nil
+	}
+	var off int
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM channel_streams cs JOIN streams s ON s.id = cs.stream_id
+		JOIN providers p ON p.id = s.provider_id WHERE cs.channel_id = ? AND s.removed_at IS NULL AND p.enabled = ?`,
+		ex.id, false).Scan(&off)
+	return off > 0, err
 }
 
 func unlinkClaimed(ctx context.Context, tx *sql.Tx, channelID int64, claimed map[int64]int64) error {

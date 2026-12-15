@@ -2746,7 +2746,7 @@ components:
       description: "team: home v away games. motorsport: sessions grouped by meeting. other: one named event (golf, fights)."
     SportsSession:
       type: string
-      enum: ["", practice, practice_1, practice_2, practice_3, sprint_qualifying, sprint, qualifying, race, pre_race, post_race]
+      enum: ["", practice, practice_1, practice_2, practice_3, sprint_qualifying, sprint, qualifying, race, pre_race, post_race, pre_qualifying, post_qualifying, warm_up]
     SportsEventStatus:
       type: string
       enum: [scheduled, live, final, postponed, canceled]
