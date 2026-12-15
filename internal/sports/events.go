@@ -82,6 +82,8 @@ type EventFilter struct {
 	IncludeRemoved bool
 	// FollowedBy keeps events of the teams and leagues this user follows.
 	FollowedBy int64
+	// AnyFollower keeps events that at least one user follows.
+	AnyFollower bool
 	// MeetingOf keeps the sessions of this event's meeting (race weekend).
 	MeetingOf int64
 	// Order "relevance" (with Query and Now) lists live and upcoming events
@@ -166,6 +168,11 @@ func (st *Store) ListEvents(ctx context.Context, f EventFilter) ([]Event, int, e
 			OR e.home_team_id IN (SELECT team_id FROM user_followed_teams WHERE user_id = ?)
 			OR e.away_team_id IN (SELECT team_id FROM user_followed_teams WHERE user_id = ?))`)
 		args = append(args, f.FollowedBy, f.FollowedBy, f.FollowedBy)
+	}
+	if f.AnyFollower {
+		where = append(where, `(e.league_id IN (SELECT league_id FROM user_followed_leagues)
+			OR e.home_team_id IN (SELECT team_id FROM user_followed_teams)
+			OR e.away_team_id IN (SELECT team_id FROM user_followed_teams))`)
 	}
 	if f.MeetingOf > 0 {
 		where = append(where, `EXISTS (SELECT 1 FROM sports_events m WHERE m.id = ? AND m.meeting_ext_id <> ''

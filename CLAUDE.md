@@ -106,7 +106,8 @@ web/                  React + TS + Vite + Tailwind v4 + TanStack Query + React R
 - **M5 (automatic channels): done.** Migration 00007. Auto sources select provider streams; each stream is classified (placeholder, event, alternate, camera, regular), event streams are matched to `sports_events` and grouped into event channels with a time window, regular channels are built from guide matches; user edits lock fields; Fix screen for unmatched/weak/no-guide; `auto.channels` job every minute; Automatic channels and Fix pages; per-feed watch (`/streams/{id}/watch`).
 - **UI redesign + floating player: done** (covers M6's dark theme). Black/dark red theme, collapsible sidebar sections (Watch, Channels, Sources, Admin; "/" or Ctrl+K focuses search), centred modals for every editor, floating player that keeps playing across pages.
 - **M6 (sports UI): done.** Migration 00008. Scores (`home_score`/`away_score`, ESPN + TSDB, only once live/final), per-user follows (`user_followed_teams`, `user_followed_leagues`) and `user_sports_prefs.spoiler_free` (default on) via `GET/PATCH /me/sports`; where to watch (`sports.Store.WhereToWatch`): event channels + guide channels; `?followed`, `?meeting_of`, `?watch` on `/sports/events`; `/o/{token}/sports.ics`; sports-aware `/search` (`events`). Pages: Live Events (home), My teams, Calendar, event window (`?event=<id>` on any page, `EventModalHost` in Layout).
-- Next: M7 docs and the API docs page; M5 notification topics.
+- **Sports alerts: done.** Notification topics (group Sports): `auto.unresolved` (default on), `auto.synced`, `sports.starting` (a followed game or session starts within 15 min, with where to watch) and `sports.no_stream` (same, but nothing carries it; default on). `sports.Alerter` is the `sports.alerts` job (every minute, events followed by any user, once per event per process).
+- Next: M7 docs and the API docs page.
 
 ## Decisions log
 

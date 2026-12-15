@@ -125,6 +125,16 @@ func dataKey(keys ...string) func(events.Event) string {
 // before and after M4 lands.
 const sportsRefreshed = "sports.refreshed"
 
+// Event types of other packages, named here so notify needs no import of
+// them (auto.EventUnresolved, auto.EventSynced, sports.EventStarting,
+// sports.EventNoStream).
+const (
+	autoUnresolved = "auto.unresolved"
+	autoSynced     = "auto.synced"
+	sportsStarting = "sports.starting"
+	sportsNoStream = "sports.no_stream"
+)
+
 // Built-in topics: the admin events published since M3.
 func init() {
 	Register(
@@ -153,6 +163,15 @@ func init() {
 			Match: ofType(sportsRefreshed, true), DedupKey: dataKey("league_id", "events", "added", "changed", "removed")},
 		Topic{Key: "sports.refresh.failed", Label: "Sports schedule sync failed or was kept", Group: "Sync", Default: true,
 			Match: ofType(sportsRefreshed, false), DedupKey: dataKey("league_id", "status", "message")},
+		// Published by M5 automatic channels and the M6 sports alerter.
+		Topic{Key: autoUnresolved, Label: "Event stream could not be named or matched to a schedule", Group: "Sports",
+			Default: true, DedupKey: dataKey("kind", "stream_id", "count")},
+		Topic{Key: autoSynced, Label: "Automatic channels created or removed", Group: "Sports",
+			DedupKey: dataKey("created", "removed", "event_channels", "regular_channels")},
+		Topic{Key: sportsStarting, Label: "Followed game or session starting, with where to watch", Group: "Sports",
+			DedupKey: dataKey("event_id")},
+		Topic{Key: sportsNoStream, Label: "Followed game starting with no channel or stream", Group: "Sports", Default: true,
+			DedupKey: dataKey("event_id")},
 		Topic{Key: events.LoginFailed, Label: "Failed sign-in", Group: "Security",
 			DedupKey: dataKey("username", "client_ip")},
 		Topic{Key: events.LoginRateLimited, Label: "Sign-in blocked after repeated failures", Group: "Security", Default: true,
