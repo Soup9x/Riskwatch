@@ -46,8 +46,15 @@ func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 // /<kind>/<username>/<password>/<rest>.
 var credentialPathPrefixes = []string{"/live/", "/movie/", "/series/", "/timeshift/"}
 
-// redactPath hides the username and password segments of credential paths.
+// redactPath hides the username and password segments of credential paths
+// and the token of output paths (/o/<token>/...).
 func redactPath(p string) string {
+	if rest, ok := strings.CutPrefix(p, "/o/"); ok {
+		if _, tail, found := strings.Cut(rest, "/"); found {
+			return "/o/REDACTED/" + tail
+		}
+		return "/o/REDACTED"
+	}
 	for _, prefix := range credentialPathPrefixes {
 		if !strings.HasPrefix(p, prefix) {
 			continue

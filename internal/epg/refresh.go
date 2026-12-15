@@ -56,6 +56,8 @@ type Service struct {
 	now   func() time.Time
 	// GuideURL resolves a provider-kind source's URL (providers.Store.GuideURL).
 	GuideURL func(ctx context.Context, providerID int64) (string, string, error)
+	// OnRefreshed, if set, is told about every recorded import (for events).
+	OnRefreshed func(Refresh)
 
 	dirty   atomic.Bool
 	matchMu sync.Mutex
@@ -248,6 +250,9 @@ func (s *Service) finish(ctx context.Context, rec *Refresh) error {
 	rec.FinishedAt = s.now().UTC()
 	if err := s.Store.record(ctx, rec); err != nil {
 		return err
+	}
+	if s.OnRefreshed != nil {
+		s.OnRefreshed(*rec)
 	}
 	s.log.Info("guide refreshed", "source_id", rec.SourceID, "status", rec.Status, "channels", rec.Channels,
 		"programmes", rec.Programmes, "skipped", rec.Skipped, "duration", rec.FinishedAt.Sub(rec.StartedAt))

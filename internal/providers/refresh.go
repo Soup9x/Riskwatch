@@ -79,6 +79,8 @@ type Service struct {
 	// OnChanged runs after a refresh changes a provider's streams (used to
 	// re-apply channel sync rules). Errors are logged.
 	OnChanged func(ctx context.Context, providerID int64) error
+	// OnRefreshed, if set, is told about every recorded refresh (for events).
+	OnRefreshed func(Refresh)
 
 	mu      sync.Mutex
 	running map[int64]bool
@@ -277,6 +279,9 @@ func (s *Service) refresh(ctx context.Context, id int64, force bool, upload io.R
 	rec.FinishedAt = s.now().UTC()
 	if err := s.record(ctx, &rec, info); err != nil {
 		return rec, err
+	}
+	if s.OnRefreshed != nil {
+		s.OnRefreshed(rec)
 	}
 	s.log.Info("provider refreshed", "provider_id", id, "status", rec.Status, "total", rec.Total,
 		"added", rec.Added, "removed", rec.Removed, "changed", rec.Changed, "duration", rec.FinishedAt.Sub(started))

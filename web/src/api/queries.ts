@@ -8,6 +8,7 @@ import type {
   GuideSourceInput,
   ProviderInput,
   SyncRuleInput,
+  UserInput,
 } from "./types";
 
 /** ApiError carries the server's stable error code and message. */
@@ -432,5 +433,133 @@ export function useSaveGuideSettings() {
   return useMutation({
     mutationFn: async (body: GuideSettingsInput) => unwrap(await api.PATCH("/guide/settings", { body })),
     onSuccess: invalidate,
+  });
+}
+
+// ---- Sign-in and account ----
+
+export function useAuthStatus() {
+  return useQuery({
+    queryKey: ["auth-status"],
+    queryFn: async () => unwrap(await api.GET("/auth/status")),
+    staleTime: 60_000,
+  });
+}
+
+/** useResetAll drops cached data after signing in or out (another user may
+ * see different things) and refetches what is on screen. */
+function useResetAll() {
+  const qc = useQueryClient();
+  return () => void qc.resetQueries();
+}
+
+export function useLogin() {
+  const reset = useResetAll();
+  return useMutation({
+    mutationFn: async (body: { username: string; password: string }) => unwrap(await api.POST("/auth/login", { body })),
+    onSuccess: reset,
+  });
+}
+
+export function useSetup() {
+  const reset = useResetAll();
+  return useMutation({
+    mutationFn: async (body: { username: string; password: string }) => unwrap(await api.POST("/auth/setup", { body })),
+    onSuccess: reset,
+  });
+}
+
+export function useLogout() {
+  const reset = useResetAll();
+  return useMutation({
+    mutationFn: async () => unwrap(await api.POST("/auth/logout")),
+    onSettled: reset,
+  });
+}
+
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: async (body: { current_password: string; new_password: string }) => unwrap(await api.PUT("/me/password", { body })),
+  });
+}
+
+export function useMyOutputs() {
+  return useQuery({ queryKey: ["me", "outputs"], queryFn: async () => unwrap(await api.GET("/me/outputs")), staleTime: 5 * 60_000 });
+}
+
+export function useRotateMyOutputs() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => unwrap(await api.POST("/me/outputs/rotate")),
+    onSuccess: (data) => qc.setQueryData(["me", "outputs"], data),
+  });
+}
+
+export function useAPIKeys() {
+  return useQuery({ queryKey: ["me", "api-keys"], queryFn: async () => unwrap(await api.GET("/me/api-keys")) });
+}
+
+export function useCreateAPIKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (name: string) => unwrap(await api.POST("/me/api-keys", { body: { name } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["me", "api-keys"] }),
+  });
+}
+
+export function useDeleteAPIKey() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: number) => unwrap(await api.DELETE("/me/api-keys/{id}", { params: { path: { id } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["me", "api-keys"] }),
+  });
+}
+
+// ---- Users (admin) ----
+
+export function useUsers() {
+  return useQuery({ queryKey: ["users"], queryFn: async () => unwrap(await api.GET("/users")) });
+}
+
+export function useSaveUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, input }: { id?: number; input: UserInput }) =>
+      id
+        ? unwrap(await api.PATCH("/users/{id}", { params: { path: { id } }, body: input }))
+        : unwrap(await api.POST("/users", { body: input })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
+  });
+}
+
+export function useDeleteUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: number) => unwrap(await api.DELETE("/users/{id}", { params: { path: { id } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
+  });
+}
+
+export function useRotateUserOutputs() {
+  return useMutation({
+    mutationFn: async (id: number) => unwrap(await api.POST("/users/{id}/outputs/rotate", { params: { path: { id } } })),
+  });
+}
+
+// ---- Dashboard (admin) ----
+
+export function useDashboard() {
+  return useQuery({
+    queryKey: ["dashboard"],
+    queryFn: async () => unwrap(await api.GET("/dashboard", { params: { query: { events: 50 } } })),
+    refetchInterval: 5_000,
+  });
+}
+
+export function useKickViewer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: number) => unwrap(await api.DELETE("/dashboard/viewers/{id}", { params: { path: { id } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["dashboard"] }),
   });
 }

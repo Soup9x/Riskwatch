@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import { useChannelGroups, useGuide } from "../api/queries";
+import { useChannelGroups, useGuide, useMyOutputs } from "../api/queries";
 import type { GuideRow, Programme } from "../api/types";
-import { Badge, Button, Drawer, Empty, ErrorText, Input, Logo, PageHeader, Select } from "../components/ui";
+import { Badge, Button, CopyField, Drawer, Empty, ErrorText, Input, Logo, PageHeader, Select } from "../components/ui";
 import { floorTo, formatClock, formatDay, formatRange, isAiring, MINUTE, place, progress, slots } from "../lib/guide";
+import { playLinks } from "../lib/play";
 import { useDebounced } from "../lib/useDebounced";
+import { useUser } from "../lib/user";
 
 const HOURS = 6;
 const PX_PER_MIN = 4;
@@ -215,8 +217,28 @@ function Row({ row, start, end, now, onOpen }: { row: GuideRow; start: Date; end
   );
 }
 
+/** WatchChannel plays the channel now in an external player. There is no
+ * DVR: nothing here ever schedules or offers a recording. */
+function WatchChannel({ channelId }: { channelId: number }) {
+  const out = useMyOutputs();
+  if (!out.data) return null;
+  const links = playLinks(out.data.stream_url_template, channelId);
+  return (
+    <div className="mt-2 flex flex-col gap-2 border-t border-border pt-3">
+      <div className="flex items-center gap-2">
+        <a href={links.playlist} className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-1 text-sm font-medium text-white hover:bg-accent/85">
+          ▶ Watch in player
+        </a>
+        <span className="text-xs text-muted">Opens the live channel in VLC, IINA, mpv or similar.</span>
+      </div>
+      <CopyField label="Stream URL" value={links.stream} />
+    </div>
+  );
+}
+
 function ProgrammeDrawer({ row, p, now, onClose }: { row: GuideRow; p: Programme; now: Date; onClose: () => void }) {
   const airing = isAiring(p.start, p.stop, now);
+  const isAdmin = useUser().role === "admin";
   return (
     <Drawer title={p.title} onClose={onClose}>
       <div className="flex flex-col gap-3 text-sm">
@@ -245,9 +267,12 @@ function ProgrammeDrawer({ row, p, now, onClose }: { row: GuideRow; p: Programme
           </div>
         )}
         {row.guide_channel_name && <div className="text-xs text-muted">Guide data from “{row.guide_channel_name}”.</div>}
-        <div className="mt-2 border-t border-border pt-3 text-xs text-muted">
-          Wrong listings? <Link to={`/guide/matching?q=${encodeURIComponent(row.name)}`} className="text-fg underline">Change this channel&apos;s guide</Link>.
-        </div>
+        <WatchChannel channelId={row.channel_id} />
+        {isAdmin && (
+          <div className="mt-2 border-t border-border pt-3 text-xs text-muted">
+            Wrong listings? <Link to={`/guide/matching?q=${encodeURIComponent(row.name)}`} className="text-fg underline">Change this channel&apos;s guide</Link>.
+          </div>
+        )}
       </div>
     </Drawer>
   );

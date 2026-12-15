@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Riskwatch API
-  version: 0.2.0
+  version: 0.3.0
   summary: REST API of Riskwatch, a self-hosted sports-first IPTV manager.
   license:
     name: MIT
@@ -21,11 +21,27 @@ tags:
     description: Free-text search across channels and provider streams.
   - name: guide
     description: EPG sources (XMLTV), channel matching and overrides, and the guide grid.
+  - name: auth
+    description: >
+      First-run setup, sign-in and your own account. Every endpoint except
+      /health, /auth/status, /auth/login and /auth/setup needs a session
+      cookie or an API key. Viewers can read channels, the guide and search;
+      everything else needs an admin. Client outputs (M3U, XMLTV, HDHomeRun,
+      Xtream Codes API, streams) live outside /api/v1 under /o/{token}/ and
+      the Xtream paths, authenticated by each user's output token.
+  - name: users
+    description: User management (admins only).
+  - name: dashboard
+    description: Live streams, provider connections and recent events (admins only).
+security:
+  - session: []
+  - apiKey: []
 paths:
   /health:
     get:
       operationId: getHealth
       tags: [system]
+      security: []
       summary: Check the server and its dependencies
       responses:
         "200":
@@ -852,7 +868,280 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/GuideSuggestion" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /auth/status:
+    get:
+      operationId: getAuthStatus
+      tags: [auth]
+      summary: Whether setup is needed and who is signed in
+      security: []
+      responses:
+        "200":
+          description: Status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthStatus" }
+  /auth/setup:
+    post:
+      operationId: setup
+      tags: [auth]
+      summary: Create the first admin (only while there are no users)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Credentials" }
+      responses:
+        "200":
+          description: The new admin; a session cookie is set.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Sign in
+      description: >
+        Sets an HttpOnly session cookie. After 10 failures from one IP (or 20
+        for one username) in 15 minutes, sign-in is refused until the window
+        ends.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Credentials" }
+      responses:
+        "200":
+          description: Signed in.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      summary: Sign out this session
+      responses:
+        "204": { description: Signed out. }
+  /me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: The signed-in user
+      responses:
+        "200":
+          description: You.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /me/password:
+    put:
+      operationId: changePassword
+      tags: [auth]
+      summary: Change your password (signs out your other sessions)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordChange" }
+      responses:
+        "204": { description: Changed. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /me/outputs:
+    get:
+      operationId: getMyOutputs
+      tags: [auth]
+      summary: Your playlist, guide, HDHomeRun and Xtream Codes URLs
+      responses:
+        "200":
+          description: URLs for IPTV clients. Keep them private.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Outputs" }
+  /me/outputs/rotate:
+    post:
+      operationId: rotateMyOutputs
+      tags: [auth]
+      summary: Revoke your output URLs and issue new ones
+      description: Every client using the old URLs stops working, and your open streams are disconnected.
+      responses:
+        "200":
+          description: The new URLs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Outputs" }
+  /me/api-keys:
+    get:
+      operationId: listMyAPIKeys
+      tags: [auth]
+      summary: List your API keys
+      responses:
+        "200":
+          description: Keys, newest first. The key itself is never shown again.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/APIKey" }
+    post:
+      operationId: createMyAPIKey
+      tags: [auth]
+      summary: Create an API key
+      description: The key acts as you. It is returned once; store it safely.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/APIKeyInput" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreatedAPIKey" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /me/api-keys/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      operationId: deleteMyAPIKey
+      tags: [auth]
+      summary: Revoke an API key
+      responses:
+        "204": { description: Revoked. }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /users:
+    get:
+      operationId: listUsers
+      tags: [users]
+      summary: List users
+      responses:
+        "200":
+          description: All users by username.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/User" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      operationId: createUser
+      tags: [users]
+      summary: Add a user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserInput" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /users/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getUser
+      tags: [users]
+      summary: Get a user
+      responses:
+        "200":
+          description: The user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateUser
+      tags: [users]
+      summary: Change a user's role, status, stream limit or password
+      description: >
+        Disabling a user or setting their password signs them out and stops
+        their streams. The last enabled admin can't be demoted or disabled.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserInput" }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteUser
+      tags: [users]
+      summary: Delete a user
+      responses:
+        "204": { description: Deleted. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /users/{id}/outputs/rotate:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: rotateUserOutputs
+      tags: [users]
+      summary: Revoke a user's output URLs
+      responses:
+        "200":
+          description: The user's new URLs.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Outputs" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /dashboard:
+    get:
+      operationId: getDashboard
+      tags: [dashboard]
+      summary: Live streams, provider connections, counts and recent events
+      parameters:
+        - name: events
+          in: query
+          description: How many recent events to include.
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: The dashboard.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dashboard" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /dashboard/viewers/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      operationId: disconnectViewer
+      tags: [dashboard]
+      summary: Disconnect one viewer
+      responses:
+        "204": { description: Disconnected. }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: riskwatch_session
+    apiKey:
+      type: http
+      scheme: bearer
+      description: An API key (rwk_...) as a bearer token, or in an X-Api-Key header.
   parameters:
     Id:
       name: id
@@ -873,6 +1162,21 @@ components:
       in: query
       schema: { type: integer, minimum: 0, default: 0 }
   responses:
+    Unauthorized:
+      description: Not signed in, or wrong username or password.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: Only admins can do this, or a cross-site request was refused.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: Too many failed attempts; see Retry-After.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
     BadRequest:
       description: Invalid input.
       content:
@@ -1367,6 +1671,157 @@ components:
         end: { type: string, format: date-time }
         total: { type: integer, description: Matching channels (for paging). }
         channels: { type: array, items: { $ref: "#/components/schemas/GuideRow" } }
+    Role:
+      type: string
+      enum: [admin, viewer]
+    User:
+      type: object
+      required: [id, username, role, enabled, max_streams, last_login_at, created_at, updated_at]
+      properties:
+        id: { type: integer, format: int64 }
+        username: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        enabled: { type: boolean }
+        max_streams: { type: integer, description: Concurrent streams allowed; 0 is unlimited. }
+        last_login_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    UserInput:
+      type: object
+      properties:
+        username: { type: string, description: "2-32 of a-z, 0-9, dot, dash, underscore; stored lowercase. Create only." }
+        password: { type: string, minLength: 8 }
+        role: { $ref: "#/components/schemas/Role" }
+        enabled: { type: boolean }
+        max_streams: { type: integer, minimum: 0, maximum: 1000 }
+    AuthStatus:
+      type: object
+      required: [setup_required, user]
+      properties:
+        setup_required: { type: boolean, description: No users exist yet; POST /auth/setup creates the first admin. }
+        user:
+          oneOf:
+            - $ref: "#/components/schemas/User"
+            - type: "null"
+    Credentials:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string }
+        password: { type: string }
+    PasswordChange:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password: { type: string }
+        new_password: { type: string, minLength: 8 }
+    Outputs:
+      type: object
+      required: [base_url, token, m3u_url, xmltv_url, hdhomerun_url, stream_url_template, xtream]
+      properties:
+        base_url: { type: string }
+        token: { type: string, description: Secret in every output URL; rotate it to revoke them. }
+        m3u_url: { type: string }
+        xmltv_url: { type: string }
+        hdhomerun_url: { type: string, description: Add this as an HDHomeRun tuner in Plex, Jellyfin, Emby or Channels. }
+        stream_url_template: { type: string, description: "Replace {channel_id} to play one channel." }
+        xtream:
+          type: object
+          required: [server, username, password]
+          properties:
+            server: { type: string }
+            username: { type: string }
+            password: { type: string }
+    APIKey:
+      type: object
+      required: [id, name, prefix, last_used_at, created_at]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        prefix: { type: string, description: The first characters, to tell keys apart. }
+        last_used_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+    APIKeyInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+    CreatedAPIKey:
+      allOf:
+        - $ref: "#/components/schemas/APIKey"
+        - type: object
+          required: [key]
+          properties:
+            key: { type: string, description: Shown once. }
+    ActiveViewer:
+      type: object
+      required: [id, user_id, username, client_ip, user_agent, output, started_at, bytes_out]
+      properties:
+        id: { type: integer, format: int64 }
+        user_id: { type: integer, format: int64 }
+        username: { type: string }
+        client_ip: { type: string }
+        user_agent: { type: string }
+        output: { type: string, description: "m3u, xtream, hdhr or ui" }
+        started_at: { type: string, format: date-time }
+        bytes_out: { type: integer, format: int64 }
+    ActiveStream:
+      type: object
+      required: [channel_id, channel_name, stream_id, stream_name, provider_id, provider_name, started_at, bytes_in, failovers, lingering, viewers]
+      properties:
+        channel_id: { type: integer, format: int64 }
+        channel_name: { type: string }
+        stream_id: { type: integer, format: int64 }
+        stream_name: { type: string, description: The provider's raw stream name. }
+        provider_id: { type: integer, format: int64 }
+        provider_name: { type: string }
+        started_at: { type: string, format: date-time }
+        bytes_in: { type: integer, format: int64 }
+        failovers: { type: integer }
+        lingering: { type: boolean, description: No viewers; kept open briefly for quick reconnects. }
+        viewers: { type: array, items: { $ref: "#/components/schemas/ActiveViewer" } }
+    ProviderUsage:
+      type: object
+      required: [id, name, enabled, max_connections, in_use, last_error]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        enabled: { type: boolean }
+        max_connections: { type: integer }
+        in_use: { type: integer }
+        last_error: { type: string }
+    Event:
+      type: object
+      required: [id, type, level, time, message, data]
+      properties:
+        id: { type: integer, format: int64 }
+        type:
+          type: string
+          description: >
+            stream.started, stream.stopped, stream.failover, stream.failed,
+            limit.provider, limit.user, provider.refreshed, guide.refreshed,
+            auth.login_failed, auth.rate_limited or user.created.
+        level: { type: string, enum: [info, warn, error] }
+        time: { type: string, format: date-time }
+        message: { type: string }
+        data: { type: object, additionalProperties: true }
+    Dashboard:
+      type: object
+      required: [streams, providers, counts, events]
+      properties:
+        streams: { type: array, items: { $ref: "#/components/schemas/ActiveStream" } }
+        providers: { type: array, items: { $ref: "#/components/schemas/ProviderUsage" } }
+        counts:
+          type: object
+          required: [channels, enabled_channels, providers, guide_sources, users, viewers]
+          properties:
+            channels: { type: integer }
+            enabled_channels: { type: integer }
+            providers: { type: integer }
+            guide_sources: { type: integer }
+            users: { type: integer }
+            viewers: { type: integer }
+        events: { type: array, items: { $ref: "#/components/schemas/Event" } }
     Error:
       type: object
       required: [error]

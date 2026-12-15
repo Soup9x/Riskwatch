@@ -1,0 +1,664 @@
+// Package stream is the shared-connection stream proxy. Every viewer of a
+// channel reads from one upstream connection (a relay), which fails over
+// along the channel's streams in priority order, respects each provider's
+// connection limit and each user's stream limit, and lingers briefly after
+// the last viewer leaves so quick reconnects (channel probes, player
+// restarts) don't reopen the provider.
+//
+// Upstream URLs carry provider credentials: they are never logged, put in
+// errors or events.
+package stream
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/Soup9x/Riskwatch/internal/events"
+)
+
+// Source is one upstream candidate of a channel.
+type Source struct {
+	StreamID       int64
+	StreamName     string
+	ProviderID     int64
+	ProviderName   string
+	MaxConnections int    // 0 means unlimited
+	URL            string // secret: never log
+	UserAgent      string
+}
+
+// Resolver loads an enabled channel's name and its usable sources in
+// failover order. It returns ErrNotFound for a missing or disabled channel.
+type Resolver interface {
+	ChannelSources(ctx context.Context, channelID int64) (string, []Source, error)
+}
+
+// Viewer is who is asking for a stream.
+type Viewer struct {
+	UserID     int64
+	Username   string
+	MaxStreams int // 0 means unlimited
+	ClientIP   string
+	UserAgent  string
+	Output     string // which output the request came through (m3u, xtream, hdhr, ui)
+}
+
+// Errors returned by Open.
+var (
+	ErrNotFound      = errors.New("channel not found or disabled")
+	ErrNoSources     = errors.New("channel has no active streams")
+	ErrProviderLimit = errors.New("every provider of this channel is at its connection limit")
+	ErrUserLimit     = errors.New("you are already watching as many streams as your account allows")
+	ErrUnavailable   = errors.New("no stream of this channel could be opened")
+	ErrStopped       = errors.New("stream stopped")
+)
+
+// Options configure a Manager. Zero durations get defaults.
+type Options struct {
+	Resolver Resolver
+	Events   *events.Bus
+	Logger   *slog.Logger
+	HTTP     *http.Client
+	Now      func() time.Time
+	// Linger keeps a relay open after its last viewer leaves.
+	Linger time.Duration
+	// StartTimeout bounds waiting for the first bytes of a new relay.
+	StartTimeout time.Duration
+	// StallTimeout fails over when an upstream sends nothing for this long.
+	StallTimeout time.Duration
+	// ChunkSize and BufferChunks size each relay's ring buffer.
+	ChunkSize    int
+	BufferChunks int
+}
+
+// Manager owns all relays.
+type Manager struct {
+	opt Options
+	log *slog.Logger
+
+	mu         sync.Mutex
+	relays     map[int64]*relay // by channel id
+	used       map[int64]int    // provider id -> open upstream connections
+	viewers    map[int64]*viewer
+	nextViewer int64
+
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+}
+
+// NewManager returns a Manager. Call Close on shutdown.
+func NewManager(opt Options) *Manager {
+	if opt.Now == nil {
+		opt.Now = time.Now
+	}
+	if opt.Linger <= 0 {
+		opt.Linger = 10 * time.Second
+	}
+	if opt.StartTimeout <= 0 {
+		opt.StartTimeout = 20 * time.Second
+	}
+	if opt.StallTimeout <= 0 {
+		opt.StallTimeout = 15 * time.Second
+	}
+	if opt.ChunkSize <= 0 {
+		opt.ChunkSize = 32 * 1024
+	}
+	if opt.BufferChunks <= 0 {
+		opt.BufferChunks = 96 // 3 MiB per channel
+	}
+	if opt.HTTP == nil {
+		opt.HTTP = NewClient()
+	}
+	log := opt.Logger
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Manager{opt: opt, log: log, relays: map[int64]*relay{}, used: map[int64]int{},
+		viewers: map[int64]*viewer{}, ctx: ctx, cancel: cancel}
+}
+
+// Close stops every relay and waits for them.
+func (m *Manager) Close() {
+	m.cancel()
+	m.wg.Wait()
+}
+
+type viewer struct {
+	id      int64
+	v       Viewer
+	relay   *relay
+	started time.Time
+	bytes   atomic.Int64
+	kick    chan struct{}
+	kicked  sync.Once
+}
+
+func (vw *viewer) stop() { vw.kicked.Do(func() { close(vw.kick) }) }
+
+// relay is one upstream connection shared by a channel's viewers.
+type relay struct {
+	m         *Manager
+	channelID int64
+	name      string
+	ctx       context.Context
+	cancel    context.CancelFunc
+	started   time.Time
+	bytesIn   atomic.Int64
+
+	// Guarded by m.mu.
+	viewers   int
+	linger    *time.Timer
+	current   *Source
+	holding   int64 // provider id whose slot this relay holds, 0 if none
+	failovers int
+	stopped   bool
+
+	// Ring buffer, guarded by mu. Chunk seq s lives at chunks[s%len].
+	mu       sync.Mutex
+	chunks   [][]byte
+	next     uint64 // seq of the next chunk to be written
+	wake     chan struct{}
+	done     bool
+	err      error
+	ready    chan struct{}
+	gotReady bool
+}
+
+func (r *relay) first() uint64 {
+	n := uint64(len(r.chunks))
+	if r.next < n {
+		return 0
+	}
+	return r.next - n
+}
+
+func (r *relay) append(b []byte) {
+	r.mu.Lock()
+	r.chunks[r.next%uint64(len(r.chunks))] = b
+	r.next++
+	close(r.wake)
+	r.wake = make(chan struct{})
+	if !r.gotReady {
+		r.gotReady = true
+		close(r.ready)
+	}
+	r.mu.Unlock()
+}
+
+func (r *relay) finish(err error) {
+	r.mu.Lock()
+	if !r.done {
+		r.done, r.err = true, err
+		close(r.wake)
+		if !r.gotReady {
+			r.gotReady = true
+			close(r.ready)
+		}
+	}
+	r.mu.Unlock()
+}
+
+// Subscription is one viewer's handle on a relay.
+type Subscription struct {
+	m      *Manager
+	vw     *viewer
+	r      *relay
+	seq    uint64
+	closed sync.Once
+}
+
+// ID identifies the viewer (for the dashboard and Kick).
+func (s *Subscription) ID() int64 { return s.vw.id }
+
+// Open joins (or starts) the relay of channelID and waits until it has data,
+// so callers can still answer with an error status if nothing plays.
+func (m *Manager) Open(ctx context.Context, channelID int64, v Viewer) (*Subscription, error) {
+	if m.ctx.Err() != nil {
+		return nil, ErrStopped
+	}
+	m.mu.Lock()
+	if v.MaxStreams > 0 && m.userStreamsLocked(v.UserID) >= v.MaxStreams {
+		m.mu.Unlock()
+		m.publish(events.Event{Type: events.LimitUser, Level: events.Warn,
+			Message: fmt.Sprintf("%s hit their limit of %d streams", v.Username, v.MaxStreams),
+			Data:    map[string]any{"user_id": v.UserID, "username": v.Username, "limit": v.MaxStreams, "channel_id": channelID}})
+		return nil, ErrUserLimit
+	}
+	m.mu.Unlock()
+
+	vw, err := m.join(ctx, channelID, v)
+	if err != nil {
+		return nil, err
+	}
+	r := vw.relay
+
+	timer := time.NewTimer(m.opt.StartTimeout)
+	defer timer.Stop()
+	select {
+	case <-r.ready:
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	r.mu.Lock()
+	has, done, rerr := r.next > 0, r.done, r.err
+	start := uint64(0)
+	if burst := uint64(16); r.next > burst {
+		start = max(r.first(), r.next-burst)
+	}
+	r.mu.Unlock()
+	sub := &Subscription{m: m, vw: vw, r: r, seq: start}
+	if !has {
+		sub.Close()
+		switch {
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		case done && rerr != nil:
+			return nil, rerr
+		}
+		return nil, ErrUnavailable
+	}
+	m.mu.Lock()
+	src := r.current
+	m.mu.Unlock()
+	data := map[string]any{"user_id": v.UserID, "username": v.Username, "channel_id": channelID, "channel": r.name,
+		"client_ip": v.ClientIP, "output": v.Output, "viewer_id": vw.id}
+	if src != nil {
+		data["provider_id"], data["provider"], data["stream"] = src.ProviderID, src.ProviderName, src.StreamName
+	}
+	m.publish(events.Event{Type: events.StreamStarted, Message: fmt.Sprintf("%s started watching %s", v.Username, r.name), Data: data})
+	return sub, nil
+}
+
+// join registers a viewer on the channel's relay, starting one if needed.
+func (m *Manager) join(ctx context.Context, channelID int64, v Viewer) (*viewer, error) {
+	var (
+		name    string
+		sources []Source
+	)
+	for attempt := 0; attempt < 3; attempt++ {
+		m.mu.Lock()
+		r := m.relays[channelID]
+		if r == nil && sources != nil {
+			r = m.newRelayLocked(channelID, name, sources)
+		}
+		if r != nil && !r.stopped {
+			m.nextViewer++
+			vw := &viewer{id: m.nextViewer, v: v, relay: r, started: m.opt.Now().UTC(), kick: make(chan struct{})}
+			m.viewers[vw.id] = vw
+			r.viewers++
+			if r.linger != nil {
+				r.linger.Stop()
+				r.linger = nil
+			}
+			m.mu.Unlock()
+			return vw, nil
+		}
+		m.mu.Unlock()
+		if sources == nil {
+			var err error
+			if name, sources, err = m.opt.Resolver.ChannelSources(ctx, channelID); err != nil {
+				return nil, err
+			}
+			if len(sources) == 0 {
+				return nil, ErrNoSources
+			}
+		}
+	}
+	return nil, ErrUnavailable
+}
+
+func (m *Manager) userStreamsLocked(userID int64) int {
+	n := 0
+	for _, vw := range m.viewers {
+		if vw.v.UserID == userID {
+			n++
+		}
+	}
+	return n
+}
+
+func (m *Manager) newRelayLocked(channelID int64, name string, sources []Source) *relay {
+	ctx, cancel := context.WithCancel(m.ctx)
+	r := &relay{m: m, channelID: channelID, name: name, ctx: ctx, cancel: cancel, started: m.opt.Now().UTC(),
+		chunks: make([][]byte, m.opt.BufferChunks), wake: make(chan struct{}), ready: make(chan struct{})}
+	m.relays[channelID] = r
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		err := r.run(sources)
+		r.finish(err)
+		m.mu.Lock()
+		m.releaseLocked(r)
+		r.stopped = true
+		if m.relays[channelID] == r {
+			delete(m.relays, channelID)
+		}
+		m.mu.Unlock()
+		cancel()
+	}()
+	return r
+}
+
+// stopLocked ends a relay; its goroutine cleans up.
+func (m *Manager) stopLocked(r *relay) {
+	r.stopped = true
+	if m.relays[r.channelID] == r {
+		delete(m.relays, r.channelID)
+	}
+	m.releaseLocked(r)
+	r.cancel()
+}
+
+func (m *Manager) releaseLocked(r *relay) {
+	if r.holding != 0 {
+		m.used[r.holding]--
+		if m.used[r.holding] <= 0 {
+			delete(m.used, r.holding)
+		}
+		r.holding = 0
+	}
+}
+
+// acquire picks the first source from start (wrapping) whose provider has a
+// free connection, taking a slot. When all are full it frees a slot held by
+// a lingering relay without viewers, if there is one.
+func (m *Manager) acquire(r *relay, sources []Source, start int) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r.stopped {
+		return -1, ErrStopped
+	}
+	free := func(s Source) bool { return s.MaxConnections == 0 || m.used[s.ProviderID] < s.MaxConnections }
+	take := func(j int) int {
+		s := sources[j]
+		m.used[s.ProviderID]++
+		r.holding = s.ProviderID
+		r.current = &s
+		return j
+	}
+	for i := range sources {
+		if j := (start + i) % len(sources); free(sources[j]) {
+			return take(j), nil
+		}
+	}
+	for i := range sources {
+		j := (start + i) % len(sources)
+		for _, o := range m.relays {
+			if o != r && o.viewers == 0 && o.holding == sources[j].ProviderID {
+				m.stopLocked(o)
+				if free(sources[j]) {
+					return take(j), nil
+				}
+			}
+		}
+	}
+	return -1, ErrProviderLimit
+}
+
+// healthyAfter is how long an upstream must play before a later drop counts
+// as a fresh problem rather than part of a failing streak.
+const healthyAfter = 30 * time.Second
+
+// run feeds the relay until it is stopped or every source has failed twice
+// in a row.
+func (r *relay) run(sources []Source) error {
+	m := r.m
+	idx, failures := 0, 0
+	var lastErr error
+	for {
+		if r.ctx.Err() != nil {
+			return ErrStopped
+		}
+		if failures >= 2*len(sources) {
+			m.publish(events.Event{Type: events.StreamFailed, Level: events.Error,
+				Message: fmt.Sprintf("%s: no stream could be played", r.name),
+				Data:    map[string]any{"channel_id": r.channelID, "channel": r.name, "error": errString(lastErr)}})
+			if lastErr == nil {
+				lastErr = ErrUnavailable
+			}
+			return fmt.Errorf("%w: %w", ErrUnavailable, lastErr)
+		}
+		j, err := m.acquire(r, sources, idx)
+		if err != nil {
+			if errors.Is(err, ErrProviderLimit) {
+				m.publish(events.Event{Type: events.LimitProvider, Level: events.Warn,
+					Message: fmt.Sprintf("%s: every provider is at its connection limit", r.name),
+					Data:    map[string]any{"channel_id": r.channelID, "channel": r.name}})
+			}
+			return err
+		}
+		src := sources[j]
+		began := m.opt.Now()
+		body, err := m.openUpstream(r.ctx, src)
+		var n int64
+		if err == nil {
+			n, err = r.pump(body)
+		}
+		m.mu.Lock()
+		m.releaseLocked(r)
+		m.mu.Unlock()
+		if r.ctx.Err() != nil {
+			return ErrStopped
+		}
+		lastErr = err
+		if n > 0 && m.opt.Now().Sub(began) >= healthyAfter {
+			// It played for a while: reconnect to the same stream first.
+			failures = 0
+			m.log.Info("stream upstream ended; reconnecting", "channel_id", r.channelID, "provider_id", src.ProviderID, "err", errString(err))
+			continue
+		}
+		failures++
+		idx = (j + 1) % len(sources)
+		m.log.Warn("stream upstream failed", "channel_id", r.channelID, "stream_id", src.StreamID, "provider_id", src.ProviderID, "err", errString(err))
+		if len(sources) > 1 {
+			m.mu.Lock()
+			r.failovers++
+			m.mu.Unlock()
+			next := sources[idx]
+			m.publish(events.Event{Type: events.StreamFailover, Level: events.Warn,
+				Message: fmt.Sprintf("%s: %s failed, trying %s", r.name, src.ProviderName, next.ProviderName),
+				Data: map[string]any{"channel_id": r.channelID, "channel": r.name, "from_provider": src.ProviderName,
+					"from_stream": src.StreamName, "to_provider": next.ProviderName, "to_stream": next.StreamName, "error": errString(err)}})
+		}
+	}
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// pump copies upstream into the ring until it ends, stalls or is stopped.
+func (r *relay) pump(body io.ReadCloser) (int64, error) {
+	stall := time.AfterFunc(r.m.opt.StallTimeout, func() { _ = body.Close() })
+	defer stall.Stop()
+	defer func() { _ = body.Close() }()
+	stop := context.AfterFunc(r.ctx, func() { _ = body.Close() })
+	defer stop()
+	var total int64
+	for {
+		buf := make([]byte, r.m.opt.ChunkSize)
+		n, err := io.ReadAtLeast(body, buf, min(4096, len(buf)))
+		if n > 0 {
+			stall.Reset(r.m.opt.StallTimeout)
+			r.append(buf[:n])
+			total += int64(n)
+			r.bytesIn.Add(int64(n))
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				return total, errors.New("upstream ended")
+			}
+			return total, err
+		}
+	}
+}
+
+// Copy writes the stream to w until the client goes away, the viewer is
+// kicked or the relay ends. flush is called whenever the viewer has caught up.
+func (s *Subscription) Copy(ctx context.Context, w io.Writer, flush func() error) error {
+	r := s.r
+	for {
+		r.mu.Lock()
+		if f := r.first(); s.seq < f {
+			s.seq = f // too slow: skip ahead rather than hold the relay back
+		}
+		if s.seq < r.next {
+			chunk := r.chunks[s.seq%uint64(len(r.chunks))]
+			r.mu.Unlock()
+			s.seq++
+			n, err := w.Write(chunk)
+			s.vw.bytes.Add(int64(n))
+			if err != nil {
+				return err
+			}
+			continue
+		}
+		if r.done {
+			err := r.err
+			r.mu.Unlock()
+			if err == nil {
+				err = ErrStopped
+			}
+			return err
+		}
+		wake := r.wake
+		r.mu.Unlock()
+		if flush != nil {
+			if err := flush(); err != nil {
+				return err
+			}
+		}
+		select {
+		case <-wake:
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-s.vw.kick:
+			return ErrStopped
+		}
+	}
+}
+
+// Close leaves the relay. The last viewer starts the linger timer.
+func (s *Subscription) Close() {
+	s.closed.Do(func() {
+		m, r := s.m, s.r
+		m.mu.Lock()
+		delete(m.viewers, s.vw.id)
+		r.viewers--
+		if r.viewers <= 0 && !r.stopped {
+			r.linger = time.AfterFunc(m.opt.Linger, func() {
+				m.mu.Lock()
+				if r.viewers <= 0 && !r.stopped {
+					m.stopLocked(r)
+				}
+				m.mu.Unlock()
+			})
+		}
+		m.mu.Unlock()
+		if s.vw.bytes.Load() > 0 {
+			v := s.vw.v
+			m.publish(events.Event{Type: events.StreamStopped,
+				Message: fmt.Sprintf("%s stopped watching %s", v.Username, r.name),
+				Data: map[string]any{"user_id": v.UserID, "username": v.Username, "channel_id": r.channelID, "channel": r.name,
+					"viewer_id": s.vw.id, "seconds": int(m.opt.Now().Sub(s.vw.started).Seconds()), "bytes": s.vw.bytes.Load()}})
+		}
+	})
+}
+
+// Kick disconnects one viewer. It reports whether the viewer existed.
+func (m *Manager) Kick(viewerID int64) bool {
+	m.mu.Lock()
+	vw := m.viewers[viewerID]
+	m.mu.Unlock()
+	if vw == nil {
+		return false
+	}
+	vw.stop()
+	return true
+}
+
+// KickUser disconnects every stream of a user (after they are disabled,
+// deleted or their output URLs are revoked).
+func (m *Manager) KickUser(userID int64) {
+	m.mu.Lock()
+	var list []*viewer
+	for _, vw := range m.viewers {
+		if vw.v.UserID == userID {
+			list = append(list, vw)
+		}
+	}
+	m.mu.Unlock()
+	for _, vw := range list {
+		vw.stop()
+	}
+}
+
+func (m *Manager) publish(e events.Event) { m.opt.Events.Publish(e) }
+
+// ActiveViewer is one connected client.
+type ActiveViewer struct {
+	ID        int64     `json:"id"`
+	UserID    int64     `json:"user_id"`
+	Username  string    `json:"username"`
+	ClientIP  string    `json:"client_ip"`
+	UserAgent string    `json:"user_agent"`
+	Output    string    `json:"output"`
+	StartedAt time.Time `json:"started_at"`
+	BytesOut  int64     `json:"bytes_out"`
+}
+
+// ActiveStream is one relay.
+type ActiveStream struct {
+	ChannelID    int64          `json:"channel_id"`
+	ChannelName  string         `json:"channel_name"`
+	StreamID     int64          `json:"stream_id"`
+	StreamName   string         `json:"stream_name"`
+	ProviderID   int64          `json:"provider_id"`
+	ProviderName string         `json:"provider_name"`
+	StartedAt    time.Time      `json:"started_at"`
+	BytesIn      int64          `json:"bytes_in"`
+	Failovers    int            `json:"failovers"`
+	Lingering    bool           `json:"lingering"`
+	Viewers      []ActiveViewer `json:"viewers"`
+}
+
+// Snapshot lists active relays and their viewers, and the open upstream
+// connections per provider.
+func (m *Manager) Snapshot() ([]ActiveStream, map[int64]int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	byRelay := map[*relay][]ActiveViewer{}
+	for _, vw := range m.viewers {
+		byRelay[vw.relay] = append(byRelay[vw.relay], ActiveViewer{ID: vw.id, UserID: vw.v.UserID, Username: vw.v.Username,
+			ClientIP: vw.v.ClientIP, UserAgent: vw.v.UserAgent, Output: vw.v.Output, StartedAt: vw.started, BytesOut: vw.bytes.Load()})
+	}
+	out := []ActiveStream{}
+	for _, r := range m.relays {
+		a := ActiveStream{ChannelID: r.channelID, ChannelName: r.name, StartedAt: r.started, BytesIn: r.bytesIn.Load(),
+			Failovers: r.failovers, Lingering: r.viewers <= 0, Viewers: byRelay[r]}
+		if a.Viewers == nil {
+			a.Viewers = []ActiveViewer{}
+		}
+		if c := r.current; c != nil {
+			a.StreamID, a.StreamName, a.ProviderID, a.ProviderName = c.StreamID, c.StreamName, c.ProviderID, c.ProviderName
+		}
+		out = append(out, a)
+	}
+	used := make(map[int64]int, len(m.used))
+	for k, v := range m.used {
+		used[k] = v
+	}
+	return out, used
+}

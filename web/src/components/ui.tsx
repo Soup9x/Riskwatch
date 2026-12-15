@@ -1,4 +1,4 @@
-import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 import { highlightParts } from "../lib/order";
 
 type Variant = "primary" | "default" | "danger" | "ghost";
@@ -171,5 +171,35 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
+  );
+}
+
+/** CopyField shows a read-only value with a Copy button. */
+export function CopyField({ label, value, hint }: { label: string; value: string; hint?: ReactNode }) {
+  const [copied, setCopied] = useState(false);
+  const ref = useRef<HTMLInputElement>(null);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // The clipboard API needs HTTPS; fall back to selecting the text.
+      ref.current?.select();
+    }
+  };
+  return (
+    <Field label={label} hint={hint}>
+      <div className="flex gap-2">
+        <input
+          ref={ref}
+          readOnly
+          value={value}
+          onFocus={(e) => e.currentTarget.select()}
+          className="min-w-0 flex-1 rounded-md border border-border bg-surface px-2.5 py-1 font-mono text-xs text-fg focus:border-muted focus:outline-none"
+        />
+        <Button onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</Button>
+      </div>
+    </Field>
   );
 }

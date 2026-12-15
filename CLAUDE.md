@@ -38,7 +38,11 @@ internal/providers/   provider CRUD, refresh service, snapshot diff, streams
 internal/channels/    channels, groups, bulk edit, sync rules engine
 internal/search/      forgiving word search -> portable LOWER/LIKE SQL
 internal/xmltv/       streaming XMLTV parser (gzip, callback per channel/programme)
-internal/epg/         guide sources, batched import, matcher, mappings, guide grid
+internal/epg/         guide sources, batched import, matcher, mappings, guide grid, export
+internal/auth/        users, sessions, API keys, output tokens, PBKDF2 hashing, failure limiter
+internal/events/      in-process event bus + recent ring (dashboard now, M7 notifications later)
+internal/stream/      shared-connection proxy: relays, failover, provider/user limits, HLS->TS
+internal/outputs/     lineup, M3U and XMLTV writers (HTTP handlers live in server/outputs.go)
 internal/version/     build info via -ldflags
 api/openapi.yaml      OpenAPI 3.1 — source of truth for /api/v1
 deploy/install.sh     one-shot Ubuntu install/update (Docker); shellcheck-clean
@@ -52,7 +56,7 @@ web/                  React + TS + Vite + Tailwind v4 + TanStack Query + React R
 **Go**
 - Stdlib first. Allowed deps: chi, modernc.org/sqlite, goose, go.yaml.in/yaml (tests). Ask before adding more.
 - Pass dependencies explicitly (no globals); config via `config.Load(os.Getenv)`, so tests inject env maps.
-- Log with `*slog.Logger` and key/value pairs. **Never log secrets**: no query strings, no credentials. Xtream-style `/live/{user}/{pass}/...` paths are redacted by `redactPath` — extend it for any new credential-bearing route.
+- Log with `*slog.Logger` and key/value pairs. **Never log secrets**: no query strings, no credentials. Xtream-style `/live/{user}/{pass}/...` and `/o/{token}/...` paths are redacted by `redactPath` — extend it for any new credential-bearing route. Upstream stream URLs never go into logs, errors or events.
 - Tests are table-driven where there are cases, live next to the code, and use only synthetic fixtures (`testdata/`). Never commit real provider URLs, credentials or playlists.
 - No `WriteTimeout` on the HTTP server (streams are long-lived); put per-route timeouts on API groups instead.
 
@@ -64,7 +68,9 @@ web/                  React + TS + Vite + Tailwind v4 + TanStack Query + React R
 **API**
 - REST under `/api/v1`, JSON, errors as `{"error":{"code","message"}}` via `writeError`.
 - Every route must be in `api/openapi.yaml`; `TestOpenAPIMatchesRoutes` fails otherwise. After editing the spec, run `make gen` and commit `schema.d.ts`.
-- Register v1 routes in `server.routesV1`.
+- Register v1 routes in `server.routesV1`, inside the `authenticate` group unless public on purpose. Wrap admin-only routes in `requireAdmin`; `adminWrites` lets viewers read. Handlers get the caller via `principalFrom(ctx)`.
+- Client-facing outputs (outside `/api/v1`) are in `server.routesOutputs`, authenticated by the user's output token, with no timeout.
+- Server tests: `newEnv(t, key)` wires everything with an admin; `env.asAdmin()` adds its API key, `env.viewer(t, ...)` makes a viewer.
 
 **Frontend**
 - Data fetching only through TanStack Query hooks in `src/api/queries.ts`, using the typed `api` client.
@@ -84,7 +90,8 @@ web/                  React + TS + Vite + Tailwind v4 + TanStack Query + React R
 - **M0 (scaffold): done.** Config, logging, SQLite + migrations (`settings` table), health endpoints, system info, job scheduler, embedded UI shell with placeholder pages, OpenAPI spec + generated client, Docker (distroless, ~25 MB, non-root), compose (builds from source as `riskwatch:local`), one-shot `deploy/install.sh`, CI.
 - **M1 (providers + channels): done.** Migration 00002. Providers (m3u_url, m3u_upload, xtream) with sealed credentials; refresh job every minute picks due providers; last-known-good + diff history; channel manager, groups, bulk, sync rules with preview; search API + UI (Search page, sidebar box); Providers / Channels / Sync rules pages.
 - **M2 (EPG): done.** Migration 00003. Guide sources (xmltv_url, xmltv_upload, provider = Xtream xmltv.php); `epg.refresh` job every minute picks due sources and re-runs matching when marked dirty; auto-match with confidence + reasons, manual/dummy/none overrides, per-channel shift, placeholder (dummy) programmes; guide grid API + UI; Guide sources / Guide matching pages.
-- Next: **M3** outputs, proxy, users.
+- **M3 (outputs, proxy, users): done.** Migration 00004. Local users (admin/viewer, first-run setup, sessions, API keys, rate-limited sign-in, per-user stream limits), per-user revocable output token; M3U, XMLTV, Xtream Codes API, HDHomeRun outputs; shared-connection proxy with failover, stall detection, provider limits with idle-relay handover, HLS passthrough; event bus; admin dashboard; Account/Users/Dashboard pages; Watch in player from the guide.
+- Next: **M4** sports data.
 
 ## Decisions log
 
@@ -100,3 +107,7 @@ web/                  React + TS + Vite + Tailwind v4 + TanStack Query + React R
 - Matching (M2): confidence 1.0 channel tvg-id, 0.97 stream tvg-id, 0.92 exact name, 0.88 exact stream name, up to 0.85 fuzzy (Dice on words). Names drop country prefixes and quality tags; digits must agree exactly ("Sports 1" ≠ "Sports 2", "+1" ≠ live). Ties prefer guide channels with programmes, then lower source priority. Threshold (default 0.75) and placeholder settings live in `settings` (`epg.*`). Matching re-runs after each import, after provider refreshes and on the next tick after any channel/rule change (`markGuideDirty`).
 - No DVR, ever: the guide UI only shows programme details. Playing from the guide arrives with the M3 proxy and must never offer recording.
 - `web/dist/.keep` is committed so `go build` works without a frontend build; the server then shows a "UI not built" page.
+- Auth (M3): stdlib only. Passwords are PBKDF2-HMAC-SHA256 (600k iterations, count stored in the hash). Session cookies (`riskwatch_session`, 30-day sliding) and API keys (`rwk_…`) are stored as SHA-256. CSRF: SameSite=Lax plus an Origin/Sec-Fetch-Site check on cookie-authenticated writes. Sign-in limiter is in memory: 10 failures/IP or 20/username per 15 min. Client IPs come from `CF-Connecting-IP`/`X-Forwarded-For` only from `RISKWATCH_TRUSTED_PROXIES` (default loopback + private ranges).
+- Outputs (M3): each user has one output token (40 hex chars, stored in clear because URLs must be shown again). It is the secret in `/o/<token>/…` and the Xtream password (username = Riskwatch username). Rotating it revokes all of that user's URLs and kicks their streams. Bad tokens are counted per IP (60 per 15 min, then 429) but valid tokens are never blocked. XMLTV channel ids are `riskwatch.<channel id>` in both playlist and guide. Channels without a number get numbers after the highest one (HDHomeRun needs one). Only enabled channels with an active stream from an enabled provider are listed. No VOD/series in the Xtream API.
+- Proxy (M3): one relay per channel; viewers read a ring buffer (32 KiB × 96 chunks) and slow viewers skip ahead rather than stall others. A relay tries streams in priority order, each source twice per failing streak; 30 s of healthy play resets the streak and reconnects to the same stream. Stall timeout 15 s. A relay lingers 10 s after its last viewer; a lingering relay's provider slot is handed to a new channel when that provider is full. HLS media playlists are followed from the live edge and concatenated as TS (no AES/fMP4). User limits count viewers; HDHomeRun TunerCount = user limit, else the sum of provider limits (6 if any is unlimited).
+- Events (M3): `internal/events` bus, in memory, last 200 kept for the dashboard. Types: stream.started/stopped/failover/failed, limit.provider/user, provider.refreshed, guide.refreshed, auth.login_failed/rate_limited, user.created. M7 notifiers subscribe with `Bus.Subscribe`; never put URLs or secrets in event data.

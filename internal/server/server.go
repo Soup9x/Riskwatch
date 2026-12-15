@@ -7,14 +7,18 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/Soup9x/Riskwatch/internal/auth"
 	"github.com/Soup9x/Riskwatch/internal/channels"
 	"github.com/Soup9x/Riskwatch/internal/epg"
+	"github.com/Soup9x/Riskwatch/internal/events"
 	"github.com/Soup9x/Riskwatch/internal/providers"
+	"github.com/Soup9x/Riskwatch/internal/stream"
 )
 
 // Options are the dependencies of the HTTP server.
@@ -29,18 +33,43 @@ type Options struct {
 	Channels  *channels.Store
 	// EPG backs the M2 guide API. Nil makes those routes answer 503.
 	EPG *epg.Service
+	// Auth holds users, sessions and API keys (M3). Nil makes every
+	// authenticated route answer 503.
+	Auth *auth.Store
+	// Streams is the stream proxy. Nil makes stream URLs answer 503.
+	Streams *stream.Manager
+	// Events receives sign-in and user events and feeds the dashboard.
+	Events *events.Bus
+	// BaseURL overrides the scheme and host used in output URLs.
+	BaseURL string
+	// TrustedProxies may set forwarding headers.
+	TrustedProxies []netip.Prefix
 	// Now is overridable for tests.
 	Now func() time.Time
 }
 
 type server struct {
-	log       *slog.Logger
-	db        *sql.DB
-	providers *providers.Service
-	channels  *channels.Store
-	epg       *epg.Service
-	started   time.Time
-	now       func() time.Time
+	log            *slog.Logger
+	db             *sql.DB
+	providers      *providers.Service
+	channels       *channels.Store
+	epg            *epg.Service
+	auth           *auth.Store
+	streams        *stream.Manager
+	events         *events.Bus
+	baseURL        string
+	trustedProxies []netip.Prefix
+	loginLimit     *auth.Limiter
+	tokenLimit     *auth.Limiter
+	started        time.Time
+	now            func() time.Time
+}
+
+// Sign-in limits: 10 failures per IP (or 20 per username) in 15 minutes
+// block further attempts until the window ends. Bad output tokens are
+// counted separately and more generously, since players retry stale URLs.
+func newLimiters(now func() time.Time) (login, token *auth.Limiter) {
+	return auth.NewLimiter(10, 15*time.Minute, now), auth.NewLimiter(60, 15*time.Minute, now)
 }
 
 // New returns the root handler.
@@ -49,7 +78,10 @@ func New(opts Options) http.Handler {
 	if now == nil {
 		now = time.Now
 	}
-	s := &server{log: opts.Logger, db: opts.DB, providers: opts.Providers, channels: opts.Channels, epg: opts.EPG, started: now(), now: now}
+	s := &server{log: opts.Logger, db: opts.DB, providers: opts.Providers, channels: opts.Channels, epg: opts.EPG,
+		auth: opts.Auth, streams: opts.Streams, events: opts.Events, baseURL: opts.BaseURL, trustedProxies: opts.TrustedProxies,
+		started: now(), now: now}
+	s.loginLimit, s.tokenLimit = newLimiters(now)
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -70,6 +102,7 @@ func New(opts Options) http.Handler {
 		})
 	})
 
+	s.routesOutputs(r)
 	r.NotFound(spaHandler(opts.UI))
 	return r
 }
@@ -80,45 +113,79 @@ func (s *server) routesV1(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Timeout(30 * time.Second))
 		r.Get("/health", s.handleHealth)
-		r.Get("/system/info", s.handleSystemInfo)
+		r.Get("/auth/status", s.handleAuthStatus)
+		r.Post("/auth/login", s.requireAuthStore(s.handleLogin))
+		r.Post("/auth/setup", s.requireAuthStore(s.handleSetup))
 
 		r.Group(func(r chi.Router) {
-			r.Use(s.requireCatalog)
-			r.Get("/providers", s.handleListProviders)
-			r.Post("/providers", s.handleCreateProvider)
-			r.Get("/providers/{id}", s.handleGetProvider)
-			r.Patch("/providers/{id}", s.handleUpdateProvider)
-			r.Delete("/providers/{id}", s.handleDeleteProvider)
-			r.Post("/providers/{id}/refresh", s.handleRefreshProvider)
-			r.Get("/providers/{id}/refreshes", s.handleListRefreshes)
-			r.Get("/providers/{id}/groups", s.handleProviderGroups)
-			r.Get("/streams", s.handleListStreams)
-			r.Get("/search", s.handleSearch)
+			r.Use(s.authenticate)
+			r.Get("/system/info", s.handleSystemInfo)
+			r.Post("/auth/logout", s.handleLogout)
+			r.Get("/me", s.handleMe)
+			r.Put("/me/password", s.handleChangePassword)
+			r.Get("/me/outputs", s.handleMyOutputs)
+			r.Post("/me/outputs/rotate", s.handleRotateMyOutputs)
+			r.Get("/me/api-keys", s.handleListAPIKeys)
+			r.Post("/me/api-keys", s.handleCreateAPIKey)
+			r.Delete("/me/api-keys/{id}", s.handleDeleteAPIKey)
 
 			r.Group(func(r chi.Router) {
-				r.Use(s.markGuideDirty)
-				s.routesChannels(r)
+				r.Use(requireAdmin)
+				r.Get("/users", s.handleListUsers)
+				r.Post("/users", s.handleCreateUser)
+				r.Get("/users/{id}", s.handleGetUser)
+				r.Patch("/users/{id}", s.handleUpdateUser)
+				r.Delete("/users/{id}", s.handleDeleteUser)
+				r.Post("/users/{id}/outputs/rotate", s.handleRotateUserOutputs)
+				r.Get("/dashboard", s.handleDashboard)
+				r.Delete("/dashboard/viewers/{id}", s.handleKickViewer)
 			})
-		})
 
-		r.Group(func(r chi.Router) {
-			r.Use(s.requireGuide)
-			r.Get("/guide", s.handleGuide)
-			r.Get("/guide/sources", s.handleListGuideSources)
-			r.Post("/guide/sources", s.handleCreateGuideSource)
-			r.Get("/guide/sources/{id}", s.handleGetGuideSource)
-			r.Patch("/guide/sources/{id}", s.handleUpdateGuideSource)
-			r.Delete("/guide/sources/{id}", s.handleDeleteGuideSource)
-			r.Post("/guide/sources/{id}/refresh", s.handleRefreshGuideSource)
-			r.Get("/guide/sources/{id}/refreshes", s.handleListGuideRefreshes)
-			r.Get("/guide/channels", s.handleListGuideChannels)
-			r.Get("/guide/mappings", s.handleListMappings)
-			r.Post("/guide/match", s.handleRunMatch)
-			r.Get("/guide/settings", s.handleGetGuideSettings)
-			r.Patch("/guide/settings", s.handleUpdateGuideSettings)
-			r.Get("/channels/{id}/guide", s.handleGetChannelGuide)
-			r.Put("/channels/{id}/guide", s.handleSetChannelGuide)
-			r.Get("/channels/{id}/guide/suggestions", s.handleChannelGuideSuggestions)
+			r.Group(func(r chi.Router) {
+				r.Use(s.requireCatalog)
+				r.Group(func(r chi.Router) {
+					r.Use(requireAdmin)
+					r.Get("/providers", s.handleListProviders)
+					r.Post("/providers", s.handleCreateProvider)
+					r.Get("/providers/{id}", s.handleGetProvider)
+					r.Patch("/providers/{id}", s.handleUpdateProvider)
+					r.Delete("/providers/{id}", s.handleDeleteProvider)
+					r.Post("/providers/{id}/refresh", s.handleRefreshProvider)
+					r.Get("/providers/{id}/refreshes", s.handleListRefreshes)
+					r.Get("/providers/{id}/groups", s.handleProviderGroups)
+					r.Get("/streams", s.handleListStreams)
+				})
+				r.Get("/search", s.handleSearch)
+
+				r.Group(func(r chi.Router) {
+					r.Use(adminWrites)
+					r.Use(s.markGuideDirty)
+					s.routesChannels(r)
+				})
+			})
+
+			r.Group(func(r chi.Router) {
+				r.Use(s.requireGuide)
+				r.Get("/guide", s.handleGuide)
+				r.Get("/channels/{id}/guide", s.handleGetChannelGuide)
+				r.Group(func(r chi.Router) {
+					r.Use(requireAdmin)
+					r.Get("/guide/sources", s.handleListGuideSources)
+					r.Post("/guide/sources", s.handleCreateGuideSource)
+					r.Get("/guide/sources/{id}", s.handleGetGuideSource)
+					r.Patch("/guide/sources/{id}", s.handleUpdateGuideSource)
+					r.Delete("/guide/sources/{id}", s.handleDeleteGuideSource)
+					r.Post("/guide/sources/{id}/refresh", s.handleRefreshGuideSource)
+					r.Get("/guide/sources/{id}/refreshes", s.handleListGuideRefreshes)
+					r.Get("/guide/channels", s.handleListGuideChannels)
+					r.Get("/guide/mappings", s.handleListMappings)
+					r.Post("/guide/match", s.handleRunMatch)
+					r.Get("/guide/settings", s.handleGetGuideSettings)
+					r.Patch("/guide/settings", s.handleUpdateGuideSettings)
+					r.Put("/channels/{id}/guide", s.handleSetChannelGuide)
+					r.Get("/channels/{id}/guide/suggestions", s.handleChannelGuideSuggestions)
+				})
+			})
 		})
 	})
 
@@ -126,9 +193,22 @@ func (s *server) routesV1(r chi.Router) {
 	// a longer timeout than the rest of the API.
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Timeout(10 * time.Minute))
+		r.Use(s.authenticate)
+		r.Use(requireAdmin)
 		r.With(s.requireCatalog).Post("/providers/{id}/upload", s.handleUploadProvider)
 		r.With(s.requireGuide).Post("/guide/sources/{id}/upload", s.handleUploadGuideSource)
 	})
+}
+
+// requireAuthStore answers 503 when users are not wired.
+func (s *server) requireAuthStore(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.auth == nil {
+			notConfigured(w, "sign-in")
+			return
+		}
+		h(w, r)
+	}
 }
 
 // routesChannels registers the channel manager routes, which can change what

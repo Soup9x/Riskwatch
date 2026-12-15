@@ -90,16 +90,10 @@ func TestHealthDatabaseDown(t *testing.T) {
 func TestSystemInfo(t *testing.T) {
 	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	now := start
-	h := New(Options{Logger: quietLogger(), Now: func() time.Time { return now }})
+	env := newEnvWith(t, "", func(o *Options) { o.Now = func() time.Time { return now } })
 	now = start.Add(90 * time.Second)
-	rec := do(t, h, http.MethodGet, "/api/v1/system/info")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d", rec.Code)
-	}
 	var body map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
+	call(t, env.asAdmin(), "GET", "/api/v1/system/info", "", 200, &body)
 	if body["uptime_seconds"] != float64(90) {
 		t.Errorf("uptime_seconds = %v", body["uptime_seconds"])
 	}
@@ -107,6 +101,10 @@ func TestSystemInfo(t *testing.T) {
 		if _, ok := body[k]; !ok {
 			t.Errorf("missing %q", k)
 		}
+	}
+	// Without credentials it is refused.
+	if rec := do(t, env.h, http.MethodGet, "/api/v1/system/info"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("anonymous system info = %d", rec.Code)
 	}
 }
 
@@ -181,6 +179,8 @@ func TestRedactPath(t *testing.T) {
 		{"/live/alice", "/live/alice"},
 		{"/api/v1/health", "/api/v1/health"},
 		{"/livestream/x/y/z", "/livestream/x/y/z"},
+		{"/o/abc123/playlist.m3u", "/o/REDACTED/playlist.m3u"},
+		{"/o/abc123", "/o/REDACTED"},
 	}
 	for _, tt := range tests {
 		if got := redactPath(tt.in); got != tt.want {
