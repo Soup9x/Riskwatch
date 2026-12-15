@@ -6,6 +6,7 @@ import { Badge, Empty, ErrorText, Input, Logo, PageHeader, Select } from "../com
 import { dayLabel, eventSubtitle, eventTitle, groupByDay, startLabel } from "../lib/sports";
 import { useDebounced } from "../lib/useDebounced";
 import { useUser } from "../lib/user";
+import { WatchLink } from "../components/WatchButton";
 
 const ranges = [
   { v: "upcoming", label: "Next 7 days" },
@@ -101,7 +102,7 @@ export default function SportsPage() {
         {groups.map((g) => (
           <div key={g.day}>
             <h2 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted">{dayLabel(g.day)}</h2>
-            <div className="divide-y divide-border rounded-lg border border-border bg-panel">
+            <div className="divide-y divide-border rounded-2xl border border-border bg-panel">
               {g.events.map((e) => (
                 <EventRow key={e.id} e={e} />
               ))}
@@ -156,9 +157,9 @@ function EventRow({ e }: { e: SportsEvent }) {
           {e.streams.map((s) => (
             <li key={s.stream_id} className="truncate" title={s.name}>
               {s.feed && <Badge>{s.feed}</Badge>} <span className="font-mono">{s.name}</span> · {s.provider_name}{" "}
-              <Link to={`/watch/stream/${s.stream_id}`} className="text-accent hover:underline">
+              <WatchLink target={{ kind: "stream", id: s.stream_id, title: s.feed ? `${eventTitle(e)} · ${s.feed}` : eventTitle(e) }} className="text-accent-fg hover:underline">
                 Watch
-              </Link>
+              </WatchLink>
             </li>
           ))}
         </ul>

@@ -4,9 +4,9 @@ import { highlightParts } from "../lib/order";
 type Variant = "primary" | "default" | "danger" | "ghost";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-accent text-white hover:bg-accent/85 border-transparent",
+  primary: "bg-accent text-white hover:bg-accent-hover border-transparent shadow-sm shadow-accent/20",
   default: "bg-panel-hover text-fg hover:bg-border border-border",
-  danger: "bg-transparent text-live hover:bg-live/10 border-live/40",
+  danger: "bg-transparent text-accent-fg hover:bg-live/10 border-live/40",
   ghost: "bg-transparent text-muted hover:text-fg hover:bg-panel-hover border-transparent",
 };
 
@@ -19,33 +19,26 @@ export function Button({
     <button
       type="button"
       {...props}
-      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${className}`}
     />
   );
 }
 
+const fieldClass =
+  "rounded-lg border border-border bg-field px-3 py-1.5 text-sm text-fg placeholder:text-muted/70 transition-colors hover:border-[#33333a] focus:border-accent-fg/60 focus:outline-none";
+
 export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
-  return (
-    <input
-      {...props}
-      className={`rounded-md border border-border bg-surface px-2.5 py-1 text-sm text-fg placeholder:text-muted/70 focus:border-muted focus:outline-none ${className}`}
-    />
-  );
+  return <input {...props} className={`${fieldClass} ${className}`} />;
 }
 
 export function Select({ className = "", ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return (
-    <select
-      {...props}
-      className={`rounded-md border border-border bg-surface px-2 py-1 text-sm text-fg focus:border-muted focus:outline-none ${className}`}
-    />
-  );
+  return <select {...props} className={`${fieldClass} pr-2 ${className}`} />;
 }
 
 export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return (
-    <label className="flex flex-col gap-1 text-sm">
-      <span className="text-xs font-medium uppercase tracking-wide text-muted">{label}</span>
+    <label className="flex flex-col gap-1.5 text-sm">
+      <span className="text-[13px] font-semibold text-fg/90">{label}</span>
       {children}
       {hint && <span className="text-xs text-muted">{hint}</span>}
     </label>
@@ -55,7 +48,7 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
 export function Checkbox({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <label className="flex items-center gap-2 text-sm">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="accent-accent" />
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="h-4 w-4 accent-accent" />
       {label}
     </label>
   );
@@ -64,14 +57,24 @@ export function Checkbox({ label, checked, onChange }: { label: string; checked:
 const badgeTones = {
   ok: "bg-ok/15 text-ok",
   warn: "bg-warn/15 text-warn",
-  bad: "bg-live/15 text-live",
+  bad: "bg-live/15 text-accent-fg",
   muted: "bg-panel-hover text-muted",
 };
 
 export function Badge({ tone = "muted", children, title }: { tone?: keyof typeof badgeTones; children: ReactNode; title?: string }) {
   return (
-    <span title={title} className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium ${badgeTones[tone]}`}>
+    <span title={title} className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${badgeTones[tone]}`}>
       {children}
+    </span>
+  );
+}
+
+/** LiveBadge is the red pill for things that are on air now. */
+export function LiveBadge({ label = "LIVE" }: { label?: string }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-bold tracking-wide text-accent-fg ring-1 ring-accent-line">
+      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-live" />
+      {label}
     </span>
   );
 }
@@ -79,50 +82,84 @@ export function Badge({ tone = "muted", children, title }: { tone?: keyof typeof
 export function ErrorText({ error }: { error: unknown }) {
   if (!error) return null;
   const msg = error instanceof Error ? error.message : String(error);
-  return <p className="rounded-md border border-live/30 bg-live/10 px-3 py-2 text-sm text-live">{msg}</p>;
+  return <p className="rounded-lg border border-live/30 bg-live/10 px-3 py-2 text-sm text-accent-fg">{msg}</p>;
 }
 
 export function Card({ title, actions, children, className = "" }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <div className={`rounded-lg border border-border bg-panel ${className}`}>
+    <div className={`rounded-2xl border border-border bg-panel ${className}`}>
       {(title || actions) && (
-        <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
-          <h2 className="text-xs font-medium uppercase tracking-wide text-muted">{title}</h2>
+        <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3">
+          <h2 className="text-sm font-semibold text-strong">{title}</h2>
           <div className="flex items-center gap-2">{actions}</div>
         </div>
       )}
-      <div className="p-4">{children}</div>
+      <div className="p-5">{children}</div>
     </div>
   );
 }
 
-/** Drawer is a right-hand side panel; Escape closes it. */
-export function Drawer({ title, onClose, children, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
+/**
+ * Modal is a centred window over the page for forms, editors and details, so
+ * nothing opens at the far edge of a wide screen. Escape or the backdrop
+ * closes it.
+ */
+export function Modal({ title, onClose, children, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    closeRef.current = onClose;
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // Only the top-most window closes on Escape.
+      const all = document.querySelectorAll("[data-rw-modal]");
+      if (e.key === "Escape" && all[all.length - 1] === ref.current) closeRef.current();
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    ref.current?.focus();
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, []);
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-black/50" onMouseDown={onClose}>
-      <aside
-        className={`flex h-full w-full ${wide ? "max-w-3xl" : "max-w-xl"} flex-col border-l border-border bg-panel shadow-2xl`}
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px] sm:p-8" onMouseDown={onClose}>
+      <div
+        ref={ref}
+        data-rw-modal
+        role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
+        className={`rw-pop flex max-h-[90vh] w-full ${wide ? "max-w-5xl" : "max-w-2xl"} flex-col overflow-hidden rounded-2xl border border-[#2a2a30] bg-panel shadow-2xl shadow-black/80 focus:outline-none`}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-border px-5 py-3">
-          <h2 className="truncate text-base font-semibold">{title}</h2>
-          <Button variant="ghost" onClick={onClose} aria-label="Close">
-            ✕
-          </Button>
+        <div className="flex items-center justify-between gap-3 border-b border-border px-6 py-4">
+          <h2 className="truncate font-display text-lg font-bold text-strong">{title}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-lg border border-border bg-field p-1.5 text-muted transition-colors hover:border-accent-line hover:text-strong"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
-      </aside>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
+      </div>
     </div>
   );
 }
 
+/** Drawer is the old name of Modal, kept so older pages still build. */
+export const Drawer = Modal;
+
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="py-8 text-center text-sm text-muted">{children}</p>;
+  return <p className="py-10 text-center text-sm text-muted">{children}</p>;
 }
 
 /** Highlight marks the words of query inside text. */
@@ -131,7 +168,7 @@ export function Highlight({ text, query }: { text: string; query: string }) {
     <>
       {highlightParts(text, query).map((p, i) =>
         p.hit ? (
-          <mark key={i} className="rounded-sm bg-warn/25 text-fg">
+          <mark key={i} className="rounded-sm bg-accent/35 text-strong">
             {p.text}
           </mark>
         ) : (
@@ -145,7 +182,7 @@ export function Highlight({ text, query }: { text: string; query: string }) {
 export function Logo({ src, name }: { src: string; name: string }) {
   if (!src) {
     return (
-      <span className="flex h-7 w-10 shrink-0 items-center justify-center rounded bg-panel-hover text-[10px] font-semibold text-muted">
+      <span className="flex h-7 w-10 shrink-0 items-center justify-center rounded-md bg-panel-hover text-[10px] font-bold text-fg/80">
         {name.slice(0, 3).toUpperCase()}
       </span>
     );
@@ -156,7 +193,7 @@ export function Logo({ src, name }: { src: string; name: string }) {
       alt=""
       loading="lazy"
       referrerPolicy="no-referrer"
-      className="h-7 w-10 shrink-0 rounded bg-panel-hover object-contain"
+      className="h-7 w-10 shrink-0 rounded-md bg-panel-hover object-contain"
       onError={(e) => (e.currentTarget.style.visibility = "hidden")}
     />
   );
@@ -164,9 +201,9 @@ export function Logo({ src, name }: { src: string; name: string }) {
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold">{title}</h1>
+        <h1 className="font-display text-[28px] font-bold leading-tight tracking-tight text-strong">{title}</h1>
         {subtitle && <p className="mt-0.5 text-sm text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -196,7 +233,7 @@ export function CopyField({ label, value, hint }: { label: string; value: string
           readOnly
           value={value}
           onFocus={(e) => e.currentTarget.select()}
-          className="min-w-0 flex-1 rounded-md border border-border bg-surface px-2.5 py-1 font-mono text-xs text-fg focus:border-muted focus:outline-none"
+          className="min-w-0 flex-1 rounded-lg border border-border bg-field px-3 py-1.5 font-mono text-xs text-fg focus:border-accent-fg/60 focus:outline-none"
         />
         <Button onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</Button>
       </div>

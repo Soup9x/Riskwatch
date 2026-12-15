@@ -1,85 +1,240 @@
-import { useState, type FormEvent } from "react";
-import { Link, NavLink, Outlet, useNavigate } from "react-router";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Link, matchPath, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useHealth, useLogout } from "../api/queries";
 import { useUser } from "../lib/user";
+import { ChevronIcon, EyeLogo, GearIcon, ListIcon, LogoutIcon, MenuIcon, SearchIcon, SourceIcon, TvIcon } from "./icons";
+import { DockProvider } from "./PlayerDock";
 
-const nav = [
-  { to: "/", label: "Live Events", end: true },
-  { to: "/search", label: "Search" },
-  { to: "/guide", label: "Guide", end: true },
-  { to: "/sports", label: "Sports schedule", end: true },
-  { to: "/dashboard", label: "Dashboard", admin: true },
-  { to: "/channels", label: "Channels", end: true, admin: true },
-  { to: "/auto", label: "Automatic channels", admin: true },
-  { to: "/fix", label: "Fix", admin: true },
-  { to: "/channels/rules", label: "Sync rules", admin: true },
-  { to: "/providers", label: "Providers", admin: true },
-  { to: "/guide/matching", label: "Guide matching", admin: true },
-  { to: "/guide/sources", label: "Guide sources", admin: true },
-  { to: "/sports/leagues", label: "Sports leagues", admin: true },
-  { to: "/users", label: "Users", admin: true },
-  { to: "/notifications", label: "Notifications", admin: true },
-  { to: "/system", label: "System", admin: true },
+type Item = { to: string; label: string; end?: boolean };
+type Section = { key: string; label: string; icon: ReactNode; admin?: boolean; items: Item[] };
+
+const sections: Section[] = [
+  {
+    key: "watch",
+    label: "Watch",
+    icon: <TvIcon />,
+    items: [
+      { to: "/", label: "Live Events", end: true },
+      { to: "/guide", label: "Guide", end: true },
+      { to: "/sports", label: "Sports schedule", end: true },
+      { to: "/search", label: "Search" },
+    ],
+  },
+  {
+    key: "channels",
+    label: "Channels",
+    icon: <ListIcon />,
+    admin: true,
+    items: [
+      { to: "/channels", label: "Channels", end: true },
+      { to: "/auto", label: "Automatic channels" },
+      { to: "/fix", label: "Fix" },
+      { to: "/channels/rules", label: "Sync rules" },
+    ],
+  },
+  {
+    key: "sources",
+    label: "Sources",
+    icon: <SourceIcon />,
+    admin: true,
+    items: [
+      { to: "/providers", label: "Providers" },
+      { to: "/guide/sources", label: "Guide sources" },
+      { to: "/guide/matching", label: "Guide matching" },
+      { to: "/sports/leagues", label: "Sports leagues" },
+    ],
+  },
+  {
+    key: "admin",
+    label: "Admin",
+    icon: <GearIcon />,
+    admin: true,
+    items: [
+      { to: "/dashboard", label: "Dashboard" },
+      { to: "/users", label: "Users" },
+      { to: "/notifications", label: "Notifications" },
+      { to: "/system", label: "System" },
+    ],
+  },
 ];
 
+const OPEN_KEY = "riskwatch.nav.open";
+
+function savedOpen(): Record<string, boolean> {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(OPEN_KEY) ?? "null");
+    if (v && typeof v === "object") return v as Record<string, boolean>;
+  } catch {
+    // fall through to the default
+  }
+  return { watch: true, channels: true };
+}
+
 export default function Layout() {
-  const user = useUser();
-  const items = nav.filter((n) => !n.admin || user.role === "admin");
+  const [menu, setMenu] = useState(false);
+  const location = useLocation();
+  // Close the phone menu after navigating. Comparing during render avoids an
+  // effect that only mirrors state.
+  const [path, setPath] = useState(location.pathname);
+  if (path !== location.pathname) {
+    setPath(location.pathname);
+    setMenu(false);
+  }
   return (
-    <div className="flex min-h-screen">
-      <aside className="sticky top-0 flex h-screen w-52 shrink-0 flex-col border-r border-border bg-panel">
-        <div className="flex items-center gap-2 px-4 py-4">
-          <img src="/favicon.svg" alt="" className="h-6 w-6" />
-          <span className="text-lg font-semibold tracking-tight">Riskwatch</span>
+    <DockProvider>
+      <div className="flex min-h-screen">
+        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 lg:block">
+          <Sidebar />
+        </aside>
+        {menu && (
+          <div className="fixed inset-0 z-[60] bg-black/70 lg:hidden" onMouseDown={() => setMenu(false)}>
+            <aside className="rw-pop h-full w-72 max-w-[85vw]" onMouseDown={(e) => e.stopPropagation()}>
+              <Sidebar />
+            </aside>
+          </div>
+        )}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-border bg-sidebar/95 px-4 py-3 backdrop-blur lg:hidden">
+            <button type="button" onClick={() => setMenu(true)} className="rounded-lg p-1.5 text-muted hover:bg-panel-hover hover:text-strong" aria-label="Open menu">
+              <MenuIcon size={20} />
+            </button>
+            <Brand />
+          </header>
+          <main className="min-w-0 flex-1 px-5 py-6 sm:px-8 lg:px-10 lg:py-8">
+            <Outlet />
+          </main>
         </div>
-        <QuickSearch />
-        <nav className="flex flex-col gap-0.5 px-2">
-          {items.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className={({ isActive }) =>
-                `rounded-md px-3 py-1.5 text-sm ${
-                  isActive ? "bg-panel-hover text-fg" : "text-muted hover:bg-panel-hover hover:text-fg"
-                }`
-              }
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="mt-auto flex flex-col gap-2 px-4 py-3">
-          <UserBox />
-          <HealthDot />
-        </div>
-      </aside>
-      <main className="min-w-0 flex-1 px-6 py-5">
-        <Outlet />
-      </main>
+      </div>
+    </DockProvider>
+  );
+}
+
+function Brand() {
+  return (
+    <Link to="/" className="flex items-center gap-2.5">
+      <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[#7f1d1d] text-[#fecaca] shadow-lg shadow-accent/30 ring-1 ring-[#991b1b]">
+        <EyeLogo size={17} />
+      </span>
+      <span className="font-display text-lg font-bold tracking-tight text-strong">Riskwatch</span>
+    </Link>
+  );
+}
+
+function Sidebar() {
+  const user = useUser();
+  const { pathname } = useLocation();
+  const [open, setOpen] = useState(savedOpen);
+  const visible = sections.filter((s) => !s.admin || user.role === "admin");
+
+  const toggle = (key: string, now: boolean) => {
+    const next = { ...open, [key]: !now };
+    setOpen(next);
+    try {
+      localStorage.setItem(OPEN_KEY, JSON.stringify(next));
+    } catch {
+      // private mode: the choice just isn't remembered
+    }
+  };
+
+  return (
+    <div className="flex h-full flex-col gap-1 overflow-y-auto border-r border-border bg-sidebar px-3 py-5">
+      <div className="px-2 pb-4">
+        <Brand />
+      </div>
+      <QuickSearch />
+      <nav className="mt-2 flex flex-col gap-1" aria-label="Main">
+        {visible.map((s) => {
+          const hasActive = s.items.some((i) => matchPath({ path: i.to, end: i.end ?? false }, pathname));
+          // A section with the current page always shows it.
+          const isOpen = hasActive || (open[s.key] ?? false);
+          return (
+            <div key={s.key} className="flex flex-col">
+              <button
+                type="button"
+                onClick={() => toggle(s.key, isOpen)}
+                aria-expanded={isOpen}
+                className={`group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-semibold transition-colors hover:bg-panel-hover ${
+                  hasActive ? "text-strong" : "text-muted hover:text-fg"
+                }`}
+              >
+                <span className={hasActive ? "text-accent-fg" : ""}>{s.icon}</span>
+                <span className="flex-1">{s.label}</span>
+                <span className={`transition-transform ${isOpen ? "" : "-rotate-90"}`}>
+                  <ChevronIcon size={14} />
+                </span>
+              </button>
+              {isOpen && (
+                <div className="mt-0.5 mb-1.5 ml-[1.15rem] flex flex-col gap-0.5 border-l border-border pl-2.5">
+                  {s.items.map((item) => (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.end}
+                      className={({ isActive }) =>
+                        `relative rounded-lg px-3 py-1.5 text-sm transition-colors ${
+                          isActive
+                            ? "bg-accent-soft font-semibold text-strong ring-1 ring-accent-line before:absolute before:top-1/2 before:-left-[11px] before:h-4 before:w-0.5 before:-translate-y-1/2 before:rounded-full before:bg-live"
+                            : "text-muted hover:bg-panel-hover hover:text-fg"
+                        }`
+                      }
+                    >
+                      {item.label}
+                    </NavLink>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </nav>
+      <div className="mt-auto pt-4">
+        <UserBox />
+      </div>
     </div>
   );
 }
 
-/** QuickSearch is always visible in the sidebar and opens the Search page. */
+/** QuickSearch is always visible in the sidebar and opens the Search page.
+ * "/" or Ctrl/Cmd+K jumps to it from anywhere. */
 function QuickSearch() {
   const [q, setQ] = useState("");
   const navigate = useNavigate();
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      const typing = !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+      if ((e.key === "k" && (e.ctrlKey || e.metaKey)) || (e.key === "/" && !typing)) {
+        // Only the visible copy of the sidebar takes the shortcut.
+        if (!ref.current || ref.current.offsetParent === null) return;
+        e.preventDefault();
+        ref.current.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     navigate(q.trim() ? `/search?q=${encodeURIComponent(q.trim())}` : "/search");
     setQ("");
+    ref.current?.blur();
   };
   return (
-    <form onSubmit={submit} className="px-3 pb-3">
-      <input
-        type="search"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        placeholder="Search…"
-        aria-label="Search channels and streams"
-        className="w-full rounded-md border border-border bg-surface px-2.5 py-1 text-sm placeholder:text-muted/70 focus:border-muted focus:outline-none"
-      />
+    <form onSubmit={submit} className="px-1">
+      <label className="flex items-center gap-2 rounded-xl border border-border bg-field px-3 py-2 text-muted transition-colors focus-within:border-accent-fg/60">
+        <SearchIcon size={15} />
+        <input
+          ref={ref}
+          type="search"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search…"
+          aria-label="Search channels and streams"
+          className="min-w-0 flex-1 bg-transparent text-sm text-fg placeholder:text-muted/70 focus:outline-none"
+        />
+        <kbd className="rounded-md bg-panel-hover px-1.5 py-0.5 font-sans text-[10px] text-muted">/</kbd>
+      </label>
     </form>
   );
 }
@@ -88,26 +243,43 @@ function UserBox() {
   const user = useUser();
   const logout = useLogout();
   return (
-    <div className="flex items-center justify-between gap-2 text-sm">
-      <Link to="/account" className="min-w-0 truncate text-muted hover:text-fg" title="Your account and client URLs">
-        {user.username}
-        {user.role === "admin" && <span className="ml-1 text-[10px] uppercase tracking-wide">admin</span>}
+    <div className="flex items-center gap-2.5 rounded-xl border border-border bg-panel p-2.5">
+      <Link
+        to="/account"
+        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg hover:text-strong"
+        title="Your account and client URLs"
+      >
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#450a0a] text-sm font-bold text-[#fecaca] uppercase">
+          {user.username.slice(0, 1)}
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-semibold text-strong">{user.username}</span>
+          <HealthLine role={user.role} />
+        </span>
       </Link>
-      <button type="button" onClick={() => logout.mutate()} className="text-xs text-muted hover:text-fg">
-        Sign out
+      <button
+        type="button"
+        onClick={() => logout.mutate()}
+        className="rounded-lg p-1.5 text-muted transition-colors hover:bg-panel-hover hover:text-strong"
+        title="Sign out"
+        aria-label="Sign out"
+      >
+        <LogoutIcon />
       </button>
     </div>
   );
 }
 
-function HealthDot() {
+function HealthLine({ role }: { role: string }) {
   const { data, isError } = useHealth();
   const ok = data?.status === "ok" && !isError;
-  const label = isError ? "Server unreachable" : !data ? "Checking…" : ok ? "Server healthy" : "Server degraded";
+  const label = isError ? "server unreachable" : !data ? "checking…" : ok ? "healthy" : "degraded";
   return (
-    <div className="flex items-center gap-2 text-xs text-muted">
-      <span className={`h-2 w-2 rounded-full ${ok ? "bg-ok" : data || isError ? "bg-warn" : "bg-muted"}`} />
-      {label}
-    </div>
+    <span className="flex items-center gap-1.5 text-xs text-muted">
+      <span className={`h-1.5 w-1.5 rounded-full ${ok ? "bg-ok" : data || isError ? "bg-warn" : "bg-muted"}`} />
+      <span className="truncate">
+        {role === "admin" ? "Admin" : "Viewer"} · {label}
+      </span>
+    </span>
   );
 }

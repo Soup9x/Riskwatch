@@ -14,7 +14,7 @@ import {
 } from "../api/queries";
 import type { Channel, ChannelGroup, ChannelInput, ChannelStream, Stream } from "../api/types";
 import { autoState, lockedLabel } from "../lib/auto";
-import { Badge, Button, Checkbox, Drawer, Empty, ErrorText, Field, Highlight, Input, Logo, PageHeader, Select } from "../components/ui";
+import { Badge, Button, Checkbox, Modal, Empty, ErrorText, Field, Highlight, Input, Logo, PageHeader, Select } from "../components/ui";
 import { WatchButton } from "../components/WatchButton";
 import { move, toggle } from "../lib/order";
 import { useDebounced } from "../lib/useDebounced";
@@ -156,7 +156,7 @@ function AutoNote({ channel }: { channel: Channel }) {
   if (!auto) return null;
   const locked = auto.locked;
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-panel px-3 py-2 text-xs text-muted">
+    <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-panel px-3 py-2 text-xs text-muted">
       <span>
         {auto.kind === "event" ? "Event channel" : "Automatic channel"}: Riskwatch keeps its name, logo, guide and backup streams up to date.
         {locked.length > 0 ? ` ${lockedLabel(locked)} (kept as you set them).` : " Edits you make here are kept."}
@@ -277,7 +277,7 @@ function GroupSidebar({ groups, current, onSelect }: { groups: ChannelGroup[]; c
         <ErrorText error={save.error ?? del.error} />
       </div>
       {renaming && (
-        <Drawer title={`Group: ${renaming.name}`} onClose={() => setRenaming(null)}>
+        <Modal title={`Group: ${renaming.name}`} onClose={() => setRenaming(null)}>
           <RenameGroup
             group={renaming}
             onSave={(n) => save.mutate({ id: renaming.id, name: n }, { onSuccess: () => setRenaming(null) })}
@@ -290,7 +290,7 @@ function GroupSidebar({ groups, current, onSelect }: { groups: ChannelGroup[]; c
               })
             }
           />
-        </Drawer>
+        </Modal>
       )}
     </aside>
   );
@@ -365,15 +365,15 @@ function ChannelDrawer({ id, groups, onClose, onCreated }: { id: number | null; 
   const channel = useChannel(id);
   if (id !== null && !channel.data) {
     return (
-      <Drawer title="Channel" onClose={onClose}>
+      <Modal title="Channel" onClose={onClose}>
         {channel.error ? <ErrorText error={channel.error} /> : <p className="text-muted">Loading…</p>}
-      </Drawer>
+      </Modal>
     );
   }
   return (
-    <Drawer title={channel.data?.name ?? "New channel"} onClose={onClose} wide>
+    <Modal title={channel.data?.name ?? "New channel"} onClose={onClose} wide>
       <ChannelEditor key={channel.data?.id ?? "new"} channel={channel.data ?? null} groups={groups} onClose={onClose} onCreated={onCreated} />
-    </Drawer>
+    </Modal>
   );
 }
 

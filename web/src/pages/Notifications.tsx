@@ -7,7 +7,7 @@ import {
   useTestNotificationDestination,
 } from "../api/queries";
 import type { NotificationDestination, NotificationDestinationInput, NotificationKind, NotificationTopic } from "../api/types";
-import { Badge, Button, Checkbox, Drawer, Empty, ErrorText, Field, Input, PageHeader, Select } from "../components/ui";
+import { Badge, Button, Checkbox, Modal, Empty, ErrorText, Field, Input, PageHeader, Select } from "../components/ui";
 import { defaultTopicKeys, groupTopics, topicSummary } from "../lib/notify";
 import { formatDateTime, relativeTime } from "../lib/time";
 
@@ -61,7 +61,7 @@ function DestinationRow({ d, topics, onEdit }: { d: NotificationDestination; top
   const test = useTestNotificationDestination();
   const [notice, setNotice] = useState("");
   return (
-    <div className="rounded-lg border border-border bg-panel px-4 py-3">
+    <div className="rounded-2xl border border-border bg-panel px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="min-w-48 flex-1">
           <div className="flex items-center gap-2">
@@ -155,7 +155,7 @@ function DestinationForm({ dest, topics, onClose }: { dest: NotificationDestinat
   };
 
   return (
-    <Drawer title={isNew ? "Add notification destination" : `Edit ${dest.name}`} onClose={onClose} wide>
+    <Modal title={isNew ? "Add notification destination" : `Edit ${dest.name}`} onClose={onClose} wide>
       <form onSubmit={submit} className="flex flex-col gap-4">
         <div className="grid grid-cols-2 gap-3">
           <Field label="Type">
@@ -263,6 +263,6 @@ function DestinationForm({ dest, topics, onClose }: { dest: NotificationDestinat
           </div>
         </div>
       </form>
-    </Drawer>
+    </Modal>
   );
 }

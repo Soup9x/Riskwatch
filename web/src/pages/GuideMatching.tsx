@@ -11,7 +11,7 @@ import {
   type GuideMappingQuery,
 } from "../api/queries";
 import type { GuideChannel, GuideMapping, GuideMappingInput, GuideSettings } from "../api/types";
-import { Badge, Button, Card, Checkbox, Drawer, Empty, ErrorText, Field, Highlight, Input, Logo, PageHeader, Select } from "../components/ui";
+import { Badge, Button, Card, Checkbox, Modal, Empty, ErrorText, Field, Highlight, Input, Logo, PageHeader, Select } from "../components/ui";
 import { confidenceTone, percent } from "../lib/guide";
 import { useDebounced } from "../lib/useDebounced";
 
@@ -217,7 +217,7 @@ function MappingDrawer({ initial, onClose }: { initial: GuideMapping; onClose: (
   );
 
   return (
-    <Drawer title={`Guide for ${m.channel_name}`} onClose={onClose} wide>
+    <Modal title={`Guide for ${m.channel_name}`} onClose={onClose} wide>
       <div className="flex flex-col gap-5 text-sm">
         <Card title="Current">
           <div className="flex flex-col gap-1.5">
@@ -296,7 +296,7 @@ function MappingDrawer({ initial, onClose }: { initial: GuideMapping; onClose: (
           </ul>
         </div>
       </div>
-    </Drawer>
+    </Modal>
   );
 }
 

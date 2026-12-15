@@ -10,7 +10,7 @@ import {
   useUploadGuide,
 } from "../api/queries";
 import type { GuideRefresh, GuideSource, GuideSourceInput, GuideSourceKind } from "../api/types";
-import { Badge, Button, Checkbox, Drawer, Empty, ErrorText, Field, Input, PageHeader, Select } from "../components/ui";
+import { Badge, Button, Checkbox, Modal, Empty, ErrorText, Field, Input, PageHeader, Select } from "../components/ui";
 import { formatDateTime, relativeTime } from "../lib/time";
 
 const kindLabel: Record<GuideSourceKind, string> = {
@@ -87,7 +87,7 @@ function SourceRow({ s, onEdit, onHistory }: { s: GuideSource; onEdit: () => voi
   const [notice, setNotice] = useState("");
 
   return (
-    <div className="rounded-lg border border-border bg-panel px-4 py-3">
+    <div className="rounded-2xl border border-border bg-panel px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="min-w-48 flex-1">
           <div className="flex items-center gap-2">
@@ -196,7 +196,7 @@ function SourceForm({ source, onClose }: { source: GuideSource | null; onClose: 
   };
 
   return (
-    <Drawer title={isNew ? "Add guide source" : `Edit ${source.name}`} onClose={onClose}>
+    <Modal title={isNew ? "Add guide source" : `Edit ${source.name}`} onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-4">
         {isNew && (
           <Field label="Type">
@@ -276,14 +276,14 @@ function SourceForm({ source, onClose }: { source: GuideSource | null; onClose: 
           </div>
         </div>
       </form>
-    </Drawer>
+    </Modal>
   );
 }
 
 function HistoryDrawer({ source, onClose }: { source: GuideSource; onClose: () => void }) {
   const refreshes = useGuideRefreshes(source.id);
   return (
-    <Drawer title={`${source.name}: import history`} onClose={onClose}>
+    <Modal title={`${source.name}: import history`} onClose={onClose}>
       <ErrorText error={refreshes.error} />
       {refreshes.data?.length === 0 && <Empty>No imports yet.</Empty>}
       <ol className="flex flex-col gap-2">
@@ -303,6 +303,6 @@ function HistoryDrawer({ source, onClose }: { source: GuideSource; onClose: () =
           </li>
         ))}
       </ol>
-    </Drawer>
+    </Modal>
   );
 }

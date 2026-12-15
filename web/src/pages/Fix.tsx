@@ -68,7 +68,7 @@ function IssueRow({ is }: { is: AutoIssue }) {
   const [searching, setSearching] = useState(false);
   const linkTo = (m: { event_id: number }) => is.stream_id && link.mutate({ streamId: is.stream_id, mode: "manual", eventId: m.event_id });
   return (
-    <div className={`rounded-lg border border-border bg-panel px-4 py-3 ${is.dismissed ? "opacity-60" : ""}`}>
+    <div className={`rounded-2xl border border-border bg-panel px-4 py-3 ${is.dismissed ? "opacity-60" : ""}`}>
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={is.kind === "unmatched_event" ? "bad" : "warn"}>{issueLabel[is.kind]}</Badge>
         {is.stream_name && (

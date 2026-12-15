@@ -1,17 +1,91 @@
 @import "tailwindcss";
 
-/* Dark, dense theme tokens. Use these (bg-surface, text-muted, ...) rather
-   than raw palette colours so the look stays consistent. */
+/* Theme tokens: near-black surfaces with dark red accents. Use these
+   (bg-surface, bg-panel, text-muted, border-border, ...) rather than raw
+   palette colours so the look stays consistent. */
 @theme {
-  --color-surface: #0b0f17;
-  --color-panel: #121826;
-  --color-panel-hover: #1a2233;
-  --color-border: #232c3d;
-  --color-fg: #e5e7eb;
-  --color-muted: #8b95a7;
-  --color-accent: #ef4444;
+  --color-surface: #09090b;
+  --color-sidebar: #0e0e11;
+  --color-panel: #121215;
+  --color-panel-hover: #1b1b20;
+  --color-field: #16161a;
+  --color-border: #24242a;
+  --color-fg: #e4e4e7;
+  --color-strong: #fafafa;
+  --color-muted: #a1a1aa;
+  --color-accent: #b91c1c;
+  --color-accent-hover: #dc2626;
+  --color-accent-soft: #1d0d0f;
+  --color-accent-line: #4c1515;
+  --color-accent-fg: #f87171;
   --color-live: #ef4444;
   --color-ok: #22c55e;
   --color-warn: #f59e0b;
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+html {
+  color-scheme: dark;
+  background: var(--color-surface);
+}
+
+body {
+  background: var(--color-surface);
+  color: var(--color-fg);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--color-accent) 55%, transparent);
+}
+
+/* Thin, dark scrollbars. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2a2a30 transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent-fg);
+  outline-offset: 2px;
+}
+
+/* In fullscreen the floating player's video fills the screen. */
+.rw-player-body:fullscreen {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: #000;
+  padding: 0;
+}
+.rw-player-body:fullscreen .aspect-video {
+  aspect-ratio: auto;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+@keyframes rw-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rw-pop {
+  animation: rw-pop 0.16s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rw-pop {
+    animation: none;
+  }
+}
+
+/* Windows take focus when they open; they don't need a focus ring. */
+[data-rw-modal]:focus-visible {
+  outline: none;
 }

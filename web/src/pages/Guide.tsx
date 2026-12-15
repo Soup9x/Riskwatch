@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useChannelGroups, useGuide, useMyOutputs } from "../api/queries";
 import type { GuideRow, Programme } from "../api/types";
-import { Badge, Button, CopyField, Drawer, Empty, ErrorText, Input, Logo, PageHeader, Select } from "../components/ui";
+import { Badge, Button, CopyField, Modal, Empty, ErrorText, Input, Logo, PageHeader, Select } from "../components/ui";
 import { floorTo, formatClock, formatDay, formatRange, isAiring, MINUTE, place, progress, slots } from "../lib/guide";
 import { playLinks } from "../lib/play";
 import { useDebounced } from "../lib/useDebounced";
 import { useUser } from "../lib/user";
-import { WatchButton } from "../components/WatchButton";
+import { WatchButton, WatchLink } from "../components/WatchButton";
 
 const HOURS = 6;
 const PX_PER_MIN = 4;
@@ -119,7 +119,7 @@ export default function GuidePage() {
           )}
         </Empty>
       ) : (
-        <div ref={scroller} className="relative max-h-[calc(100vh-12rem)] overflow-auto rounded-lg border border-border bg-panel">
+        <div ref={scroller} className="relative max-h-[calc(100vh-12rem)] overflow-auto rounded-2xl border border-border bg-panel">
           <div style={{ width: CHANNEL_COL + width }} className="relative">
             {/* Time header */}
             <div className="sticky top-0 z-20 flex border-b border-border bg-panel">
@@ -170,11 +170,11 @@ function Row({ row, start, end, now, onOpen }: { row: GuideRow; start: Date; end
         title={row.guide_channel_name ? `Guide: ${row.guide_channel_name}` : undefined}
       >
         <span className="w-8 shrink-0 text-right text-xs tabular-nums text-muted">{row.number ?? ""}</span>
-        <Link to={`/watch/${row.channel_id}`} className="group flex min-w-0 items-center gap-2" title={`Watch ${row.name} live`}>
+        <WatchLink target={{ kind: "channel", id: row.channel_id }} className="group flex min-w-0 items-center gap-2" title={`Watch ${row.name} live`}>
           <Logo src={row.logo_url} name={row.name} />
-          <span className="min-w-0 truncate text-sm group-hover:underline">{row.name}</span>
-          <span className="hidden shrink-0 text-xs text-accent group-hover:inline">▶</span>
-        </Link>
+          <span className="min-w-0 truncate text-sm group-hover:text-strong">{row.name}</span>
+          <span className="hidden shrink-0 text-xs text-accent-fg group-hover:inline">▶</span>
+        </WatchLink>
       </div>
       <div className="relative flex-1">
         {row.effective === "none" && <span className="absolute inset-y-0 left-3 flex items-center text-xs text-muted">No guide</span>}
@@ -191,12 +191,12 @@ function Row({ row, start, end, now, onOpen }: { row: GuideRow; start: Date; end
               type="button"
               onClick={() => onOpen(p)}
               style={{ left: pos.left, width: Math.max(pos.width - 2, 2) }}
-              className={`absolute inset-y-1 overflow-hidden rounded border px-2 py-1 text-left ${
+              className={`absolute inset-y-1 overflow-hidden rounded-lg border px-2.5 py-1 text-left transition-colors ${
                 p.dummy
                   ? "border-dashed border-border bg-transparent text-muted hover:bg-panel-hover"
                   : airing
-                    ? "border-live/40 bg-panel-hover hover:border-live/70"
-                    : "border-border bg-surface hover:bg-panel-hover"
+                    ? "border-accent-line bg-accent-soft text-strong hover:border-live/70"
+                    : "border-transparent bg-[#16161a] hover:bg-panel-hover"
               }`}
               title={`${p.title} · ${formatRange(p.start, p.stop)}`}
             >
@@ -224,20 +224,20 @@ function Row({ row, start, end, now, onOpen }: { row: GuideRow; start: Date; end
 /** WatchChannel plays the channel now, in the browser or an external
  * player. There is no DVR: nothing here ever schedules or offers a
  * recording. */
-function WatchChannel({ channelId }: { channelId: number }) {
+function WatchChannel({ channelId, onWatch }: { channelId: number; onWatch: () => void }) {
   const out = useMyOutputs();
   const links = out.data ? playLinks(out.data.stream_url_template, channelId) : null;
   return (
     <div className="mt-2 flex flex-col gap-2 border-t border-border pt-3">
       <div className="flex flex-wrap items-center gap-2">
-        <WatchButton channelId={channelId} />
+        <WatchButton channelId={channelId} onWatch={onWatch} />
         {links && (
-          <a href={links.playlist} className="inline-flex items-center gap-1.5 rounded-md border border-border bg-panel-hover px-2.5 py-1 text-sm font-medium hover:bg-border">
+          <a href={links.playlist} className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-panel-hover px-2.5 py-1 text-sm font-medium hover:bg-border">
             Open in external player
           </a>
         )}
       </div>
-      <span className="text-xs text-muted">Watch plays live in this page. The external player option opens VLC, IINA, mpv or similar.</span>
+      <span className="text-xs text-muted">Watch plays live in a window over the page. The external player option opens VLC, IINA, mpv or similar.</span>
       {links && <CopyField label="Stream URL" value={links.stream} />}
     </div>
   );
@@ -247,7 +247,7 @@ function ProgrammeDrawer({ row, p, now, onClose }: { row: GuideRow; p: Programme
   const airing = isAiring(p.start, p.stop, now);
   const isAdmin = useUser().role === "admin";
   return (
-    <Drawer title={p.title} onClose={onClose}>
+    <Modal title={p.title} onClose={onClose}>
       <div className="flex flex-col gap-3 text-sm">
         <div className="flex items-center gap-2">
           <Logo src={row.logo_url} name={row.name} />
@@ -274,13 +274,13 @@ function ProgrammeDrawer({ row, p, now, onClose }: { row: GuideRow; p: Programme
           </div>
         )}
         {row.guide_channel_name && <div className="text-xs text-muted">Guide data from “{row.guide_channel_name}”.</div>}
-        <WatchChannel channelId={row.channel_id} />
+        <WatchChannel channelId={row.channel_id} onWatch={onClose} />
         {isAdmin && (
           <div className="mt-2 border-t border-border pt-3 text-xs text-muted">
             Wrong listings? <Link to={`/guide/matching?q=${encodeURIComponent(row.name)}`} className="text-fg underline">Change this channel&apos;s guide</Link>.
           </div>
         )}
       </div>
-    </Drawer>
+    </Modal>
   );
 }
