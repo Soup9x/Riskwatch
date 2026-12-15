@@ -1,43 +1,19 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Soup9x/Riskwatch/internal/channels"
-	"github.com/Soup9x/Riskwatch/internal/db"
-	"github.com/Soup9x/Riskwatch/internal/epg"
 	"github.com/Soup9x/Riskwatch/internal/providers"
-	"github.com/Soup9x/Riskwatch/internal/secrets"
 )
 
 func newCatalogServer(t *testing.T, key string) http.Handler {
 	t.Helper()
-	ctx := context.Background()
-	conn, err := db.Open(ctx, filepath.Join(t.TempDir(), "rw.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	if err := db.Migrate(ctx, conn, quietLogger()); err != nil {
-		t.Fatal(err)
-	}
-	box, err := secrets.New(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	chans := channels.NewStore(conn, nil)
-	provs := providers.NewService(providers.Options{DB: conn, Box: box, Logger: quietLogger()})
-	provs.OnChanged = func(ctx context.Context, _ int64) error { _, err := chans.ApplyRules(ctx); return err }
-	t.Cleanup(provs.Close)
-	guide := epg.NewService(epg.NewStore(conn, box, nil), quietLogger(), nil)
-	t.Cleanup(guide.Close)
-	return New(Options{Logger: quietLogger(), DB: conn, Providers: provs, Channels: chans, EPG: guide})
+	return newEnv(t, key).asAdmin()
 }
 
 // call sends a request and decodes a JSON response into out (if non-nil).

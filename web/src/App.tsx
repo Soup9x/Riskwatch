@@ -1,16 +1,50 @@
+import type { ReactNode } from "react";
 import { Route, Routes } from "react-router";
+import { useAuthStatus } from "./api/queries";
 import Layout from "./components/Layout";
+import { ErrorText } from "./components/ui";
+import { UserContext, useUser } from "./lib/user";
+import AccountPage from "./pages/Account";
 import ChannelsPage from "./pages/Channels";
+import DashboardPage from "./pages/Dashboard";
 import GuidePage from "./pages/Guide";
 import GuideMatchingPage from "./pages/GuideMatching";
 import GuideSourcesPage from "./pages/GuideSources";
+import SignIn from "./pages/Login";
 import Placeholder from "./pages/Placeholder";
 import ProvidersPage from "./pages/Providers";
 import RulesPage from "./pages/Rules";
 import SearchPage from "./pages/Search";
 import SystemPage from "./pages/System";
+import UsersPage from "./pages/Users";
 
 export default function App() {
+  const status = useAuthStatus();
+  if (status.isPending) return <div className="p-8 text-sm text-muted">Loading…</div>;
+  if (status.isError) {
+    return (
+      <div className="p-8">
+        <ErrorText error={status.error} />
+      </div>
+    );
+  }
+  if (status.data.setup_required) return <SignIn setup />;
+  if (!status.data.user) return <SignIn setup={false} />;
+  return (
+    <UserContext value={status.data.user}>
+      <AppRoutes />
+    </UserContext>
+  );
+}
+
+/** AdminOnly hides admin pages from viewers. */
+function AdminOnly({ children }: { children: ReactNode }) {
+  const user = useUser();
+  if (user.role !== "admin") return <Placeholder title="Admins only" text="Ask an admin if you need access to this page." />;
+  return children;
+}
+
+function AppRoutes() {
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -25,13 +59,16 @@ export default function App() {
           }
         />
         <Route path="search" element={<SearchPage />} />
-        <Route path="channels" element={<ChannelsPage />} />
-        <Route path="channels/rules" element={<RulesPage />} />
-        <Route path="providers" element={<ProvidersPage />} />
         <Route path="guide" element={<GuidePage />} />
-        <Route path="guide/sources" element={<GuideSourcesPage />} />
-        <Route path="guide/matching" element={<GuideMatchingPage />} />
-        <Route path="system" element={<SystemPage />} />
+        <Route path="account" element={<AccountPage />} />
+        <Route path="dashboard" element={<AdminOnly><DashboardPage /></AdminOnly>} />
+        <Route path="channels" element={<AdminOnly><ChannelsPage /></AdminOnly>} />
+        <Route path="channels/rules" element={<AdminOnly><RulesPage /></AdminOnly>} />
+        <Route path="providers" element={<AdminOnly><ProvidersPage /></AdminOnly>} />
+        <Route path="guide/sources" element={<AdminOnly><GuideSourcesPage /></AdminOnly>} />
+        <Route path="guide/matching" element={<AdminOnly><GuideMatchingPage /></AdminOnly>} />
+        <Route path="users" element={<AdminOnly><UsersPage /></AdminOnly>} />
+        <Route path="system" element={<AdminOnly><SystemPage /></AdminOnly>} />
         <Route path="*" element={<Placeholder title="Not found" text="This page does not exist." />} />
       </Route>
     </Routes>

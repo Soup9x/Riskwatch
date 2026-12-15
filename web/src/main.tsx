@@ -1,13 +1,28 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter } from "react-router";
 import App from "./App";
+import { ApiError } from "./api/queries";
 import "./index.css";
 
-const queryClient = new QueryClient({
+// A 401 anywhere means the session ended: re-check sign-in status, which
+// shows the sign-in page.
+const onError = (err: unknown) => {
+  if (err instanceof ApiError && err.code === "unauthorized") {
+    void queryClient.invalidateQueries({ queryKey: ["auth-status"] });
+  }
+};
+
+const queryClient: QueryClient = new QueryClient({
+  queryCache: new QueryCache({ onError }),
+  mutationCache: new MutationCache({ onError }),
   defaultOptions: {
-    queries: { staleTime: 10_000, retry: 1, refetchOnWindowFocus: false },
+    queries: {
+      staleTime: 10_000,
+      retry: (count, err) => !(err instanceof ApiError && (err.code === "unauthorized" || err.code === "forbidden")) && count < 1,
+      refetchOnWindowFocus: false,
+    },
   },
 });
 

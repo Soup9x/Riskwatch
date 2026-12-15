@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/Soup9x/Riskwatch/internal/auth"
 	"github.com/Soup9x/Riskwatch/internal/channels"
 	"github.com/Soup9x/Riskwatch/internal/epg"
 	"github.com/Soup9x/Riskwatch/internal/providers"
@@ -66,6 +67,7 @@ func (s *server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 		pv *providers.ValidationError
 		cv *channels.ValidationError
 		ev *epg.ValidationError
+		av *auth.ValidationError
 	)
 	switch {
 	case errors.As(err, &pv):
@@ -74,6 +76,14 @@ func (s *server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 		writeError(w, http.StatusBadRequest, "invalid", cv.Msg)
 	case errors.As(err, &ev):
 		writeError(w, http.StatusBadRequest, "invalid", ev.Msg)
+	case errors.As(err, &av):
+		writeError(w, http.StatusBadRequest, "invalid", av.Msg)
+	case errors.Is(err, auth.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, auth.ErrConflict):
+		writeError(w, http.StatusConflict, "conflict", err.Error())
+	case errors.Is(err, auth.ErrUnauthorized):
+		writeError(w, http.StatusUnauthorized, "unauthorized", "sign in to continue")
 	case errors.Is(err, providers.ErrNotFound), errors.Is(err, channels.ErrNotFound), errors.Is(err, epg.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, channels.ErrConflict):

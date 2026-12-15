@@ -78,3 +78,29 @@ func TestLoadInvalid(t *testing.T) {
 		})
 	}
 }
+
+func TestTrustedProxies(t *testing.T) {
+	env := func(v string) func(string) string {
+		return func(k string) string {
+			if k == EnvPrefix+"TRUSTED_PROXIES" {
+				return v
+			}
+			return ""
+		}
+	}
+	cfg, err := Load(env(""))
+	if err != nil || len(cfg.TrustedProxies) != 6 {
+		t.Fatalf("default: %v %v", cfg.TrustedProxies, err)
+	}
+	cfg, err = Load(env("none"))
+	if err != nil || len(cfg.TrustedProxies) != 0 {
+		t.Fatalf("none: %v %v", cfg.TrustedProxies, err)
+	}
+	cfg, err = Load(env("203.0.113.7, 198.51.100.0/24"))
+	if err != nil || len(cfg.TrustedProxies) != 2 || cfg.TrustedProxies[0].Bits() != 32 {
+		t.Fatalf("list: %v %v", cfg.TrustedProxies, err)
+	}
+	if _, err := Load(env("not-an-ip")); err == nil {
+		t.Fatal("bad value accepted")
+	}
+}

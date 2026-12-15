@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -36,7 +37,16 @@ type Config struct {
 	SecretKey string
 	// ShutdownTimeout bounds graceful shutdown.
 	ShutdownTimeout time.Duration
+	// TrustedProxies are the networks whose X-Forwarded-For, CF-Connecting-IP
+	// and X-Forwarded-Proto headers are believed (for client IPs in rate
+	// limits and the dashboard, and for secure cookies).
+	TrustedProxies []netip.Prefix
 }
+
+// DefaultTrustedProxies covers loopback and private networks, where a reverse
+// proxy or tunnel (cloudflared, Caddy, Traefik) usually runs next to
+// Riskwatch.
+const DefaultTrustedProxies = "127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7"
 
 // Addr returns the listen address.
 func (c Config) Addr() string {
@@ -73,6 +83,23 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.ShutdownTimeout, err = time.ParseDuration(get("SHUTDOWN_TIMEOUT", "15s"))
 	if err != nil || cfg.ShutdownTimeout <= 0 {
 		errs = append(errs, fmt.Errorf("%sSHUTDOWN_TIMEOUT must be a positive duration like 15s", EnvPrefix))
+	}
+
+	for _, part := range strings.Split(get("TRUSTED_PROXIES", DefaultTrustedProxies), ",") {
+		part = strings.TrimSpace(part)
+		if part == "" || strings.EqualFold(part, "none") {
+			continue
+		}
+		p, err := netip.ParsePrefix(part)
+		if err != nil {
+			a, aerr := netip.ParseAddr(part)
+			if aerr != nil {
+				errs = append(errs, fmt.Errorf("%sTRUSTED_PROXIES: %q is not an IP or CIDR", EnvPrefix, part))
+				continue
+			}
+			p = netip.PrefixFrom(a, a.BitLen())
+		}
+		cfg.TrustedProxies = append(cfg.TrustedProxies, p.Masked())
 	}
 
 	switch cfg.LogLevel {

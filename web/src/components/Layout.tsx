@@ -1,20 +1,25 @@
 import { useState, type FormEvent } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router";
-import { useHealth } from "../api/queries";
+import { Link, NavLink, Outlet, useNavigate } from "react-router";
+import { useHealth, useLogout } from "../api/queries";
+import { useUser } from "../lib/user";
 
 const nav = [
   { to: "/", label: "Live Events", end: true },
   { to: "/search", label: "Search" },
-  { to: "/channels", label: "Channels", end: true },
-  { to: "/channels/rules", label: "Sync rules" },
-  { to: "/providers", label: "Providers" },
   { to: "/guide", label: "Guide", end: true },
-  { to: "/guide/matching", label: "Guide matching" },
-  { to: "/guide/sources", label: "Guide sources" },
-  { to: "/system", label: "System" },
+  { to: "/dashboard", label: "Dashboard", admin: true },
+  { to: "/channels", label: "Channels", end: true, admin: true },
+  { to: "/channels/rules", label: "Sync rules", admin: true },
+  { to: "/providers", label: "Providers", admin: true },
+  { to: "/guide/matching", label: "Guide matching", admin: true },
+  { to: "/guide/sources", label: "Guide sources", admin: true },
+  { to: "/users", label: "Users", admin: true },
+  { to: "/system", label: "System", admin: true },
 ];
 
 export default function Layout() {
+  const user = useUser();
+  const items = nav.filter((n) => !n.admin || user.role === "admin");
   return (
     <div className="flex min-h-screen">
       <aside className="sticky top-0 flex h-screen w-52 shrink-0 flex-col border-r border-border bg-panel">
@@ -24,7 +29,7 @@ export default function Layout() {
         </div>
         <QuickSearch />
         <nav className="flex flex-col gap-0.5 px-2">
-          {nav.map((item) => (
+          {items.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
@@ -39,7 +44,8 @@ export default function Layout() {
             </NavLink>
           ))}
         </nav>
-        <div className="mt-auto px-4 py-3">
+        <div className="mt-auto flex flex-col gap-2 px-4 py-3">
+          <UserBox />
           <HealthDot />
         </div>
       </aside>
@@ -70,6 +76,22 @@ function QuickSearch() {
         className="w-full rounded-md border border-border bg-surface px-2.5 py-1 text-sm placeholder:text-muted/70 focus:border-muted focus:outline-none"
       />
     </form>
+  );
+}
+
+function UserBox() {
+  const user = useUser();
+  const logout = useLogout();
+  return (
+    <div className="flex items-center justify-between gap-2 text-sm">
+      <Link to="/account" className="min-w-0 truncate text-muted hover:text-fg" title="Your account and client URLs">
+        {user.username}
+        {user.role === "admin" && <span className="ml-1 text-[10px] uppercase tracking-wide">admin</span>}
+      </Link>
+      <button type="button" onClick={() => logout.mutate()} className="text-xs text-muted hover:text-fg">
+        Sign out
+      </button>
+    </div>
   );
 }
 

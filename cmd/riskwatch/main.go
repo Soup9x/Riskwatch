@@ -15,15 +15,18 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Soup9x/Riskwatch/internal/auth"
 	"github.com/Soup9x/Riskwatch/internal/channels"
 	"github.com/Soup9x/Riskwatch/internal/config"
 	"github.com/Soup9x/Riskwatch/internal/db"
 	"github.com/Soup9x/Riskwatch/internal/epg"
+	"github.com/Soup9x/Riskwatch/internal/events"
 	"github.com/Soup9x/Riskwatch/internal/jobs"
 	"github.com/Soup9x/Riskwatch/internal/logging"
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/secrets"
 	"github.com/Soup9x/Riskwatch/internal/server"
+	"github.com/Soup9x/Riskwatch/internal/stream"
 	"github.com/Soup9x/Riskwatch/internal/version"
 	"github.com/Soup9x/Riskwatch/web"
 )
@@ -130,6 +133,16 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 	defer provs.Close()
 
+	bus := events.New(200, nil)
+	provs.OnRefreshed = func(rec providers.Refresh) { bus.Publish(providerEvent(provs.Store, rec)) }
+	guide.OnRefreshed = func(rec epg.Refresh) { bus.Publish(guideEvent(guide.Store, rec)) }
+	users := auth.NewStore(conn, nil)
+	if n, err := users.CountUsers(ctx); err == nil && n == 0 {
+		log.Warn("no users yet: open the web UI to create the first admin account", "addr", cfg.Addr())
+	}
+	streams := stream.NewManager(stream.Options{Resolver: server.StreamResolver(provs.Store), Events: bus, Logger: log})
+	defer streams.Close()
+
 	sched := jobs.New(log)
 	if err := sched.Add(jobs.Job{Name: "providers.refresh", Interval: time.Minute, RunOnStart: true, Run: provs.RefreshDue}); err != nil {
 		return err
@@ -137,12 +150,16 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	if err := sched.Add(jobs.Job{Name: "epg.refresh", Interval: time.Minute, RunOnStart: true, Run: guide.Tick}); err != nil {
 		return err
 	}
+	if err := sched.Add(jobs.Job{Name: "auth.purge_sessions", Interval: time.Hour, RunOnStart: true, Run: users.PurgeExpired}); err != nil {
+		return err
+	}
 	sched.Start(ctx)
 	defer sched.Stop()
 
 	srv := &http.Server{
-		Addr:              cfg.Addr(),
-		Handler:           server.New(server.Options{Logger: log, DB: conn, UI: web.Dist(), Providers: provs, Channels: chans, EPG: guide}),
+		Addr: cfg.Addr(),
+		Handler: server.New(server.Options{Logger: log, DB: conn, UI: web.Dist(), Providers: provs, Channels: chans, EPG: guide,
+			Auth: users, Streams: streams, Events: bus, BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		// No WriteTimeout: stream responses are long-lived by design.
@@ -166,6 +183,8 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 
 	log.Info("shutting down", "timeout", cfg.ShutdownTimeout)
+	// End live streams first: their handlers never finish on their own.
+	streams.Close()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
@@ -191,4 +210,42 @@ func healthcheck(cfg config.Config) error {
 		return fmt.Errorf("status %d", resp.StatusCode)
 	}
 	return nil
+}
+
+func providerEvent(st *providers.Store, rec providers.Refresh) events.Event {
+	name := fmt.Sprintf("provider %d", rec.ProviderID)
+	if p, err := st.Get(context.Background(), rec.ProviderID); err == nil {
+		name = p.Name
+	}
+	e := events.Event{Type: events.ProviderRefreshed, Level: events.Info,
+		Data: map[string]any{"provider_id": rec.ProviderID, "provider": name, "status": rec.Status, "total": rec.Total,
+			"added": rec.Added, "removed": rec.Removed, "changed": rec.Changed, "message": rec.Message}}
+	switch rec.Status {
+	case providers.StatusOK:
+		e.Message = fmt.Sprintf("%s refreshed: %d streams (+%d -%d ~%d)", name, rec.Total, rec.Added, rec.Removed, rec.Changed)
+	case providers.StatusKept:
+		e.Level, e.Message = events.Warn, fmt.Sprintf("%s refresh kept the last good list: %s", name, rec.Message)
+	default:
+		e.Level, e.Message = events.Error, fmt.Sprintf("%s refresh failed: %s", name, rec.Message)
+	}
+	return e
+}
+
+func guideEvent(st *epg.Store, rec epg.Refresh) events.Event {
+	name := fmt.Sprintf("guide %d", rec.SourceID)
+	if src, err := st.GetSource(context.Background(), rec.SourceID); err == nil {
+		name = src.Name
+	}
+	e := events.Event{Type: events.GuideRefreshed, Level: events.Info,
+		Data: map[string]any{"source_id": rec.SourceID, "source": name, "status": rec.Status, "channels": rec.Channels,
+			"programmes": rec.Programmes, "message": rec.Message}}
+	switch rec.Status {
+	case epg.StatusOK:
+		e.Message = fmt.Sprintf("%s imported: %d channels, %d programmes", name, rec.Channels, rec.Programmes)
+	case epg.StatusKept:
+		e.Level, e.Message = events.Warn, fmt.Sprintf("%s import kept the last good guide: %s", name, rec.Message)
+	default:
+		e.Level, e.Message = events.Error, fmt.Sprintf("%s import failed: %s", name, rec.Message)
+	}
+	return e
 }
