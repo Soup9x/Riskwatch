@@ -7,10 +7,13 @@ services:
   riskwatch:
     build:
       context: .
+      # "ffmpeg" adds FFmpeg for transcoding presets (about 60 MB larger);
+      # deploy/install.sh sets it when run with RISKWATCH_FFMPEG=1.
+      target: ${RISKWATCH_TARGET:-default}
       args:
         VERSION: ${VERSION:-dev}
         COMMIT: ${COMMIT:-unknown}
-    image: riskwatch:local
+    image: riskwatch:${RISKWATCH_IMAGE_TAG:-local}
     container_name: riskwatch
     restart: unless-stopped
     ports:

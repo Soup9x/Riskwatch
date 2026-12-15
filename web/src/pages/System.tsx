@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useHealth, useSystemInfo } from "../api/queries";
+import { TranscodeSettings } from "../components/TranscodeSettings";
 import { formatDuration, shortCommit } from "../lib/format";
 
 export default function SystemPage() {
@@ -8,7 +9,7 @@ export default function SystemPage() {
 
   return (
     <section>
-      <h1 className="text-xl font-semibold">System</h1>
+      <h1 className="font-display text-2xl font-bold tracking-tight text-strong">System</h1>
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <Card title="Build">
           {info.isPending && <p className="text-muted">Loading…</p>}
@@ -37,14 +38,17 @@ export default function SystemPage() {
             />
           )}
         </Card>
+        <Card title="Transcoding (FFmpeg)" className="md:col-span-2">
+          <TranscodeSettings />
+        </Card>
       </div>
     </section>
   );
 }
 
-function Card({ title, children }: { title: string; children: ReactNode }) {
+function Card({ title, children, className = "" }: { title: string; children: ReactNode; className?: string }) {
   return (
-    <div className="rounded-lg border border-border bg-panel p-4">
+    <div className={`rounded-2xl border border-border bg-panel p-4 ${className}`}>
       <h2 className="mb-3 text-xs font-medium uppercase tracking-wide text-muted">{title}</h2>
       <div className="text-sm">{children}</div>
     </div>

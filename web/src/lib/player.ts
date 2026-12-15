@@ -2,13 +2,41 @@
 
 /** watchURL is the absolute URL of a channel's browser stream. It must be
  * absolute because the player fetches from a worker. */
-export function watchURL(channelId: number, base: string): string {
-  return new URL(`/api/v1/channels/${channelId}/watch`, base).href;
+export function watchURL(channelId: number, base: string, preset = ""): string {
+  const u = new URL(`/api/v1/channels/${channelId}/watch`, base);
+  if (preset) u.searchParams.set("preset", preset);
+  return u.href;
+}
+
+/** Codecs (as named by codecName) that browsers play through MSE. */
+const browserVideo = new Set(["H.264"]);
+const browserAudio = new Set(["AAC", "MP3", "Opus"]);
+
+/**
+ * fallbackPreset picks the cheapest server preset that should make a channel
+ * play after the browser refused it: only the audio when the video is fine,
+ * else a full H.264 re-encode. It returns "" when nothing suitable is
+ * available or a preset is already in use (so the player never loops).
+ */
+export function fallbackPreset(
+  codecs: { video: string; audio: string },
+  available: ReadonlySet<string>,
+  current: string,
+): string {
+  if (current) return "";
+  const videoOK = codecs.video !== "" && browserVideo.has(codecs.video);
+  const audioOK = codecs.audio === "" || browserAudio.has(codecs.audio);
+  if (videoOK && !audioOK && available.has("audio-aac")) return "audio-aac";
+  if (available.has("browser")) return "browser";
+  if (!audioOK && available.has("audio-aac")) return "audio-aac";
+  return "";
 }
 
 /** streamWatchURL is the browser stream of one feed of an event. */
-export function streamWatchURL(streamId: number, base: string): string {
-  return new URL(`/api/v1/streams/${streamId}/watch`, base).href;
+export function streamWatchURL(streamId: number, base: string, preset = ""): string {
+  const u = new URL(`/api/v1/streams/${streamId}/watch`, base);
+  if (preset) u.searchParams.set("preset", preset);
+  return u.href;
 }
 
 export type PlayerProblem = {
@@ -35,6 +63,8 @@ export function statusProblem(status: number): PlayerProblem {
         retry: true,
         external: false,
       };
+    case 501:
+      return { message: "This server can't convert streams (FFmpeg isn't installed).", retry: false, external: true };
     case 503:
       return {
         message: "Every provider for this channel is at its connection limit. Try again when someone stops watching.",

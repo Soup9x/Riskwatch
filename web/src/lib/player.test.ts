@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { codecName, codecProblem, statusProblem, streamWatchURL, watchURL } from "./player";
+import { codecName, codecProblem, fallbackPreset, statusProblem, streamWatchURL, watchURL } from "./player";
 
 describe("watchURL", () => {
   it("is absolute and same-origin", () => {
     expect(watchURL(7, "https://tv.test/watch/7")).toBe("https://tv.test/api/v1/channels/7/watch");
     expect(streamWatchURL(9, "https://tv.test/watch/stream/9")).toBe("https://tv.test/api/v1/streams/9/watch");
+    expect(streamWatchURL(9, "https://tv.test/", "browser")).toBe("https://tv.test/api/v1/streams/9/watch?preset=browser");
   });
 });
 
@@ -35,5 +36,25 @@ describe("codecs", () => {
     expect(p.message).toContain("(MPEG-2)");
     expect(p.external).toBe(true);
     expect(p.retry).toBe(false);
+  });
+});
+
+describe("fallbackPreset", () => {
+  const all = new Set(["remux", "audio-aac", "browser"]);
+  it.each([
+    [{ video: "H.264", audio: "AC-3" }, all, "", "audio-aac"],
+    [{ video: "", audio: "AC-3" }, all, "", "browser"],
+    [{ video: "H.265", audio: "AAC" }, all, "", "browser"],
+    [{ video: "", audio: "" }, all, "", "browser"],
+    [{ video: "H.264", audio: "AC-3" }, new Set(["browser"]), "", "browser"],
+    [{ video: "", audio: "AC-3" }, new Set(["audio-aac"]), "", "audio-aac"],
+    [{ video: "", audio: "AAC" }, new Set(["audio-aac"]), "", ""],
+    [{ video: "", audio: "AC-3" }, all, "browser", ""],
+    [{ video: "", audio: "" }, new Set<string>(), "", ""],
+  ])("%o with %o (current %s) -> %s", (codecs, available, current, want) => {
+    expect(fallbackPreset(codecs, available, current)).toBe(want);
+  });
+  it("adds the preset to the watch URL", () => {
+    expect(watchURL(7, "https://tv.test/", "browser")).toBe("https://tv.test/api/v1/channels/7/watch?preset=browser");
   });
 });
