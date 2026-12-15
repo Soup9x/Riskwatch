@@ -60,6 +60,8 @@ type EventData struct {
 	Country      string
 	Season       string
 	Round        string
+	// HomeScore and AwayScore are set once a game has started.
+	HomeScore, AwayScore string
 	// Streams are the provider streams the event was read from.
 	Streams []EventStreamData
 }

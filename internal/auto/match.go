@@ -216,28 +216,7 @@ func duration(c *candidate) time.Duration {
 }
 
 func typicalLength(kind sports.Kind, sport string, session sports.Session) time.Duration {
-	if kind == sports.KindMotorsport || session != sports.SessionNone {
-		switch session {
-		case sports.SessionRace:
-			return 150 * time.Minute
-		case sports.SessionSprint, sports.SessionSprintQualifying, sports.SessionPreRace, sports.SessionPostRace:
-			return time.Hour
-		case sports.SessionNone:
-			return 2 * time.Hour
-		}
-		return 75 * time.Minute
-	}
-	switch strings.ToLower(sport) {
-	case "basketball", "hockey":
-		return 165 * time.Minute
-	case "football":
-		return 210 * time.Minute
-	case "baseball":
-		return 195 * time.Minute
-	case "soccer":
-		return 2 * time.Hour
-	}
-	return 3 * time.Hour
+	return sports.TypicalLength(kind, sport, session)
 }
 
 func absDur(d time.Duration) time.Duration {

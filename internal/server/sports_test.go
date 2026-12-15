@@ -2,6 +2,8 @@ package server
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -115,6 +117,63 @@ http://provider.example.test/live/u/p/14.ts
 	if l.Name != "Renamed" || !strings.Contains(l.GroupFilter, "F1") {
 		t.Errorf("updated = %+v", l)
 	}
+	// M6: follow the league, spoiler-free, followed filter, meeting, search, calendar.
+	var mine sports.Follows
+	call(t, viewer, "GET", "/api/v1/me/sports", "", 200, &mine)
+	if !mine.SpoilerFree || len(mine.Leagues) != 0 {
+		t.Errorf("default follows = %+v", mine)
+	}
+	call(t, viewer, "GET", "/api/v1/sports/events?followed=true", "", 200, &pg)
+	if pg.Total != 0 {
+		t.Errorf("followed events before following = %+v", pg)
+	}
+	call(t, viewer, "PATCH", "/api/v1/me/sports", fmt.Sprintf(`{"league_ids":[%d],"spoiler_free":false}`, l.ID), 200, &mine)
+	if mine.SpoilerFree || len(mine.Leagues) != 1 || mine.Leagues[0].Name != "Renamed" {
+		t.Errorf("follows = %+v", mine)
+	}
+	call(t, viewer, "PATCH", "/api/v1/me/sports", `{"team_ids":[12345]}`, 400, nil)
+	call(t, viewer, "PATCH", "/api/v1/me/sports", `{"teams":[1]}`, 400, nil)
+	call(t, viewer, "GET", "/api/v1/sports/events?followed=true&watch=true", "", 200, &pg)
+	if pg.Total != 1 || pg.Items[0].Channels == nil {
+		t.Errorf("followed events = %+v", pg)
+	}
+	call(t, admin, "GET", "/api/v1/sports/events?followed=true", "", 200, &pg)
+	if pg.Total != 0 {
+		t.Errorf("admin follows nothing but got %+v", pg)
+	}
+	call(t, viewer, "GET", fmt.Sprintf("/api/v1/sports/events?meeting_of=%d", ev.ID), "", 200, &pg)
+	if pg.Total != 1 {
+		t.Errorf("meeting sessions = %+v", pg)
+	}
+	var found struct {
+		Events      []sports.Event `json:"events"`
+		EventsTotal int            `json:"events_total"`
+	}
+	call(t, viewer, "GET", "/api/v1/search?q=f1+quali", "", 200, &found)
+	if found.EventsTotal != 1 || found.Events[0].ID != ev.ID {
+		t.Errorf("sports search = %+v", found)
+	}
+	var outs Outputs
+	call(t, viewer, "GET", "/api/v1/me/outputs", "", 200, &outs)
+	if !strings.HasSuffix(outs.CalendarURL, "/sports.ics") {
+		t.Fatalf("calendar url = %q", outs.CalendarURL)
+	}
+	u, _ := url.Parse(outs.CalendarURL)
+	req := httptest.NewRequest(http.MethodGet, u.Path, nil)
+	rec := httptest.NewRecorder()
+	env.h.ServeHTTP(rec, req)
+	body := rec.Body.String()
+	if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/calendar") ||
+		!strings.Contains(body, "SUMMARY:Sample Bay Grand Prix - Qualifying") ||
+		!strings.Contains(body, "X-WR-CALNAME:Riskwatch: my teams") {
+		t.Errorf("calendar = %d %q", rec.Code, body)
+	}
+	rec = httptest.NewRecorder()
+	env.h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/o/not-a-token/sports.ics", nil))
+	if rec.Code != 401 {
+		t.Errorf("bad token calendar = %d", rec.Code)
+	}
+
 	call(t, admin, "DELETE", fmt.Sprintf("/api/v1/sports/leagues/%d", l.ID), "", 204, nil)
 	call(t, viewer, "GET", "/api/v1/sports/events", "", 200, &pg)
 	if pg.Total != 0 {

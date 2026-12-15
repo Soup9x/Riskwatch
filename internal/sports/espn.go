@@ -2,6 +2,7 @@ package sports
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -56,6 +57,31 @@ func (t espnTeam) data() *TeamData {
 		Location: t.Location, LogoURL: logo, Color: t.Color}
 }
 
+// espnScore is a score: a string in scoreboards, an object with a
+// displayValue in some other ESPN responses. Anything else is ignored rather
+// than failing the refresh.
+type espnScore string
+
+func (e *espnScore) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		*e = espnScore(s)
+		return nil
+	}
+	var n json.Number
+	if json.Unmarshal(b, &n) == nil {
+		*e = espnScore(n.String())
+		return nil
+	}
+	var o struct {
+		DisplayValue string `json:"displayValue"`
+	}
+	if json.Unmarshal(b, &o) == nil {
+		*e = espnScore(o.DisplayValue)
+	}
+	return nil
+}
+
 type espnStatus struct {
 	Type struct {
 		Name        string `json:"name"`
@@ -106,8 +132,9 @@ type espnCompetition struct {
 	} `json:"type"`
 	Venue       espnVenue `json:"venue"`
 	Competitors []struct {
-		HomeAway string   `json:"homeAway"`
-		Team     espnTeam `json:"team"`
+		HomeAway string    `json:"homeAway"`
+		Team     espnTeam  `json:"team"`
+		Score    espnScore `json:"score"`
 	} `json:"competitors"`
 }
 
@@ -270,11 +297,16 @@ func espnEventData(kind Kind, ev espnEvent) []EventData {
 		d.Venue, d.City, d.Country = c.Venue.FullName, c.Venue.Address.City, c.Venue.Address.Country
 		if kind == KindTeam && len(c.Competitors) == 2 {
 			for _, cp := range c.Competitors {
+				// A score before kick-off is a placeholder "0".
+				score := ""
+				if d.Status == StatusLive || d.Status == StatusFinal {
+					score = string(cp.Score)
+				}
 				switch cp.HomeAway {
 				case "home":
-					d.Home = cp.Team.data()
+					d.Home, d.HomeScore = cp.Team.data(), score
 				case "away":
-					d.Away = cp.Team.data()
+					d.Away, d.AwayScore = cp.Team.data(), score
 				}
 			}
 		}

@@ -240,3 +240,24 @@ export function CopyField({ label, value, hint }: { label: string; value: string
     </Field>
   );
 }
+
+/** Toggle is a small segmented control. */
+export function Toggle<T>({ options, value, onChange }: { options: { v: T; label: string }[]; value: T; onChange: (v: T) => void }) {
+  return (
+    <div className="inline-flex rounded-full border border-border bg-field p-0.5" role="group">
+      {options.map((o) => (
+        <button
+          key={o.label}
+          type="button"
+          aria-pressed={o.v === value}
+          onClick={() => onChange(o.v)}
+          className={`rounded-full px-3 py-1 text-sm font-medium transition-colors ${
+            o.v === value ? "bg-accent text-white" : "text-muted hover:text-fg"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}

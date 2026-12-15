@@ -4,6 +4,7 @@ import { useHealth, useLogout } from "../api/queries";
 import { useUser } from "../lib/user";
 import { ChevronIcon, EyeLogo, GearIcon, ListIcon, LogoutIcon, MenuIcon, SearchIcon, SourceIcon, TvIcon } from "./icons";
 import { DockProvider } from "./PlayerDock";
+import { EventModalHost } from "./sports";
 
 type Item = { to: string; label: string; end?: boolean };
 type Section = { key: string; label: string; icon: ReactNode; admin?: boolean; items: Item[] };
@@ -17,6 +18,8 @@ const sections: Section[] = [
       { to: "/", label: "Live Events", end: true },
       { to: "/guide", label: "Guide", end: true },
       { to: "/sports", label: "Sports schedule", end: true },
+      { to: "/calendar", label: "Calendar" },
+      { to: "/teams", label: "My teams" },
       { to: "/search", label: "Search" },
     ],
   },
@@ -103,6 +106,7 @@ export default function Layout() {
           <main className="min-w-0 flex-1 px-5 py-6 sm:px-8 lg:px-10 lg:py-8">
             <Outlet />
           </main>
+          <EventModalHost />
         </div>
       </div>
     </DockProvider>

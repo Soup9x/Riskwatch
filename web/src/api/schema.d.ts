@@ -187,8 +187,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Search channels and provider streams
-         * @description Every word must match (in any order) the channel's name, number, group or tvg-id, or the raw provider name or group of one of its streams. Punctuation is ignored, so "raptors hornets" finds "NBA 01: Raptors vs Hornets".
+         * Search channels, provider streams and sports events
+         * @description Every word must match (in any order) the channel's name, number, group or tvg-id, or the raw provider name or group of one of its streams. Punctuation is ignored, so "raptors hornets" finds "NBA 01: Raptors vs Hornets". Events match teams (names, nicknames, abbreviations), leagues, meetings and sessions; session codes work ("f1 fp2", "quali") and joining words such as "vs" or "tonight" are ignored.
          */
         get: operations["search"];
         put?: never;
@@ -778,6 +778,24 @@ export interface paths {
         patch: operations["updateTranscode"];
         trace?: never;
     };
+    "/me/sports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Teams and leagues you follow, and spoiler-free mode */
+        get: operations["getMySports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Follow teams and leagues, or turn spoiler-free mode on or off */
+        patch: operations["updateMySports"];
+        trace?: never;
+    };
     "/me/outputs": {
         parameters: {
             query?: never;
@@ -1062,7 +1080,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** One event */
+        /**
+         * One event, with where to watch it
+         * @description Channels include those whose guide shows the event.
+         */
         get: operations["getSportsEvent"];
         put?: never;
         post?: never;
@@ -1722,6 +1743,9 @@ export interface components {
             channels_total: number;
             streams: components["schemas"]["Stream"][];
             streams_total: number;
+            /** @description Games and sessions from 3 days ago to 30 days ahead, live and upcoming first. */
+            events: components["schemas"]["SportsEvent"][];
+            events_total: number;
         };
         /**
          * @description provider = the xmltv.php guide of an Xtream Codes provider.
@@ -1974,6 +1998,8 @@ export interface components {
             token: string;
             m3u_url: string;
             xmltv_url: string;
+            /** @description iCalendar feed of the games and sessions you follow (everything when you follow nothing). Add ?scope=all for every league or ?league_id= for one. */
+            calendar_url: string;
             /** @description Add this as an HDHomeRun tuner in Plex */
             hdhomerun_url: string;
             /** @description Replace {channel_id} to play one channel. */
@@ -2305,6 +2331,53 @@ export interface components {
             provider_name: string;
             /** @description Bracketed feed label from the name, e.g. Main Broadcast. */
             feed: string;
+            /** @description A driver cam, tracker or other alternate view. */
+            alternate?: boolean;
+        };
+        WatchChannel: {
+            /** Format: int64 */
+            channel_id: number;
+            name: string;
+            number: number | null;
+            logo_url: string;
+            /**
+             * @description event: an automatic event channel. guide: a channel whose guide shows the event.
+             * @enum {string}
+             */
+            kind: "event" | "guide";
+            /** @description Feed label of an event channel (empty for the main feed). */
+            feed: string;
+            /** @description The guide title (guide channels). */
+            programme: string;
+            /**
+             * Format: date-time
+             * @description When an event channel appears in client playlists.
+             */
+            active_from: string | null;
+            /** Format: date-time */
+            active_until: string | null;
+        };
+        MySports: {
+            /** @description Hide scores and results (on by default). */
+            spoiler_free: boolean;
+            teams: components["schemas"]["SportsTeam"][];
+            leagues: components["schemas"]["SportsLeagueRef"][];
+        };
+        MySportsInput: {
+            spoiler_free?: boolean;
+            /** @description Replaces the followed teams. */
+            team_ids?: number[];
+            /** @description Replaces the followed leagues. */
+            league_ids?: number[];
+        };
+        SportsLeagueRef: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            abbreviation: string;
+            sport: string;
+            kind: components["schemas"]["SportsKind"];
+            logo_url: string;
         };
         SportsEvent: {
             /** Format: int64 */
@@ -2339,7 +2412,17 @@ export interface components {
             round: string;
             /** @description The source no longer lists it. */
             removed: boolean;
+            /** @description Empty until the game starts. Hidden by clients in spoiler-free mode. */
+            home_score: string;
+            away_score: string;
+            /**
+             * Format: date-time
+             * @description end_at, or the start plus a typical length.
+             */
+            estimated_end: string;
             streams: components["schemas"]["SportsEventStream"][];
+            /** @description Where to watch. */
+            channels: components["schemas"]["WatchChannel"][];
         };
         SportsEventPage: {
             items: components["schemas"]["SportsEvent"][];
@@ -4115,6 +4198,51 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    getMySports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Your sports settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MySports"];
+                };
+            };
+        };
+    };
+    updateMySports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MySportsInput"];
+            };
+        };
+        responses: {
+            /** @description Your sports settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MySports"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
     getMyOutputs: {
         parameters: {
             query?: never;
@@ -4597,6 +4725,12 @@ export interface operations {
                 status?: components["schemas"]["SportsEventStatus"];
                 /** @description Include events the source no longer lists. */
                 include_removed?: boolean;
+                /** @description Only events of the teams and leagues you follow. */
+                followed?: boolean;
+                /** @description Only the sessions of this event's meeting (the whole race weekend). */
+                meeting_of?: number;
+                /** @description Also look up channels whose guide shows each event (where to watch). Only done when the events span at most 4 days; automatic event channels are always listed. */
+                watch?: boolean;
                 /** @description Search words; all must match, in any order, ignoring punctuation. */
                 q?: components["parameters"]["Query"];
                 limit?: number;

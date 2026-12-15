@@ -40,6 +40,7 @@ func (s *server) routesOutputs(r chi.Router) {
 		r.Get("/playlist.m3u", s.handleM3U)
 		r.Get("/guide.xml", s.handleXMLTV)
 		r.Get("/guide.xml.gz", s.handleXMLTV)
+		r.Get("/sports.ics", s.handleSportsICal)
 		r.Get("/channel/{id}.m3u", s.handleChannelM3U)
 		r.Get("/stream/{id}", s.handleTokenStream)
 		r.Head("/stream/{id}", s.handleTokenStream)

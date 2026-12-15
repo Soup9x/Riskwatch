@@ -2,9 +2,11 @@ package server
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/Soup9x/Riskwatch/internal/channels"
 	"github.com/Soup9x/Riskwatch/internal/providers"
+	"github.com/Soup9x/Riskwatch/internal/sports"
 )
 
 func (s *server) handleListChannels(w http.ResponseWriter, r *http.Request) {
@@ -273,6 +275,8 @@ type searchResponse struct {
 	ChannelsTotal int                `json:"channels_total"`
 	Streams       []providers.Stream `json:"streams"`
 	StreamsTotal  int                `json:"streams_total"`
+	Events        []sports.Event     `json:"events"`
+	EventsTotal   int                `json:"events_total"`
 }
 
 // handleSearch searches channels and provider streams at once. Every word of
@@ -284,7 +288,8 @@ func (s *server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	resp := searchResponse{Query: q, Channels: []channels.Channel{}, Streams: []providers.Stream{}}
+	resp := searchResponse{Query: q, Channels: []channels.Channel{}, Streams: []providers.Stream{},
+		Events: []sports.Event{}}
 	if q == "" {
 		writeJSON(w, http.StatusOK, resp)
 		return
@@ -299,6 +304,21 @@ func (s *server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.writeDomainError(w, r, err)
 		return
+	}
+	if s.sports != nil {
+		// Sports-aware: games and sessions from a few days back to a month
+		// ahead, live and upcoming first, with where to watch.
+		now := s.now()
+		resp.Events, resp.EventsTotal, err = s.sports.Store.ListEvents(r.Context(), sports.EventFilter{
+			From: now.Add(-3 * 24 * time.Hour), To: now.Add(30 * 24 * time.Hour), Query: q, Order: "relevance",
+			Now: now, Limit: min(limit, 20)})
+		if err == nil {
+			err = s.sports.Store.WhereToWatch(r.Context(), resp.Events, false)
+		}
+		if err != nil {
+			s.writeDomainError(w, r, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

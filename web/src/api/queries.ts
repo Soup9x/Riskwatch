@@ -11,6 +11,7 @@ import type {
   NotificationDestinationInput,
   TranscodeSettingsInput,
   LeagueInput,
+  MySportsInput,
   ProviderInput,
   SyncRuleInput,
   UserInput,
@@ -643,6 +644,9 @@ export type SportsEventQuery = {
   team_id?: number;
   q?: string;
   status?: "scheduled" | "live" | "final" | "postponed" | "canceled";
+  followed?: boolean;
+  meeting_of?: number;
+  watch?: boolean;
   limit?: number;
   offset?: number;
 };
@@ -653,6 +657,41 @@ export function useSportsEvents(query: SportsEventQuery) {
     placeholderData: keepPreviousData,
     queryFn: async () => unwrap(await api.GET("/sports/events", { params: { query } })),
     refetchInterval: 60_000,
+  });
+}
+
+export function useSportsEvent(id: number | null) {
+  return useQuery({
+    queryKey: ["sports", "event", id],
+    enabled: id !== null,
+    queryFn: async () => unwrap(await api.GET("/sports/events/{id}", { params: { path: { id: id! } } })),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useSportsTeams(query: { league_id?: number; q?: string; limit?: number }, enabled = true) {
+  return useQuery({
+    queryKey: ["sports", "teams", query],
+    enabled,
+    placeholderData: keepPreviousData,
+    queryFn: async () => unwrap(await api.GET("/sports/teams", { params: { query } })),
+  });
+}
+
+/** useMySports is the user's followed teams and leagues and spoiler-free setting. */
+export function useMySports() {
+  return useQuery({ queryKey: ["me", "sports"], queryFn: async () => unwrap(await api.GET("/me/sports")), staleTime: 60_000 });
+}
+
+export function useUpdateMySports() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: MySportsInput) => unwrap(await api.PATCH("/me/sports", { body })),
+    onSuccess: (data) => {
+      qc.setQueryData(["me", "sports"], data);
+      // Followed-only lists change with the follows.
+      void qc.invalidateQueries({ queryKey: ["sports", "events"] });
+    },
   });
 }
 

@@ -215,6 +215,8 @@ func (s *server) routesV1(r chi.Router) {
 				r.Get("/sports/events/{id}", s.handleGetSportsEvent)
 				r.Get("/sports/teams", s.handleListSportsTeams)
 				r.Get("/sports/leagues", s.handleListLeagues)
+				r.Get("/me/sports", s.handleGetMySports)
+				r.Patch("/me/sports", s.handleUpdateMySports)
 				r.Group(func(r chi.Router) {
 					r.Use(requireAdmin)
 					r.Get("/sports/catalog", s.handleSportsCatalog)

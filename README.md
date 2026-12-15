@@ -4,7 +4,7 @@
 
 It ships as one small Docker image: one port, one `/data` volume, no Postgres, Redis or worker containers.
 
-> **Status: early development (milestone M5).** You can add providers, build a channel list with a TV guide, sign in with local accounts, watch live in the browser, and watch through any IPTV app, Plex, Jellyfin or Emby via M3U, XMLTV, the Xtream Codes API or a virtual HDHomeRun tuner. Riskwatch keeps sports schedules (ESPN, TheSportsDB, or the event names in your own provider's streams) and builds and maintains your channel list automatically: one channel per game or session that only shows around game time, plus regular channels with logos, guide data and backup streams. The sports home page lands in M6.
+> **Status: early development (milestone M6).** You can add providers, build a channel list with a TV guide, sign in with local accounts, watch live in the browser, and watch through any IPTV app, Plex, Jellyfin or Emby via M3U, XMLTV, the Xtream Codes API or a virtual HDHomeRun tuner. Riskwatch keeps sports schedules (ESPN, TheSportsDB, or the event names in your own provider's streams) and builds and maintains your channel list automatically: one channel per game or session that only shows around game time, plus regular channels with logos, guide data and backup streams. The **Live Events** home page shows what's on now and next with where to watch it, you can follow your teams, keep scores hidden (spoiler-free) and subscribe to a calendar of games.
 
 Riskwatch manages streams you are already entitled to. It does not include, link to or recommend any provider or playlist.
 
@@ -122,6 +122,7 @@ Each destination picks what it gets: streams started (who, which channel, which 
 | `/o/<token>/guide.xml` (or `.xml.gz`) | XMLTV guide, 2 hours back to 7 days ahead |
 | `/o/<token>/hdhr` | HDHomeRun tuner (`discover.json`, `lineup.json`, `auto/v<number>`) |
 | `/o/<token>/stream/<channel id>.ts` | One channel's stream |
+| `/o/<token>/sports.ics` | Calendar feed of the games and sessions you follow (`?scope=all` for every league, `?league_id=` for one) |
 | `/player_api.php`, `/get.php`, `/xmltv.php`, `/live/<user>/<token>/<id>.ts` | Xtream Codes API (live TV only) |
 
 ## Using it (M4: sports schedules)
@@ -144,6 +145,15 @@ Each destination picks what it gets: streams started (who, which channel, which 
    - creates **regular channels** named, logoed and guided from the best XMLTV match (else from the cleaned provider name, without country prefixes and quality tags), merging the same channel from several providers into one with backups.
 3. Anything you edit on an automatic channel (name, number, group, logo, tvg-id, streams) stays as you set it; *Let Riskwatch manage again* in the channel editor hands it back. Deleting an automatic channel stops it from coming back (restore it under *Ignored*). Sync rules still work for everything automatic channels don't claim.
 4. **Fix** lists what Riskwatch couldn't sort out: event streams with no matching event, weak matches, and regular channels with no guide. Pick the right event (suggestions are ranked), search for one, mark the stream as not an event, or dismiss. A stream that matches nothing also raises an `auto.unresolved` event on the dashboard (for notifications in M7).
+
+## Using it (M6: Live Events, My teams, calendar)
+
+1. **Live Events** (the home page, everyone) shows what's **live now** and **starting soon** as cards, then the rest of today and tomorrow. Each event says where to watch it: its automatic event channel, any channel whose guide shows the game (e.g. `FOX Sports: NFL Football: Bears at Lions`) and the provider feeds. *Watch* opens the floating player. Switch between *All sports* and *My teams*.
+2. Click any game or session for its window: teams, time, venue, where to watch, every feed, and for motorsport the **driver cams, onboards and trackers** plus the whole race weekend (practice to race) with what's live and what's ended.
+3. **My teams**: follow teams or whole series (F1, a golf tour). They come first, filter the schedule, calendar and search, and make up your calendar feed. Each user has their own.
+4. **Spoiler-free** is on by default: ended games say only "Ended", live games only "Live", and scores stay hidden until you click *Show score* on one game. Turn it off on Live Events, My teams or your account page.
+5. **Calendar**: a month of games and sessions with a day agenda. *Add to my calendar* gives a private iCal address for Google, Apple or Outlook calendar (it follows your teams and your spoiler-free setting).
+6. **Search** (sidebar box, `/` or Ctrl+K) now finds games and sessions too, live and upcoming first: `lions bears`, `f1 quali`, `fp2`, `abu dhabi gp`.
 
 ## API
 
@@ -199,7 +209,7 @@ See [`CLAUDE.md`](CLAUDE.md) for the code layout and conventions.
 | **Redesign** ✅ | Black and dark red theme, sidebar sections, centred editor windows, floating player that keeps playing across pages |
 | **M4** ✅ | Sports data: ESPN, TheSportsDB and provider-derived schedules (teams, games, motorsport sessions) |
 | **M5** ✅ | Event matcher, event channels, automatic regular channels, stale-name correction, Fix screen |
-| M6 | Sports UI: Live Events, My Teams, Where to watch, spoiler-free scores, racing and golf sessions, calendar and iCal |
+| **M6** ✅ | Sports UI: Live Events, My Teams, Where to watch, spoiler-free scores, racing and golf sessions, calendar and iCal, sports search |
 | M7 | Alerts ✅ (Discord, ntfy, Gotify, webhooks), transcoding presets + FFmpeg image ✅, docs and the API docs page |
 
 ## Acknowledgements

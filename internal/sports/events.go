@@ -27,36 +27,49 @@ type EventStream struct {
 	ProviderID   int64  `json:"provider_id"`
 	ProviderName string `json:"provider_name"`
 	Feed         string `json:"feed"`
+	// Alternate feeds are driver cams, trackers and other broadcasters'
+	// views, as the event matcher classified them.
+	Alternate bool `json:"alternate"`
 }
 
 // Event is a scheduled event as shown in the API.
 type Event struct {
-	ID                 int64         `json:"id"`
-	LeagueID           int64         `json:"league_id"`
-	LeagueName         string        `json:"league_name"`
-	LeagueAbbreviation string        `json:"league_abbreviation"`
-	Sport              string        `json:"sport"`
-	Source             Source        `json:"source"`
-	Kind               Kind          `json:"kind"`
-	Name               string        `json:"name"`
-	ShortName          string        `json:"short_name"`
-	StartAt            time.Time     `json:"start_at"`
-	EndAt              *time.Time    `json:"end_at"`
-	TimeTBD            bool          `json:"time_tbd"`
-	Status             string        `json:"status"`
-	StatusDetail       string        `json:"status_detail"`
-	Home               *TeamRef      `json:"home"`
-	Away               *TeamRef      `json:"away"`
-	Meeting            string        `json:"meeting"`
-	Session            Session       `json:"session"`
-	SessionLabel       string        `json:"session_label"`
-	Venue              string        `json:"venue"`
-	City               string        `json:"city"`
-	Country            string        `json:"country"`
-	Season             string        `json:"season"`
-	Round              string        `json:"round"`
-	Removed            bool          `json:"removed"`
-	Streams            []EventStream `json:"streams"`
+	ID                 int64      `json:"id"`
+	LeagueID           int64      `json:"league_id"`
+	LeagueName         string     `json:"league_name"`
+	LeagueAbbreviation string     `json:"league_abbreviation"`
+	Sport              string     `json:"sport"`
+	Source             Source     `json:"source"`
+	Kind               Kind       `json:"kind"`
+	Name               string     `json:"name"`
+	ShortName          string     `json:"short_name"`
+	StartAt            time.Time  `json:"start_at"`
+	EndAt              *time.Time `json:"end_at"`
+	TimeTBD            bool       `json:"time_tbd"`
+	Status             string     `json:"status"`
+	StatusDetail       string     `json:"status_detail"`
+	Home               *TeamRef   `json:"home"`
+	Away               *TeamRef   `json:"away"`
+	Meeting            string     `json:"meeting"`
+	Session            Session    `json:"session"`
+	SessionLabel       string     `json:"session_label"`
+	Venue              string     `json:"venue"`
+	City               string     `json:"city"`
+	Country            string     `json:"country"`
+	Season             string     `json:"season"`
+	Round              string     `json:"round"`
+	Removed            bool       `json:"removed"`
+	// Scores are empty until a game starts. Clients hide them in
+	// spoiler-free mode.
+	HomeScore string `json:"home_score"`
+	AwayScore string `json:"away_score"`
+	// EstimatedEnd is EndAt, or the start plus a typical length for the
+	// sport or session, so clients can tell what is on now.
+	EstimatedEnd time.Time     `json:"estimated_end"`
+	Streams      []EventStream `json:"streams"`
+	// Channels are where to watch: automatic event channels and channels
+	// whose guide shows the event.
+	Channels []WatchChannel `json:"channels"`
 }
 
 // EventFilter narrows ListEvents.
@@ -67,7 +80,15 @@ type EventFilter struct {
 	Query          string
 	Status         string
 	IncludeRemoved bool
-	Limit, Offset  int
+	// FollowedBy keeps events of the teams and leagues this user follows.
+	FollowedBy int64
+	// MeetingOf keeps the sessions of this event's meeting (race weekend).
+	MeetingOf int64
+	// Order "relevance" (with Query and Now) lists live and upcoming events
+	// first, then past ones newest first; the default is by start time.
+	Order         string
+	Now           time.Time
+	Limit, Offset int
 }
 
 // Event list limits.
@@ -78,7 +99,7 @@ const (
 
 const eventCols = `e.id, e.league_id, l.name, l.abbreviation, l.sport, l.source, l.kind, e.name, e.short_name,
 	e.start_at, e.end_at, e.time_tbd, e.status, e.status_detail, e.meeting, e.session, e.venue, e.city, e.country,
-	e.season, e.round, e.removed_at,
+	e.season, e.round, e.removed_at, e.home_score, e.away_score,
 	h.id, COALESCE(h.name, ''), COALESCE(h.short_name, ''), COALESCE(h.abbreviation, ''), COALESCE(h.logo_url, ''),
 	a.id, COALESCE(a.name, ''), COALESCE(a.short_name, ''), COALESCE(a.abbreviation, ''), COALESCE(a.logo_url, '')`
 
@@ -94,7 +115,7 @@ func scanEvent(row interface{ Scan(...any) error }) (Event, error) {
 	)
 	err := row.Scan(&e.ID, &e.LeagueID, &e.LeagueName, &e.LeagueAbbreviation, &e.Sport, &e.Source, &e.Kind, &e.Name,
 		&e.ShortName, &e.StartAt, &end, &e.TimeTBD, &e.Status, &e.StatusDetail, &e.Meeting, &e.Session, &e.Venue,
-		&e.City, &e.Country, &e.Season, &e.Round, &removed,
+		&e.City, &e.Country, &e.Season, &e.Round, &removed, &e.HomeScore, &e.AwayScore,
 		&hID, &home.Name, &home.ShortName, &home.Abbreviation, &home.LogoURL,
 		&aID, &away.Name, &away.ShortName, &away.Abbreviation, &away.LogoURL)
 	if err != nil {
@@ -104,6 +125,10 @@ func scanEvent(row interface{ Scan(...any) error }) (Event, error) {
 	e.EndAt = timePtr(end)
 	e.Removed = removed.Valid
 	e.SessionLabel = e.Session.Label()
+	e.EstimatedEnd = e.StartAt.Add(TypicalLength(e.Kind, e.Sport, e.Session))
+	if e.EndAt != nil && e.EndAt.After(e.StartAt) {
+		e.EstimatedEnd = *e.EndAt
+	}
 	if hID.Valid {
 		home.ID = hID.Int64
 		e.Home = &home
@@ -113,6 +138,7 @@ func scanEvent(row interface{ Scan(...any) error }) (Event, error) {
 		e.Away = &away
 	}
 	e.Streams = []EventStream{}
+	e.Channels = []WatchChannel{}
 	return e, nil
 }
 
@@ -135,10 +161,18 @@ func (st *Store) ListEvents(ctx context.Context, f EventFilter) ([]Event, int, e
 		where = append(where, "e.status = ?")
 		args = append(args, f.Status)
 	}
-	if c, cargs := search.Clause(f.Query, "LOWER(e.name) LIKE ?", "LOWER(e.short_name) LIKE ?",
-		"LOWER(e.meeting) LIKE ?", "LOWER(l.name) LIKE ?", "LOWER(l.abbreviation) LIKE ?",
-		"LOWER(COALESCE(h.name, '')) LIKE ?", "LOWER(COALESCE(a.name, '')) LIKE ?",
-		"LOWER(COALESCE(h.abbreviation, '')) LIKE ?", "LOWER(COALESCE(a.abbreviation, '')) LIKE ?"); c != "" {
+	if f.FollowedBy > 0 {
+		where = append(where, `(e.league_id IN (SELECT league_id FROM user_followed_leagues WHERE user_id = ?)
+			OR e.home_team_id IN (SELECT team_id FROM user_followed_teams WHERE user_id = ?)
+			OR e.away_team_id IN (SELECT team_id FROM user_followed_teams WHERE user_id = ?))`)
+		args = append(args, f.FollowedBy, f.FollowedBy, f.FollowedBy)
+	}
+	if f.MeetingOf > 0 {
+		where = append(where, `EXISTS (SELECT 1 FROM sports_events m WHERE m.id = ? AND m.meeting_ext_id <> ''
+			AND m.league_id = e.league_id AND m.meeting_ext_id = e.meeting_ext_id)`)
+		args = append(args, f.MeetingOf)
+	}
+	if c, cargs := search.Clause(Query(f.Query), eventSearchFields...); c != "" {
 		where = append(where, c)
 		args = append(args, cargs...)
 	}
@@ -154,6 +188,14 @@ func (st *Store) ListEvents(ctx context.Context, f EventFilter) ([]Event, int, e
 	limit = min(limit, MaxEventLimit)
 	//nolint:gosec // G202: only fixed SQL and "?" placeholders are joined in
 	query := `SELECT ` + eventCols + eventFrom + cond + ` ORDER BY e.start_at, l.name, e.id LIMIT ? OFFSET ?`
+	if f.Query != "" && f.Order == "relevance" {
+		// Live and upcoming events first, then the most recent past ones.
+		recent := f.Now.Add(-4 * time.Hour).UTC()
+		//nolint:gosec // G202: only fixed SQL and "?" placeholders are joined in
+		query = `SELECT ` + eventCols + eventFrom + cond + ` ORDER BY CASE WHEN e.start_at >= ? THEN 0 ELSE 1 END,
+			CASE WHEN e.start_at >= ? THEN e.start_at END, e.start_at DESC, e.id LIMIT ? OFFSET ?`
+		args = append(args, recent, recent)
+	}
 	rows, err := st.db.QueryContext(ctx, query, append(args, limit, max(f.Offset, 0))...)
 	if err != nil {
 		return nil, 0, err
@@ -202,14 +244,15 @@ func (st *Store) attachStreams(ctx context.Context, list []Event) error {
 		ids = ids[len(batch):]
 		in := `(?` + strings.Repeat(", ?", len(batch)-1) + `)`
 		//nolint:gosec // G202: only fixed SQL and "?" placeholders are joined in
-		query := `SELECT es.event_id, s.id, s.name, p.id, p.name, es.feed
+		query := `SELECT es.event_id, s.id, s.name, p.id, p.name, es.feed, COALESCE(x.alternate, ?)
 			FROM sports_event_streams es JOIN streams s ON s.id = es.stream_id JOIN providers p ON p.id = s.provider_id
-			WHERE es.event_id IN ` + in + `
-			UNION ALL SELECT l.event_id, s.id, s.name, p.id, p.name, l.feed
+			LEFT JOIN event_stream_links x ON x.stream_id = s.id AND x.mode <> 'ignored'
+			WHERE es.event_id IN ` + in + ` AND s.removed_at IS NULL
+			UNION ALL SELECT l.event_id, s.id, s.name, p.id, p.name, l.feed, l.alternate
 			FROM event_stream_links l JOIN streams s ON s.id = l.stream_id JOIN providers p ON p.id = s.provider_id
-			WHERE l.mode <> 'ignored' AND l.event_id IN ` + in + `
-			ORDER BY 1, 6, 3`
-		rows, err := st.db.QueryContext(ctx, query, append(append([]any{}, batch...), batch...)...)
+			WHERE l.mode <> 'ignored' AND l.event_id IN ` + in + ` AND s.removed_at IS NULL
+			ORDER BY 1, 7, 6, 3`
+		rows, err := st.db.QueryContext(ctx, query, append(append([]any{false}, batch...), batch...)...)
 		if err != nil {
 			return err
 		}
@@ -218,7 +261,8 @@ func (st *Store) attachStreams(ctx context.Context, list []Event) error {
 				eventID int64
 				s       EventStream
 			)
-			if err := rows.Scan(&eventID, &s.StreamID, &s.Name, &s.ProviderID, &s.ProviderName, &s.Feed); err != nil {
+			if err := rows.Scan(&eventID, &s.StreamID, &s.Name, &s.ProviderID, &s.ProviderName, &s.Feed,
+				&s.Alternate); err != nil {
 				_ = rows.Close()
 				return err
 			}

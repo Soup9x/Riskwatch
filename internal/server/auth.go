@@ -376,6 +376,7 @@ type Outputs struct {
 	Token          string      `json:"token"`
 	M3UURL         string      `json:"m3u_url"`
 	XMLTVURL       string      `json:"xmltv_url"`
+	CalendarURL    string      `json:"calendar_url"`
 	HDHomeRunURL   string      `json:"hdhomerun_url"`
 	StreamTemplate string      `json:"stream_url_template"`
 	Xtream         XtreamLogin `json:"xtream"`
@@ -394,6 +395,7 @@ func (s *server) outputsFor(r *http.Request, u auth.User, token string) Outputs 
 	return Outputs{
 		BaseURL: base, Token: token,
 		M3UURL: o + "/playlist.m3u", XMLTVURL: o + "/guide.xml", HDHomeRunURL: o + "/hdhr",
+		CalendarURL:    o + "/sports.ics",
 		StreamTemplate: o + "/stream/{channel_id}.ts",
 		Xtream:         XtreamLogin{Server: base, Username: u.Username, Password: token},
 	}
