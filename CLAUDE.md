@@ -32,8 +32,9 @@ internal/server/      chi router, middleware, /healthz, /api/v1, SPA fallback
 internal/jobs/        in-process interval scheduler (no Redis/workers)
 internal/version/     build info via -ldflags
 api/openapi.yaml      OpenAPI 3.1 — source of truth for /api/v1
-deploy/install.sh     one-shot Ubuntu install/update (Docker); shellcheck-clean; private repo via
-                      RISKWATCH_GITHUB_TOKEN or hidden prompt, sent as a GIT_CONFIG_* env header, never stored
+deploy/install.sh     Ubuntu install/update (Docker); shellcheck-clean. Run from a checkout it deploys
+                      in place and pulls as the checkout owner (their gh login); otherwise clones
+                      (token fallback via GIT_CONFIG_* env header, never stored)
 web/                  React + TS + Vite + Tailwind v4 + TanStack Query + React Router
   embed.go            go:embed of web/dist
   src/api/            schema.d.ts (generated), client.ts, queries.ts

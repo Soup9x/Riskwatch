@@ -8,34 +8,34 @@ It ships as one small Docker image: one port, one `/data` volume, no Postgres, R
 
 Riskwatch manages streams you are already entitled to. It does not include, link to or recommend any provider or playlist.
 
-## Install on Ubuntu (one command)
+## Install on Ubuntu
 
-On an Ubuntu server (22.04 or newer), run:
+On an Ubuntu server (22.04 or newer), sign in to GitHub once, clone the repo and run the installer from the clone. This works when the repo is private too.
+
+```sh
+sudo apt update && sudo apt install -y gh git
+gh auth login                    # GitHub.com, HTTPS, "Yes" to authenticate Git
+gh repo clone Soup9x/Riskwatch ~/riskwatch
+cd ~/riskwatch && sudo ./deploy/install.sh
+```
+
+The installer:
+
+1. Installs Docker and the compose plugin if they're missing.
+2. Writes `~/riskwatch/.env`, which is root-only, with a freshly generated `RISKWATCH_SECRET_KEY`. It never overwrites that file, so back it up.
+3. Builds the image, starts the container, waits until it's healthy and prints the URL (port 9191 by default).
+
+**To update**, run `cd ~/riskwatch && sudo ./deploy/install.sh` again. It pulls the latest code as your user, so it uses your `gh` login rather than root's, then rebuilds and restarts. Your data and key are kept.
+
+To use a different host port, run `sudo RISKWATCH_PORT=8080 ./deploy/install.sh`.
+
+If the repo is public, you can skip the clone and run a one-liner, which clones into `/opt/riskwatch`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Soup9x/Riskwatch/main/deploy/install.sh | sudo bash
 ```
 
-**If the repository is private**, first create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) that can access only this repository, with the permission *Contents: Read-only*. Then run:
-
-```sh
-read -rsp "GitHub token: " RISKWATCH_GITHUB_TOKEN && echo && export RISKWATCH_GITHUB_TOKEN
-curl -fsSL -H "Authorization: Bearer $RISKWATCH_GITHUB_TOKEN" -H "Accept: application/vnd.github.raw" \
-  https://api.github.com/repos/Soup9x/Riskwatch/contents/deploy/install.sh \
-  | sudo --preserve-env=RISKWATCH_GITHUB_TOKEN bash
-unset RISKWATCH_GITHUB_TOKEN
-```
-
-You type the token without it showing on screen, and it stays out of your shell history. It's used only for the downloads in that run and is never saved, so it doesn't end up in `/opt/riskwatch/.git/config`, `.env` or the image. When you update later, the script asks for it again.
-
-The script:
-
-1. Installs Docker, the compose plugin and git if they're missing.
-2. Clones Riskwatch into `/opt/riskwatch`.
-3. Writes `/opt/riskwatch/.env` with a freshly generated `RISKWATCH_SECRET_KEY`. This file is never overwritten, so back it up.
-4. Builds the image, starts the container, waits until it's healthy and prints the URL.
-
-To update, run it again (`sudo /opt/riskwatch/deploy/install.sh`). Your data and key are kept. You can change the defaults with environment variables, for example `RISKWATCH_PORT=8080`, `RISKWATCH_DIR=/srv/riskwatch` or `RISKWATCH_REF=v0.1.0`, passed as `curl … | sudo RISKWATCH_PORT=8080 bash`.
+For a private repo without `gh`, run that same one-liner with `RISKWATCH_GITHUB_TOKEN` set to a read-only token. The installer also asks for a token at a hidden prompt if it can't reach the repo.
 
 ## Manual Docker setup
 
