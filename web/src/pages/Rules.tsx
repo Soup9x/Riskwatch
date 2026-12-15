@@ -10,7 +10,7 @@ import {
   useSyncRules,
 } from "../api/queries";
 import type { SyncRule, SyncRuleInput } from "../api/types";
-import { Badge, Button, Checkbox, Drawer, Empty, ErrorText, Field, Input, PageHeader, Select } from "../components/ui";
+import { Badge, Button, Checkbox, Modal, Empty, ErrorText, Field, Input, PageHeader, Select } from "../components/ui";
 import { useDebounced } from "../lib/useDebounced";
 
 const stripPresets = [
@@ -54,7 +54,7 @@ export default function RulesPage() {
             type="button"
             key={r.id}
             onClick={() => setEditing(r)}
-            className={`flex flex-wrap items-center gap-3 rounded-lg border border-border bg-panel px-4 py-2.5 text-left hover:bg-panel-hover ${r.enabled ? "" : "opacity-60"}`}
+            className={`flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-panel px-4 py-2.5 text-left hover:bg-panel-hover ${r.enabled ? "" : "opacity-60"}`}
           >
             <span className="font-semibold">{r.name}</span>
             {!r.enabled && <Badge>disabled</Badge>}
@@ -109,7 +109,7 @@ function RuleDrawer({ rule, onClose }: { rule: SyncRule | null; onClose: () => v
   };
 
   return (
-    <Drawer title={rule ? `Rule: ${rule.name}` : "New sync rule"} onClose={onClose} wide>
+    <Modal title={rule ? `Rule: ${rule.name}` : "New sync rule"} onClose={onClose} wide>
       <form onSubmit={submit} className="flex flex-col gap-4">
         <div className="grid grid-cols-2 gap-3">
           <Field label="Name">
@@ -227,7 +227,7 @@ function RuleDrawer({ rule, onClose }: { rule: SyncRule | null; onClose: () => v
           </div>
         </div>
       </form>
-    </Drawer>
+    </Modal>
   );
 }
 

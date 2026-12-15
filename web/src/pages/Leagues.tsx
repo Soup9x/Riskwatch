@@ -11,7 +11,7 @@ import {
   useSportsCatalog,
 } from "../api/queries";
 import type { League, LeagueInput, NamePreview, SportsKind, SportsSource } from "../api/types";
-import { Badge, Button, Checkbox, Drawer, Empty, ErrorText, Field, Input, Logo, PageHeader, Select } from "../components/ui";
+import { Badge, Button, Checkbox, Modal, Empty, ErrorText, Field, Input, Logo, PageHeader, Select } from "../components/ui";
 import { formatDateTime, relativeTime } from "../lib/time";
 
 const sourceLabel: Record<SportsSource, string> = {
@@ -83,7 +83,7 @@ function LeagueRow({ l, onEdit, onHistory }: { l: League; onEdit: () => void; on
           .join(" · ")
       : `${sourceLabel[l.source]} ${l.source_key}`;
   return (
-    <div className="rounded-lg border border-border bg-panel px-4 py-3">
+    <div className="rounded-2xl border border-border bg-panel px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Logo src={l.logo_url} name={l.abbreviation || l.name} />
         <div className="min-w-48 flex-1">
@@ -191,7 +191,7 @@ function LeagueForm({ league, onClose }: { league: League | null; onClose: () =>
   };
 
   return (
-    <Drawer title={isNew ? "Add league" : `Edit ${league.name}`} onClose={onClose} wide={source === "provider"}>
+    <Modal title={isNew ? "Add league" : `Edit ${league.name}`} onClose={onClose} wide={source === "provider"}>
       <form onSubmit={submit} className="flex flex-col gap-4">
         {isNew ? (
           <Field label="Source">
@@ -296,7 +296,7 @@ function LeagueForm({ league, onClose }: { league: League | null; onClose: () =>
           </div>
         </div>
       </form>
-    </Drawer>
+    </Modal>
   );
 }
 
@@ -404,7 +404,7 @@ function PreviewTable({ rows }: { rows: NamePreview[] }) {
 function HistoryDrawer({ league, onClose }: { league: League; onClose: () => void }) {
   const refreshes = useLeagueRefreshes(league.id);
   return (
-    <Drawer title={`${league.name}: refresh history`} onClose={onClose}>
+    <Modal title={`${league.name}: refresh history`} onClose={onClose}>
       <ErrorText error={refreshes.error} />
       {refreshes.data?.length === 0 && <Empty>No refreshes yet.</Empty>}
       <ol className="flex flex-col gap-2">
@@ -423,6 +423,6 @@ function HistoryDrawer({ league, onClose }: { league: League; onClose: () => voi
           </li>
         ))}
       </ol>
-    </Drawer>
+    </Modal>
   );
 }

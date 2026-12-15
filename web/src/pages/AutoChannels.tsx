@@ -15,7 +15,7 @@ import {
   useSaveAutoSource,
 } from "../api/queries";
 import type { AutoSource, AutoSourceInput, AutoStreamKind } from "../api/types";
-import { Badge, Button, Card, Checkbox, Drawer, Empty, ErrorText, Field, Input, PageHeader, Select } from "../components/ui";
+import { Badge, Button, Card, Checkbox, Modal, Empty, ErrorText, Field, Input, PageHeader, Select } from "../components/ui";
 import { kindLabel } from "../lib/auto";
 import { formatDateTime, relativeTime } from "../lib/time";
 
@@ -77,7 +77,7 @@ function RunStatus() {
   const run = useRunAuto();
   const last = run.data ?? status.data?.last;
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-panel px-4 py-2 text-sm">
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-panel px-4 py-2 text-sm">
       {last ? (
         <>
           <span className="text-muted" title={formatDateTime(last.ran_at)}>
@@ -119,7 +119,7 @@ function SourceRow({ s, onEdit, onPreview }: { s: AutoSource; onEdit: () => void
     .filter(Boolean)
     .join(" · ");
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-border bg-panel px-4 py-3">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-border bg-panel px-4 py-3">
       <div className="min-w-48 flex-1">
         <div className="flex items-center gap-2">
           <span className="font-semibold">{s.name}</span>
@@ -185,7 +185,7 @@ function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: (
   };
 
   return (
-    <Drawer title={source ? `Edit ${source.name}` : "Add managed source"} onClose={onClose}>
+    <Modal title={source ? `Edit ${source.name}` : "Add managed source"} onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-4">
         <Field label="Name">
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="F1" required />
@@ -272,7 +272,7 @@ function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: (
             ))}
         </div>
       </form>
-    </Drawer>
+    </Modal>
   );
 }
 
@@ -283,7 +283,7 @@ function PreviewDrawer({ source, onClose }: { source: AutoSource; onClose: () =>
   const preview = useAutoPreview(source.id, kind || undefined);
   const p = preview.data;
   return (
-    <Drawer title={`What happens to ${source.name}`} onClose={onClose} wide>
+    <Modal title={`What happens to ${source.name}`} onClose={onClose} wide>
       <ErrorText error={preview.error} />
       {p && (
         <p className="mb-3 text-sm text-muted">
@@ -325,7 +325,7 @@ function PreviewDrawer({ source, onClose }: { source: AutoSource; onClose: () =>
         {p && p.items.length === 0 && <div className="px-3 py-4 text-sm text-muted">Nothing here.</div>}
       </div>
       {p && p.total > p.items.length && <p className="mt-2 text-xs text-muted">Showing {p.items.length} of {p.total}.</p>}
-    </Drawer>
+    </Modal>
   );
 }
 

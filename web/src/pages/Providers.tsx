@@ -8,7 +8,7 @@ import {
   useUploadPlaylist,
 } from "../api/queries";
 import type { Provider, ProviderInput, ProviderKind, Refresh } from "../api/types";
-import { Badge, Button, Checkbox, Drawer, Empty, ErrorText, Field, Input, PageHeader, Select } from "../components/ui";
+import { Badge, Button, Checkbox, Modal, Empty, ErrorText, Field, Input, PageHeader, Select } from "../components/ui";
 import { formatDateTime, relativeTime } from "../lib/time";
 
 const kindLabel: Record<ProviderKind, string> = {
@@ -66,7 +66,7 @@ function ProviderRow({ p, onEdit, onHistory }: { p: Provider; onEdit: () => void
     p.max_connections === 0 ? "unlimited" : `${p.max_connections}${p.account_max_connections != null ? ` (panel: ${p.account_max_connections})` : ""}`;
 
   return (
-    <div className="rounded-lg border border-border bg-panel px-4 py-3">
+    <div className="rounded-2xl border border-border bg-panel px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="min-w-48 flex-1">
           <div className="flex items-center gap-2">
@@ -196,7 +196,7 @@ function ProviderForm({ provider, onClose }: { provider: Provider | null; onClos
   };
 
   return (
-    <Drawer title={isNew ? "Add provider" : `Edit ${provider.name}`} onClose={onClose}>
+    <Modal title={isNew ? "Add provider" : `Edit ${provider.name}`} onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-4">
         {isNew && (
           <Field label="Type">
@@ -276,14 +276,14 @@ function ProviderForm({ provider, onClose }: { provider: Provider | null; onClos
           </div>
         </div>
       </form>
-    </Drawer>
+    </Modal>
   );
 }
 
 function HistoryDrawer({ provider, onClose }: { provider: Provider; onClose: () => void }) {
   const refreshes = useProviderRefreshes(provider.id);
   return (
-    <Drawer title={`${provider.name}: refresh history`} onClose={onClose}>
+    <Modal title={`${provider.name}: refresh history`} onClose={onClose}>
       <ErrorText error={refreshes.error} />
       {refreshes.data?.length === 0 && <Empty>No refreshes yet.</Empty>}
       <ol className="flex flex-col gap-2">
@@ -313,7 +313,7 @@ function HistoryDrawer({ provider, onClose }: { provider: Provider; onClose: () 
           </li>
         ))}
       </ol>
-    </Drawer>
+    </Modal>
   );
 }
 

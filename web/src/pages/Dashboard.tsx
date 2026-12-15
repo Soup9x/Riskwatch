@@ -79,7 +79,7 @@ export default function DashboardPage() {
 
 function Stat({ label, value, live }: { label: string; value: number | string; live?: boolean }) {
   return (
-    <div className="rounded-lg border border-border bg-panel px-4 py-3">
+    <div className="rounded-2xl border border-border bg-panel px-4 py-3">
       <div className="text-xs uppercase tracking-wide text-muted">{label}</div>
       <div className={`mt-1 text-2xl font-semibold tabular-nums ${live ? "text-live" : ""}`}>{value}</div>
     </div>

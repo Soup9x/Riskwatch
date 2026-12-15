@@ -1,13 +1,24 @@
+import { useEffect } from "react";
 import { Link, useParams } from "react-router";
 import { useChannel, useGuide, useMyOutputs } from "../api/queries";
 import { LivePlayer } from "../components/LivePlayer";
-import { Badge, ErrorText, Logo } from "../components/ui";
+import { Badge, ErrorText, LiveBadge, Logo } from "../components/ui";
+import { useDock } from "../lib/dock";
 import { formatRange, isAiring } from "../lib/guide";
 import { playLinks } from "../lib/play";
 import { useUser } from "../lib/user";
 
-/** WatchPage plays one channel live in the browser, with what's on now. */
+/** useOnlyPlayer closes the floating player: this page plays instead, so
+ * the same user doesn't hold two streams. */
+function useOnlyPlayer() {
+  const { close } = useDock();
+  useEffect(close, [close]);
+}
+
+/** WatchPage plays one channel live in the browser, with what's on now. It
+ * is also where the floating player's "open in a new tab" goes. */
 export default function WatchPage() {
+  useOnlyPlayer();
   const id = Number(useParams().id);
   const valid = Number.isInteger(id) && id > 0;
   const channel = useChannel(valid ? id : null);
@@ -18,10 +29,11 @@ export default function WatchPage() {
   if (!valid) return <p className="text-sm text-muted">No such channel.</p>;
   const c = channel.data;
   return (
-    <section className="mx-auto flex max-w-5xl flex-col gap-4">
+    <section className="mx-auto flex max-w-7xl flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
+        <LiveBadge />
         {c && <Logo src={c.logo_url} name={c.name} />}
-        <h1 className="text-xl font-semibold">
+        <h1 className="font-display text-2xl font-bold tracking-tight text-strong">
           {c?.number != null && <span className="mr-2 tabular-nums text-muted">{c.number}</span>}
           {c?.name ?? "Channel"}
         </h1>
@@ -61,7 +73,7 @@ function NowNext({ channelId, name }: { channelId: number; name: string }) {
   const upcoming = row.programmes.filter((p) => new Date(p.stop) > now).slice(0, 3);
   if (upcoming.length === 0) return null;
   return (
-    <ul className="flex flex-col gap-1 rounded-lg border border-border bg-panel p-3 text-sm">
+    <ul className="flex flex-col gap-1.5 rounded-2xl border border-border bg-panel p-4 text-sm">
       {upcoming.map((p) => {
         const airing = isAiring(p.start, p.stop, now);
         return (
@@ -81,13 +93,15 @@ function NowNext({ channelId, name }: { channelId: number; name: string }) {
 
 /** StreamWatchPage plays one provider feed of a sports event, e.g. a driver cam. */
 export function StreamWatchPage() {
+  useOnlyPlayer();
   const id = Number(useParams().id);
   const valid = Number.isInteger(id) && id > 0;
   if (!valid) return <p className="text-sm text-muted">No such stream.</p>;
   return (
-    <section className="mx-auto flex max-w-5xl flex-col gap-4">
+    <section className="mx-auto flex max-w-7xl flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">Event feed</h1>
+        <LiveBadge />
+        <h1 className="font-display text-2xl font-bold tracking-tight text-strong">Event feed</h1>
         <Link to="/sports" className="ml-auto text-sm text-muted hover:text-fg">
           Back to schedule
         </Link>

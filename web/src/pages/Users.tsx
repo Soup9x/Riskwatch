@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useDeleteUser, useRotateUserOutputs, useSaveUser, useUsers } from "../api/queries";
 import type { Role, User } from "../api/types";
-import { Badge, Button, Card, Checkbox, Drawer, Empty, ErrorText, Field, Input, PageHeader, Select } from "../components/ui";
+import { Badge, Button, Card, Checkbox, Modal, Empty, ErrorText, Field, Input, PageHeader, Select } from "../components/ui";
 import { relativeTime } from "../lib/time";
 import { useUser } from "../lib/user";
 
@@ -83,7 +83,7 @@ function UserDrawer({ user, onClose }: { user: User | null; onClose: () => void 
   const self = user?.id === me.id;
 
   return (
-    <Drawer title={user ? `Edit ${user.username}` : "Add user"} onClose={onClose}>
+    <Modal title={user ? `Edit ${user.username}` : "Add user"} onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-4">
         {!user && (
           <Field label="Username" hint="Letters, digits, dot, dash or underscore.">
@@ -127,6 +127,6 @@ function UserDrawer({ user, onClose }: { user: User | null; onClose: () => void 
           )}
         </div>
       </form>
-    </Drawer>
+    </Modal>
   );
 }

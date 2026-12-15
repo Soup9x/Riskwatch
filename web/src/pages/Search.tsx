@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useSaveChannel, useSearch } from "../api/queries";
 import type { Stream } from "../api/types";
 import { Badge, Button, Empty, ErrorText, Highlight, Input, Logo, PageHeader } from "../components/ui";
-import { WatchButton } from "../components/WatchButton";
+import { WatchButton, WatchLink } from "../components/WatchButton";
 import { useDebounced } from "../lib/useDebounced";
 import { useUser } from "../lib/user";
 
@@ -54,11 +54,8 @@ export default function SearchPage() {
             {data.channels.length === 0 && <p className="text-sm text-muted">No channels match.</p>}
             <ul className="flex flex-col gap-1">
               {data.channels.map((c) => (
-                <li key={c.id} className="flex items-center gap-2 rounded-md border border-border bg-panel pr-2 hover:bg-panel-hover">
-                  <Link
-                    to={isAdmin ? `/channels?channel=${c.id}` : `/watch/${c.id}`}
-                    className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2"
-                  >
+                <li key={c.id} className="flex items-center gap-2 rounded-xl border border-border bg-panel pr-2 hover:bg-panel-hover">
+                  <RowLink isAdmin={isAdmin} id={c.id} className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2">
                     <span className="w-10 text-right text-xs tabular-nums text-muted">{c.number ?? "—"}</span>
                     <Logo src={c.logo_url} name={c.name} />
                     <span className="min-w-0 flex-1 truncate font-medium">
@@ -68,7 +65,7 @@ export default function SearchPage() {
                     <Badge tone={c.active_stream_count > 0 ? "ok" : "warn"}>
                       {c.active_stream_count} stream{c.active_stream_count === 1 ? "" : "s"}
                     </Badge>
-                  </Link>
+                  </RowLink>
                   {c.enabled && c.active_stream_count > 0 && <WatchButton channelId={c.id} compact />}
                 </li>
               ))}
@@ -97,7 +94,7 @@ export default function SearchPage() {
 function StreamResult({ s, query }: { s: Stream; query: string }) {
   const save = useSaveChannel();
   return (
-    <li className="flex items-center gap-2 rounded-md border border-border bg-panel px-3 py-2">
+    <li className="flex items-center gap-2 rounded-xl border border-border bg-panel px-3 py-2">
       <Logo src={s.tvg_logo} name={s.name} />
       <div className="min-w-0 flex-1">
         <div className="truncate" title="Name exactly as the provider lists it">
@@ -124,5 +121,21 @@ function StreamResult({ s, query }: { s: Stream; query: string }) {
       )}
       {save.error && <span className="text-xs text-live">{save.error.message}</span>}
     </li>
+  );
+}
+
+/** RowLink opens a channel for editing (admins) or in the player (viewers). */
+function RowLink({ isAdmin, id, className, children }: { isAdmin: boolean; id: number; className: string; children: ReactNode }) {
+  if (isAdmin) {
+    return (
+      <Link to={`/channels?channel=${id}`} className={className}>
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <WatchLink target={{ kind: "channel", id }} className={className}>
+      {children}
+    </WatchLink>
   );
 }
