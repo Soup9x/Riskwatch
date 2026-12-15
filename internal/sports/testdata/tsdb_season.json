@@ -1,0 +1,5 @@
+{"events": [
+  {"idEvent": "5001", "strEvent": "Sample Bay Sprint Race", "strSeason": "2026", "intRound": "14", "strTimestamp": "2026-12-12T12:15:00", "dateEvent": "2026-12-12", "strTime": "12:15:00", "strVenue": "Sample Bay Circuit", "strCountry": "Sampleland", "strStatus": "Not Started", "strPostponed": "no"},
+  {"idEvent": "5002", "strEvent": "Sample Bay Feature Race", "strSeason": "2026", "intRound": 14, "strTimestamp": "2026-12-13T09:15:00+00:00", "dateEvent": "2026-12-13", "strTime": "09:15:00", "strStatus": null, "strPostponed": "no"},
+  {"idEvent": "5003", "strEvent": "Sample Bay Qualifying", "strSeason": "2026", "intRound": "14", "strTimestamp": "", "dateEvent": "2026-12-11", "strTime": "00:00:00", "strStatus": "", "strPostponed": "no"}
+]}

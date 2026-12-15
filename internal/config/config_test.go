@@ -34,12 +34,13 @@ func TestLoadDefaults(t *testing.T) {
 
 func TestLoadOverrides(t *testing.T) {
 	cfg, err := Load(envMap(map[string]string{
-		"RISKWATCH_HOST":       "127.0.0.1",
-		"RISKWATCH_PORT":       "8080",
-		"RISKWATCH_DATA_DIR":   "/srv/rw",
-		"RISKWATCH_LOG_LEVEL":  "DEBUG",
-		"RISKWATCH_LOG_FORMAT": "json",
-		"RISKWATCH_BASE_URL":   "https://tv.example.test/",
+		"RISKWATCH_HOST":                "127.0.0.1",
+		"RISKWATCH_PORT":                "8080",
+		"RISKWATCH_DATA_DIR":            "/srv/rw",
+		"RISKWATCH_LOG_LEVEL":           "DEBUG",
+		"RISKWATCH_LOG_FORMAT":          "json",
+		"RISKWATCH_BASE_URL":            "https://tv.example.test/",
+		"RISKWATCH_THESPORTSDB_API_KEY": " k123 ",
 	}))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -55,6 +56,9 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.BaseURL != "https://tv.example.test" {
 		t.Errorf("BaseURL = %q", cfg.BaseURL)
+	}
+	if cfg.TheSportsDBKey != "k123" {
+		t.Errorf("TheSportsDBKey = %q", cfg.TheSportsDBKey)
 	}
 }
 

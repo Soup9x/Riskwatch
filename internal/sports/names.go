@@ -1,0 +1,403 @@
+package sports
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	_ "time/tzdata" // the distroless image has no zoneinfo
+)
+
+// ParsedName is what Riskwatch can read from a provider's stream name.
+type ParsedName struct {
+	// Placeholder marks an empty slot: a far-future date (providers use
+	// 2098/2099 for "nothing scheduled") or a name with no title at all.
+	Placeholder bool `json:"placeholder"`
+	// Series is the competition, e.g. "F1", "F2", "MotoGP" or "NBA".
+	Series string `json:"series"`
+	// Motorsport is true when Series is a motorsport series.
+	Motorsport bool `json:"motorsport"`
+	// Title is the name without prefixes, slot numbers, feed or time.
+	Title string `json:"title"`
+	// Meeting is a motorsport race weekend, e.g. "Abu Dhabi Grand Prix".
+	Meeting string  `json:"meeting"`
+	Session Session `json:"session"`
+	// Feed is a bracketed feed label, e.g. "Main Broadcast", "Onboard".
+	Feed string `json:"feed"`
+	// Home and Away are set for team games ("A vs B", "A @ B").
+	Home string `json:"home"`
+	Away string `json:"away"`
+	// Start is the embedded start time, nil when the name has none.
+	Start *time.Time `json:"start"`
+	// DateOnly means the name had a date but no time of day.
+	DateOnly bool `json:"date_only"`
+}
+
+// placeholderYear: providers park empty event slots at dates like
+// "2098 12 31"; anything this far ahead is not a real event.
+const placeholderYear = 2090
+
+// clockLookBack: a dateless clock time up to this long ago is taken as
+// today's (a game in progress), anything earlier as tomorrow's.
+const clockLookBack = 6 * time.Hour
+
+var (
+	// "(2026 12 06 08:00:00)", "2026-12-06 08:00", "2026.12.06".
+	timestampRe = regexp.MustCompile(`\(?\b(\d{4})[ ./-](\d{1,2})[ ./-](\d{1,2})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?\b\)?`)
+	// A clock time at the end: "7:00 PM ET", "19:45 UK", "8pm ET".
+	clockRe = regexp.MustCompile(`(?i)(?:^|[\s@,-])(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest)?\s*$`)
+	// A month-name date just before the clock: "Dec 15", "15 Dec".
+	monthDayRe  = regexp.MustCompile(`(?i)(?:\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?|\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?)\s*[,-]?\s*$`)
+	bracketRe   = regexp.MustCompile(`\[([^\]]*)\]`)
+	leadParenRe = regexp.MustCompile(`^\s*\(([^)]*)\)\s*`)
+	tailParenRe = regexp.MustCompile(`\s*\(([^)]*)\)\s*$`)
+	leadNumRe   = regexp.MustCompile(`^\d{1,5}\s+`)
+	// A numbered slot prefix: "NBA 01:", "F1 07:", "EPL 12 -".
+	slotRe     = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+&' ]{0,24}?)\s+\d{2,3}\s*(?::|-|\||$)\s*`)
+	vsRe       = regexp.MustCompile(`(?i)\s+(?:vs\.?|v\.?|x)\s+`)
+	atRe       = regexp.MustCompile(`(?i)\s+(?:@|at)\s+`)
+	gpRe       = regexp.MustCompile(`(?i)\bgp\b`)
+	grandPrixW = regexp.MustCompile(`(?i)\bgrand\s+prix\b`)
+	separators = regexp.MustCompile(`\s*(?:[:|–—]|\s-\s)\s*`)
+	spaces     = regexp.MustCompile(`\s+`)
+	noiseRe    = regexp.MustCompile(`(?i)\b(?:live|hd|fhd|uhd|4k|sd|replay|show|session)\b`)
+)
+
+type seriesDef struct {
+	name       string
+	re         *regexp.Regexp
+	motorsport bool
+}
+
+// seriesDefs are tried in order (F1 Academy before F1).
+var seriesDefs = []seriesDef{
+	{"F1 Academy", regexp.MustCompile(`(?i)\bf1\s*academy\b`), true},
+	{"F1", regexp.MustCompile(`(?i)\bformula\s*(?:1|one)\b|\bf1(?:\s*tv)?\b|\bf1tv\b`), true},
+	{"F2", regexp.MustCompile(`(?i)\bformula\s*(?:2|two)\b|\bf2\b`), true},
+	{"F3", regexp.MustCompile(`(?i)\bformula\s*(?:3|three)\b|\bf3\b`), true},
+	{"Formula E", regexp.MustCompile(`(?i)\bformula\s*e\b`), true},
+	{"MotoGP", regexp.MustCompile(`(?i)\bmoto\s*gp\b`), true},
+	{"Moto2", regexp.MustCompile(`(?i)\bmoto\s*2\b`), true},
+	{"Moto3", regexp.MustCompile(`(?i)\bmoto\s*3\b`), true},
+	{"IndyCar", regexp.MustCompile(`(?i)\bindy\s*car\b`), true},
+	{"NASCAR", regexp.MustCompile(`(?i)\bnascar\b`), true},
+	{"WEC", regexp.MustCompile(`(?i)\bwec\b`), true},
+	{"WRC", regexp.MustCompile(`(?i)\bwrc\b`), true},
+	{"NFL", regexp.MustCompile(`(?i)\bnfl\b`), false},
+	{"WNBA", regexp.MustCompile(`(?i)\bwnba\b`), false},
+	{"NBA", regexp.MustCompile(`(?i)\bnba\b`), false},
+	{"NHL", regexp.MustCompile(`(?i)\bnhl\b`), false},
+	{"MLB", regexp.MustCompile(`(?i)\bmlb\b`), false},
+	{"MLS", regexp.MustCompile(`(?i)\bmls\b`), false},
+	{"NCAAF", regexp.MustCompile(`(?i)\bncaaf\b|\bcollege\s*football\b`), false},
+	{"NCAAB", regexp.MustCompile(`(?i)\bncaab\b|\bcollege\s*basketball\b`), false},
+	{"Premier League", regexp.MustCompile(`(?i)\bepl\b|\bpremier\s*league\b`), false},
+	{"Champions League", regexp.MustCompile(`(?i)\bucl\b|\bchampions\s*league\b`), false},
+	{"UFC", regexp.MustCompile(`(?i)\bufc\b`), false},
+}
+
+var zoneAbbr = map[string]string{
+	"et": "America/New_York", "est": "America/New_York", "edt": "America/New_York",
+	"ct": "America/Chicago", "cst": "America/Chicago", "cdt": "America/Chicago",
+	"mt": "America/Denver", "mst": "America/Denver", "mdt": "America/Denver",
+	"pt": "America/Los_Angeles", "pst": "America/Los_Angeles", "pdt": "America/Los_Angeles",
+	"uk": "Europe/London", "gmt": "Europe/London", "bst": "Europe/London",
+	"utc": "UTC", "cet": "Europe/Paris", "cest": "Europe/Paris",
+}
+
+var months = map[string]time.Month{"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8,
+	"sep": 9, "sept": 9, "oct": 10, "nov": 11, "dec": 12}
+
+// ParseName reads a provider stream name such as
+//
+//	(F1TV 13) | 0001 Abu Dhabi GP F1 Race (2026 12 06 08:00:00)
+//	(Apple) (F1) 001 | Formula 1: Abu Dhabi: Practice 3 [Main Broadcast] (2026 12 05 05:05:00)
+//	NBA 01: Raptors vs Hornets 7:00 PM ET
+//
+// Embedded times without a zone are in loc (nil means UTC). ref is "now": a
+// clock time without a date is taken as the occurrence nearest to ref.
+func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
+	if loc == nil {
+		loc = time.UTC
+	}
+	var p ParsedName
+	s := spaces.ReplaceAllString(FixMojibake(raw), " ")
+
+	// 1. A full timestamp anywhere in the name.
+	if m := timestampRe.FindStringSubmatchIndex(s); m != nil {
+		n := func(i int) int {
+			if m[2*i] < 0 {
+				return 0
+			}
+			v, _ := strconv.Atoi(s[m[2*i]:m[2*i+1]])
+			return v
+		}
+		year, month, day := n(1), n(2), n(3)
+		if year >= placeholderYear {
+			p.Placeholder = true
+		}
+		if month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 1990 {
+			t := time.Date(year, time.Month(month), day, n(4), n(5), n(6), 0, loc).UTC()
+			p.Start, p.DateOnly = &t, m[8] < 0
+			s = s[:m[0]] + " " + s[m[1]:]
+		}
+	}
+
+	// 2. Provider prefixes: "(F1TV 13) | ...", "(Apple) (F1) 001 | ...".
+	var hints []string
+	slot := ""
+	if i := strings.LastIndex(s, "|"); i >= 0 {
+		hints = append(hints, s[:i])
+		s = s[i+1:]
+	}
+	for {
+		m := leadParenRe.FindStringSubmatch(s)
+		if m == nil {
+			break
+		}
+		hints = append(hints, m[1])
+		s = s[len(m[0]):]
+	}
+	for {
+		m := tailParenRe.FindStringSubmatchIndex(s)
+		if m == nil {
+			break
+		}
+		hints = append(hints, s[m[2]:m[3]])
+		s = s[:m[0]]
+	}
+	if m := bracketRe.FindAllStringSubmatch(s, -1); m != nil {
+		p.Feed = strings.TrimSpace(m[len(m)-1][1])
+		s = bracketRe.ReplaceAllString(s, " ")
+	}
+	s = strings.TrimSpace(s)
+	if m := slotRe.FindStringSubmatch(s); m != nil {
+		slot = strings.TrimSpace(m[1])
+		hints = append(hints, slot)
+		s = s[len(m[0]):]
+	}
+	s = strings.TrimSpace(leadNumRe.ReplaceAllString(s, ""))
+
+	// 3. A clock time (and maybe a month-name date) at the end.
+	if p.Start == nil {
+		s = p.parseClock(s, loc, ref)
+	}
+
+	p.Title = strings.Trim(spaces.ReplaceAllString(s, " "), " -:|,")
+	if !hasLetters(p.Title) {
+		p.Placeholder = true
+		p.Title = ""
+	}
+
+	// 4. Series, then motorsport sessions or team match-ups.
+	// The title wins over prefixes: an "F1TV" slot can carry an F2 race.
+	var series *seriesDef
+	for _, text := range []string{p.Title, strings.Join(hints, " ")} {
+		for i := range seriesDefs {
+			if series == nil && seriesDefs[i].re.MatchString(text) {
+				series = &seriesDefs[i]
+			}
+		}
+	}
+	if series != nil {
+		p.Series, p.Motorsport = series.name, series.motorsport
+	} else if slot != "" {
+		p.Series = strings.ToUpper(slot)
+	}
+	if p.Title == "" {
+		return p
+	}
+	if p.Motorsport {
+		p.parseMotorsport(series)
+		return p
+	}
+	if parts := atRe.Split(p.Title, 2); len(parts) == 2 && hasLetters(parts[0]) && hasLetters(parts[1]) {
+		p.Away, p.Home = cleanTeam(parts[0], series), cleanTeam(parts[1], series)
+	} else if parts := vsRe.Split(p.Title, 2); len(parts) == 2 && hasLetters(parts[0]) && hasLetters(parts[1]) {
+		p.Home, p.Away = cleanTeam(parts[0], series), cleanTeam(parts[1], series)
+	}
+	return p
+}
+
+// parseClock takes a trailing clock time (and optional month-name date) off
+// s and sets Start.
+func (p *ParsedName) parseClock(s string, loc *time.Location, ref time.Time) string {
+	m := clockRe.FindStringSubmatchIndex(s)
+	if m == nil {
+		return s
+	}
+	get := func(i int) string {
+		if m[2*i] < 0 {
+			return ""
+		}
+		return strings.ToLower(s[m[2*i]:m[2*i+1]])
+	}
+	hour, _ := strconv.Atoi(get(1))
+	minute, _ := strconv.Atoi(get(2))
+	ampm, zone := get(3), get(4)
+	// A bare number ("Sky Sports 2") is not a time: need minutes or am/pm.
+	if get(2) == "" && ampm == "" {
+		return s
+	}
+	if hour > 23 || minute > 59 || (ampm != "" && (hour < 1 || hour > 12)) {
+		return s
+	}
+	switch {
+	case ampm == "pm" && hour != 12:
+		hour += 12
+	case ampm == "am" && hour == 12:
+		hour = 0
+	}
+	if zone != "" {
+		if l, err := time.LoadLocation(zoneAbbr[zone]); err == nil {
+			loc = l
+		}
+	}
+	rest := s[:m[0]]
+
+	if dm := monthDayRe.FindStringSubmatch(rest); dm != nil {
+		mon, day := dm[1], dm[2]
+		if mon == "" {
+			mon, day = dm[4], dm[3]
+		}
+		d, _ := strconv.Atoi(day)
+		month := months[strings.ToLower(mon)]
+		// The year nearest to ref (a December listing may name January).
+		best := time.Time{}
+		for _, y := range []int{ref.Year() - 1, ref.Year(), ref.Year() + 1} {
+			t := time.Date(y, month, d, hour, minute, 0, 0, loc)
+			if best.IsZero() || absDur(t.Sub(ref)) < absDur(best.Sub(ref)) {
+				best = t
+			}
+		}
+		t := best.UTC()
+		p.Start = &t
+		return rest[:len(rest)-len(dm[0])]
+	}
+
+	// No date: listed games are on now or coming up, so take the first
+	// occurrence of that clock time from 6 hours before ref.
+	r := ref.In(loc)
+	var t time.Time
+	for dd := -1; dd <= 1; dd++ {
+		t = time.Date(r.Year(), r.Month(), r.Day()+dd, hour, minute, 0, 0, loc)
+		if !t.Before(ref.Add(-clockLookBack)) {
+			break
+		}
+	}
+	t = t.UTC()
+	p.Start = &t
+	return rest
+}
+
+// parseMotorsport fills Session and Meeting from the title.
+func (p *ParsedName) parseMotorsport(series *seriesDef) {
+	text := p.Title
+	if s, i, j := findSession(text); s != SessionNone {
+		p.Session = s
+		text = text[:i] + " : " + text[j:]
+	}
+	text = series.re.ReplaceAllString(text, " : ")
+	for _, d := range seriesDefs {
+		if d.motorsport {
+			text = d.re.ReplaceAllString(text, " : ")
+		}
+	}
+	text = noiseRe.ReplaceAllString(text, " ")
+	var parts []string
+	for _, part := range separators.Split(text, -1) {
+		if part = strings.TrimSpace(part); hasLetters(part) {
+			parts = append(parts, part)
+		}
+	}
+	meeting := spaces.ReplaceAllString(strings.Join(parts, " "), " ")
+	hadGP := grandPrixW.MatchString(meeting) || gpRe.MatchString(meeting)
+	if p.Session == SessionNone && !hadGP {
+		return // a channel or onboard camera, not a race weekend
+	}
+	meeting = gpRe.ReplaceAllString(meeting, "Grand Prix")
+	if meeting != "" && (p.Series == "F1" || p.Series == "MotoGP") && !grandPrixW.MatchString(meeting) {
+		meeting += " Grand Prix"
+	}
+	p.Meeting = meeting
+}
+
+func cleanTeam(s string, series *seriesDef) string {
+	// "Cup Final: Reds" -> "Reds"
+	if i := strings.LastIndexAny(s, ":|"); i >= 0 {
+		s = s[i+1:]
+	}
+	if series != nil {
+		s = series.re.ReplaceAllString(s, " ")
+	}
+	return strings.Trim(spaces.ReplaceAllString(s, " "), " -:|,")
+}
+
+func hasLetters(s string) bool {
+	for _, r := range s {
+		if unicode.IsLetter(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func absDur(d time.Duration) time.Duration {
+	if d < 0 {
+		return -d
+	}
+	return d
+}
+
+// cp1252 maps the characters Windows-1252 puts in 0x80-0x9F back to bytes.
+var cp1252 = map[rune]byte{
+	'€': 0x80, '‚': 0x82, 'ƒ': 0x83, '„': 0x84, '…': 0x85, '†': 0x86, '‡': 0x87, 'ˆ': 0x88, '‰': 0x89,
+	'Š': 0x8A, '‹': 0x8B, 'Œ': 0x8C, 'Ž': 0x8E, '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94,
+	'•': 0x95, '–': 0x96, '—': 0x97, '˜': 0x98, '™': 0x99, 'š': 0x9A, '›': 0x9B, 'œ': 0x9C, 'ž': 0x9E, 'Ÿ': 0x9F,
+}
+
+// FixMojibake repairs UTF-8 text that was decoded as Latin-1/Windows-1252
+// somewhere upstream ("SÃ£o Paulo" -> "São Paulo"). Text that doesn't look
+// double-encoded is returned unchanged.
+func FixMojibake(s string) string {
+	if !strings.ContainsAny(s, "ÃÂâÅ") {
+		return s
+	}
+	b := make([]byte, 0, len(s))
+	for _, r := range s {
+		switch {
+		case r < 0x100:
+			b = append(b, byte(r)) //nolint:gosec // G115: r < 0x100 here
+		default:
+			c, ok := cp1252[r]
+			if !ok {
+				return s
+			}
+			b = append(b, c)
+		}
+	}
+	if !utf8.Valid(b) || utf8.RuneCount(b) >= utf8.RuneCountInString(s) {
+		return s
+	}
+	return string(b)
+}
+
+// Normalize lower-cases s and keeps letters and digits separated by single
+// spaces, for comparing names ("Abu Dhabi GP" vs "abu-dhabi gp").
+func Normalize(s string) string {
+	f := strings.FieldsFunc(strings.ToLower(FixMojibake(s)), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	return strings.Join(f, " ")
+}
+
+// MeetingKey normalizes a meeting name so "Abu Dhabi GP", "Abu Dhabi Grand
+// Prix" and "Abu Dhabi" group together.
+func MeetingKey(s string) string {
+	s = grandPrixW.ReplaceAllString(s, " ")
+	s = gpRe.ReplaceAllString(s, " ")
+	return Normalize(s)
+}

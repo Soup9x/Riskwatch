@@ -19,6 +19,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/events"
 	"github.com/Soup9x/Riskwatch/internal/notify"
 	"github.com/Soup9x/Riskwatch/internal/providers"
+	"github.com/Soup9x/Riskwatch/internal/sports"
 	"github.com/Soup9x/Riskwatch/internal/stream"
 	"github.com/Soup9x/Riskwatch/internal/transcode"
 )
@@ -40,6 +41,8 @@ type Options struct {
 	Auth *auth.Store
 	// Streams is the stream proxy. Nil makes stream URLs answer 503.
 	Streams *stream.Manager
+	// Sports keeps league schedules (M4). Nil makes those routes answer 503.
+	Sports *sports.Service
 	// Events receives sign-in and user events and feeds the dashboard.
 	Events *events.Bus
 	// Notify sends admin notifications (M7). Nil makes its routes answer 503.
@@ -68,6 +71,7 @@ type server struct {
 	notify         *notify.Service
 	ffmpeg         transcode.Info
 	transcode      *transcode.Store
+	sports         *sports.Service
 	baseURL        string
 	trustedProxies []netip.Prefix
 	loginLimit     *auth.Limiter
@@ -90,7 +94,7 @@ func New(opts Options) http.Handler {
 		now = time.Now
 	}
 	s := &server{log: opts.Logger, db: opts.DB, providers: opts.Providers, channels: opts.Channels, epg: opts.EPG,
-		auth: opts.Auth, streams: opts.Streams, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, baseURL: opts.BaseURL, trustedProxies: opts.TrustedProxies,
+		auth: opts.Auth, streams: opts.Streams, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, baseURL: opts.BaseURL, trustedProxies: opts.TrustedProxies,
 		started: now(), now: now}
 	s.loginLimit, s.tokenLimit = newLimiters(now)
 
@@ -198,6 +202,25 @@ func (s *server) routesV1(r chi.Router) {
 					r.Patch("/guide/settings", s.handleUpdateGuideSettings)
 					r.Put("/channels/{id}/guide", s.handleSetChannelGuide)
 					r.Get("/channels/{id}/guide/suggestions", s.handleChannelGuideSuggestions)
+				})
+			})
+
+			r.Group(func(r chi.Router) {
+				r.Use(s.requireSports)
+				r.Get("/sports/events", s.handleListSportsEvents)
+				r.Get("/sports/events/{id}", s.handleGetSportsEvent)
+				r.Get("/sports/teams", s.handleListSportsTeams)
+				r.Get("/sports/leagues", s.handleListLeagues)
+				r.Group(func(r chi.Router) {
+					r.Use(requireAdmin)
+					r.Get("/sports/catalog", s.handleSportsCatalog)
+					r.Post("/sports/parse", s.handleParseNames)
+					r.Post("/sports/leagues", s.handleCreateLeague)
+					r.Get("/sports/leagues/{id}", s.handleGetLeague)
+					r.Patch("/sports/leagues/{id}", s.handleUpdateLeague)
+					r.Delete("/sports/leagues/{id}", s.handleDeleteLeague)
+					r.Post("/sports/leagues/{id}/refresh", s.handleRefreshLeague)
+					r.Get("/sports/leagues/{id}/refreshes", s.handleListLeagueRefreshes)
 				})
 			})
 		})

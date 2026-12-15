@@ -44,6 +44,9 @@ type Config struct {
 	// FFmpeg is the FFmpeg command or path for transcoding presets. "off"
 	// disables them. Missing FFmpeg just leaves presets unavailable.
 	FFmpeg string
+	// TheSportsDBKey is the TheSportsDB API key for sports schedules. Empty
+	// uses the free test key, which returns few events per call.
+	TheSportsDBKey string
 }
 
 // DefaultTrustedProxies covers loopback and private networks, where a reverse
@@ -66,13 +69,14 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	cfg := Config{
-		Host:      get("HOST", ""),
-		DataDir:   get("DATA_DIR", "/data"),
-		LogLevel:  strings.ToLower(get("LOG_LEVEL", "info")),
-		LogFormat: strings.ToLower(get("LOG_FORMAT", "text")),
-		BaseURL:   strings.TrimRight(get("BASE_URL", ""), "/"),
-		SecretKey: getenv(EnvPrefix + "SECRET_KEY"),
-		FFmpeg:    get("FFMPEG_PATH", "ffmpeg"),
+		Host:           get("HOST", ""),
+		DataDir:        get("DATA_DIR", "/data"),
+		LogLevel:       strings.ToLower(get("LOG_LEVEL", "info")),
+		LogFormat:      strings.ToLower(get("LOG_FORMAT", "text")),
+		BaseURL:        strings.TrimRight(get("BASE_URL", ""), "/"),
+		SecretKey:      getenv(EnvPrefix + "SECRET_KEY"),
+		TheSportsDBKey: strings.TrimSpace(getenv(EnvPrefix + "THESPORTSDB_API_KEY")),
+		FFmpeg:         get("FFMPEG_PATH", "ffmpeg"),
 	}
 	cfg.DBPath = get("DB_PATH", filepath.Join(cfg.DataDir, "riskwatch.db"))
 

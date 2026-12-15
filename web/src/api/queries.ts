@@ -8,6 +8,7 @@ import type {
   GuideSourceInput,
   NotificationDestinationInput,
   TranscodeSettingsInput,
+  LeagueInput,
   ProviderInput,
   SyncRuleInput,
   UserInput,
@@ -628,5 +629,92 @@ export function useUpdateTranscode() {
   return useMutation({
     mutationFn: async (input: TranscodeSettingsInput) => unwrap(await api.PATCH("/transcode", { body: input })),
     onSuccess: (data) => qc.setQueryData(["transcode"], data),
+  });
+}
+
+// ---- Sports (M4) ----
+
+export type SportsEventQuery = {
+  from?: string;
+  to?: string;
+  league_id?: number;
+  team_id?: number;
+  q?: string;
+  status?: "scheduled" | "live" | "final" | "postponed" | "canceled";
+  limit?: number;
+  offset?: number;
+};
+
+export function useSportsEvents(query: SportsEventQuery) {
+  return useQuery({
+    queryKey: ["sports", "events", query],
+    placeholderData: keepPreviousData,
+    queryFn: async () => unwrap(await api.GET("/sports/events", { params: { query } })),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useLeagues() {
+  return useQuery({
+    queryKey: ["sports", "leagues"],
+    queryFn: async () => unwrap(await api.GET("/sports/leagues")),
+    refetchInterval: (q) => (q.state.data?.some((l) => l.refreshing) ? 2_000 : 30_000),
+  });
+}
+
+export function useSportsCatalog(enabled = true) {
+  return useQuery({
+    queryKey: ["sports", "catalog"],
+    enabled,
+    staleTime: Infinity,
+    queryFn: async () => unwrap(await api.GET("/sports/catalog")),
+  });
+}
+
+export function useLeagueRefreshes(id: number | null) {
+  return useQuery({
+    queryKey: ["sports", "leagues", id, "refreshes"],
+    enabled: id !== null,
+    queryFn: async () => unwrap(await api.GET("/sports/leagues/{id}/refreshes", { params: { path: { id: id! } } })),
+  });
+}
+
+function useInvalidateSports() {
+  const qc = useQueryClient();
+  return () => qc.invalidateQueries({ queryKey: ["sports"] });
+}
+
+export function useSaveLeague() {
+  const invalidate = useInvalidateSports();
+  return useMutation({
+    mutationFn: async ({ id, input }: { id?: number; input: LeagueInput }) =>
+      id
+        ? unwrap(await api.PATCH("/sports/leagues/{id}", { params: { path: { id } }, body: input }))
+        : unwrap(await api.POST("/sports/leagues", { body: input })),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteLeague() {
+  const invalidate = useInvalidateSports();
+  return useMutation({
+    mutationFn: async (id: number) => unwrap(await api.DELETE("/sports/leagues/{id}", { params: { path: { id } } })),
+    onSuccess: invalidate,
+  });
+}
+
+export function useRefreshLeague() {
+  const invalidate = useInvalidateSports();
+  return useMutation({
+    mutationFn: async ({ id, force }: { id: number; force?: boolean }) =>
+      unwrap(await api.POST("/sports/leagues/{id}/refresh", { params: { path: { id }, query: { force } } })),
+    onSuccess: invalidate,
+  });
+}
+
+export function useParseNames() {
+  return useMutation({
+    mutationFn: async (body: { names?: string[]; time_zone?: string; league_id?: number }) =>
+      unwrap(await api.POST("/sports/parse", { body })),
   });
 }

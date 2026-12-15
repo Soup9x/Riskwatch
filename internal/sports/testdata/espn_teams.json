@@ -1,0 +1,5 @@
+{"sports": [{"leagues": [{"teams": [
+  {"team": {"id": "1", "displayName": "Home Owls", "shortDisplayName": "Owls", "abbreviation": "HMO", "location": "Home", "color": "112233", "logos": [{"href": "https://example.test/owls-full.png"}]}},
+  {"team": {"id": "2", "displayName": "Away Hawks", "shortDisplayName": "Hawks", "abbreviation": "AWH", "location": "Away"}},
+  {"team": {"id": "5", "displayName": "Idle Foxes", "abbreviation": "IF"}}
+]}]}]}

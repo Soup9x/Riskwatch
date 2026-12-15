@@ -1033,6 +1033,182 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sports/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scheduled events (games and motorsport sessions) in a time window
+         * @description Events of every league ordered by start time. Viewers can read them. Events of provider leagues list the provider streams they were read from. Times are UTC; time_tbd means only the day is known.
+         */
+        get: operations["listSportsEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sports/events/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** One event */
+        get: operations["getSportsEvent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sports/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Teams of the followed leagues */
+        get: operations["listSportsTeams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sports/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Well-known leagues that can be added in one click
+         * @description Any other ESPN slug or TheSportsDB league id can be added too.
+         */
+        get: operations["getSportsCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sports/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show what Riskwatch reads from provider stream names
+         * @description Parses the given names, or (with league_id) the streams a provider league reads, up to 500. Nothing is stored.
+         */
+        post: operations["parseStreamNames"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sports/leagues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Leagues whose schedules Riskwatch keeps */
+        get: operations["listLeagues"];
+        put?: never;
+        /**
+         * Follow a league
+         * @description ESPN leagues are "<sport>/<league>" slugs (e.g. basketball/nba, racing/f1), TheSportsDB leagues are numeric ids (e.g. 4486 for F2). Provider leagues read events from your own provider streams and need a group_filter or name_filter. The first refresh starts right away.
+         */
+        post: operations["createLeague"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sports/leagues/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** One league */
+        get: operations["getLeague"];
+        put?: never;
+        post?: never;
+        /** Stop following a league and delete its teams and events */
+        delete: operations["deleteLeague"];
+        options?: never;
+        head?: never;
+        /** Change a league's settings (source and source_key are fixed) */
+        patch: operations["updateLeague"];
+        trace?: never;
+    };
+    "/sports/leagues/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a schedule refresh in the background */
+        post: operations["refreshLeague"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sports/leagues/{id}/refreshes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** The league's last 20 refreshes, newest first */
+        get: operations["listLeagueRefreshes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1642,7 +1818,7 @@ export interface components {
         Event: {
             /** Format: int64 */
             id: number;
-            /** @description stream.started, stream.stopped, stream.failover, stream.failed, limit.provider, limit.user, provider.refreshed, guide.refreshed, auth.login_failed, auth.rate_limited or user.created. */
+            /** @description stream.started, stream.stopped, stream.failover, stream.failed, limit.provider, limit.user, provider.refreshed, guide.refreshed, sports.refreshed, auth.login_failed, auth.rate_limited or user.created. */
             type: string;
             /** @enum {string} */
             level: "info" | "warn" | "error";
@@ -1761,6 +1937,204 @@ export interface components {
                 code: string;
                 message: string;
             };
+        };
+        /** @enum {string} */
+        SportsSource: "espn" | "thesportsdb" | "provider";
+        /**
+         * @description team: home v away games. motorsport: sessions grouped by meeting. other: one named event (golf, fights).
+         * @enum {string}
+         */
+        SportsKind: "team" | "motorsport" | "other";
+        /** @enum {string} */
+        SportsSession: "" | "practice" | "practice_1" | "practice_2" | "practice_3" | "sprint_qualifying" | "sprint" | "qualifying" | "race" | "pre_race" | "post_race";
+        /** @enum {string} */
+        SportsEventStatus: "scheduled" | "live" | "final" | "postponed" | "canceled";
+        League: {
+            /** Format: int64 */
+            id: number;
+            source: components["schemas"]["SportsSource"];
+            /** @description ESPN <sport>/<league> slug or TheSportsDB league id; empty for provider leagues. */
+            source_key: string;
+            name: string;
+            abbreviation: string;
+            sport: string;
+            kind: components["schemas"]["SportsKind"];
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Provider leagues: one provider, or null for all.
+             */
+            provider_id: number | null;
+            provider_name: string;
+            /** @description Provider leagues - case-insensitive regex on the stream group. */
+            group_filter: string;
+            /** @description Provider leagues - case-insensitive regex on the stream name. */
+            name_filter: string;
+            /** @description Provider leagues - IANA zone of times embedded in stream names. */
+            time_zone: string;
+            days_back: number;
+            days_ahead: number;
+            /** @description 0 means manual only. */
+            refresh_interval_minutes: number;
+            logo_url: string;
+            team_count: number;
+            event_count: number;
+            /** Format: date-time */
+            last_refresh_at: string | null;
+            /** Format: date-time */
+            last_success_at: string | null;
+            last_error: string;
+            refreshing: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        LeagueInput: {
+            source?: components["schemas"]["SportsSource"];
+            source_key?: string;
+            name?: string;
+            abbreviation?: string;
+            sport?: string;
+            kind?: components["schemas"]["SportsKind"];
+            enabled?: boolean;
+            /**
+             * Format: int64
+             * @description 0 means every provider.
+             */
+            provider_id?: number;
+            group_filter?: string;
+            name_filter?: string;
+            time_zone?: string;
+            days_back?: number;
+            days_ahead?: number;
+            /** @description 0 (manual) or 15-10080. */
+            refresh_interval_minutes?: number;
+        };
+        LeagueRefresh: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            league_id: number;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at: string;
+            /**
+             * @description ok: applied. kept: the source listed nothing, last good schedule kept. failed: fetch error.
+             * @enum {string}
+             */
+            status: "ok" | "kept" | "failed";
+            teams: number;
+            /** @description Events in the refreshed window. */
+            events: number;
+            added: number;
+            changed: number;
+            removed: number;
+            message: string;
+        };
+        SportsCatalogItem: {
+            source: components["schemas"]["SportsSource"];
+            source_key: string;
+            name: string;
+            abbreviation: string;
+            sport: string;
+            kind: components["schemas"]["SportsKind"];
+        };
+        SportsTeamRef: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            short_name: string;
+            abbreviation: string;
+            logo_url: string;
+        };
+        SportsTeam: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            league_id: number;
+            league_name: string;
+            name: string;
+            short_name: string;
+            abbreviation: string;
+            location: string;
+            logo_url: string;
+            color: string;
+        };
+        SportsEventStream: {
+            /** Format: int64 */
+            stream_id: number;
+            /** @description The provider's raw stream name. */
+            name: string;
+            /** Format: int64 */
+            provider_id: number;
+            provider_name: string;
+            /** @description Bracketed feed label from the name, e.g. Main Broadcast. */
+            feed: string;
+        };
+        SportsEvent: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            league_id: number;
+            league_name: string;
+            league_abbreviation: string;
+            sport: string;
+            source: components["schemas"]["SportsSource"];
+            kind: components["schemas"]["SportsKind"];
+            name: string;
+            short_name: string;
+            /** Format: date-time */
+            start_at: string;
+            /** Format: date-time */
+            end_at: string | null;
+            /** @description Only the day is known. */
+            time_tbd: boolean;
+            status: components["schemas"]["SportsEventStatus"];
+            status_detail: string;
+            home: components["schemas"]["SportsTeamRef"] | null;
+            away: components["schemas"]["SportsTeamRef"] | null;
+            /** @description Motorsport race weekend, e.g. Abu Dhabi Grand Prix. */
+            meeting: string;
+            session: components["schemas"]["SportsSession"];
+            session_label: string;
+            venue: string;
+            city: string;
+            country: string;
+            season: string;
+            round: string;
+            /** @description The source no longer lists it. */
+            removed: boolean;
+            streams: components["schemas"]["SportsEventStream"][];
+        };
+        SportsEventPage: {
+            items: components["schemas"]["SportsEvent"][];
+            total: number;
+        };
+        ParsedName: {
+            /** @description An empty slot (e.g. a 2098 date or no title). */
+            placeholder: boolean;
+            series: string;
+            motorsport: boolean;
+            title: string;
+            meeting: string;
+            session: components["schemas"]["SportsSession"];
+            feed: string;
+            home: string;
+            away: string;
+            /** Format: date-time */
+            start: string | null;
+            date_only: boolean;
+        };
+        NamePreview: {
+            /** Format: int64 */
+            stream_id?: number;
+            name: string;
+            group?: string;
+            parsed: components["schemas"]["ParsedName"];
+            /** @description The event the name groups under; empty when skipped. */
+            event: string;
         };
     };
     responses: {
@@ -3772,6 +4146,316 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    listSportsEvents: {
+        parameters: {
+            query?: {
+                /** @description RFC 3339 start of the window. Defaults to 12 hours ago. */
+                from?: string;
+                /** @description RFC 3339 end of the window (at most 62 days after from). Defaults to 7 days ahead. */
+                to?: string;
+                league_id?: number;
+                /** @description Events where this team plays, home or away. */
+                team_id?: number;
+                status?: components["schemas"]["SportsEventStatus"];
+                /** @description Include events the source no longer lists. */
+                include_removed?: boolean;
+                /** @description Search words; all must match, in any order, ignoring punctuation. */
+                q?: components["parameters"]["Query"];
+                limit?: number;
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of events. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SportsEventPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    getSportsEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The event. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SportsEvent"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listSportsTeams: {
+        parameters: {
+            query?: {
+                league_id?: number;
+                /** @description Search words; all must match, in any order, ignoring punctuation. */
+                q?: components["parameters"]["Query"];
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Teams by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SportsTeam"][];
+                };
+            };
+        };
+    };
+    getSportsCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The catalog. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SportsCatalogItem"][];
+                };
+            };
+        };
+    };
+    parseStreamNames: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    names?: string[];
+                    /** @description Zone of times embedded in the names. Default America/New_York. */
+                    time_zone?: string;
+                    /**
+                     * Format: int64
+                     * @description A provider league whose streams to parse.
+                     */
+                    league_id?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description One result per name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NamePreview"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listLeagues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Leagues by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["League"][];
+                };
+            };
+        };
+    };
+    createLeague: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeagueInput"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["League"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getLeague: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The league. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["League"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteLeague: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateLeague: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeagueInput"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["League"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    refreshLeague: {
+        parameters: {
+            query?: {
+                /** @description Accept an empty schedule that would remove the known events. */
+                force?: boolean;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started. Poll the league's `refreshing` flag and refresh history. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "started";
+                    };
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listLeagueRefreshes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Refresh history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeagueRefresh"][];
+                };
+            };
+            404: components["responses"]["NotFound"];
         };
     };
 }

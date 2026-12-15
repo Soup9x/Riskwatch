@@ -27,6 +27,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/secrets"
 	"github.com/Soup9x/Riskwatch/internal/server"
+	"github.com/Soup9x/Riskwatch/internal/sports"
 	"github.com/Soup9x/Riskwatch/internal/stream"
 	"github.com/Soup9x/Riskwatch/internal/transcode"
 	"github.com/Soup9x/Riskwatch/internal/version"
@@ -124,9 +125,13 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	guide := epg.NewService(epg.NewStore(conn, box, nil), log, nil)
 	guide.GuideURL = provs.Store.GuideURL
 	defer guide.Close()
+	sportsSvc := sports.NewService(sports.Options{DB: conn, Logger: log, TheSportsDBKey: cfg.TheSportsDBKey})
+	defer sportsSvc.Close()
 	provs.OnChanged = func(ctx context.Context, _ int64) error {
-		// New streams can carry tvg-ids and names that match guide channels.
+		// New streams can carry tvg-ids and names that match guide channels,
+		// and event names that provider-derived schedules read.
 		guide.MarkDirty()
+		sportsSvc.StreamsChanged()
 		res, err := chans.ApplyRules(ctx)
 		if err == nil && (res.ChannelsCreated > 0 || res.StreamsLinked > 0) {
 			log.Info("sync rules applied", "channels_created", res.ChannelsCreated, "streams_linked", res.StreamsLinked)
@@ -141,6 +146,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	alerts := notify.New(notify.Options{DB: conn, Box: box, Logger: log})
 	defer alerts.Close()
 	defer alerts.Start(bus)()
+	sportsSvc.OnRefreshed = func(rec sports.Refresh) { bus.Publish(sportsEvent(sportsSvc.Store, rec)) }
 	users := auth.NewStore(conn, nil)
 	if n, err := users.CountUsers(ctx); err == nil && n == 0 {
 		log.Warn("no users yet: open the web UI to create the first admin account", "addr", cfg.Addr())
@@ -159,23 +165,26 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		FFmpeg: ffmpeg, MaxTranscodes: tcSettings.MaxSessions})
 	defer streams.Close()
 
-	sched := jobs.New(log)
-	if err := sched.Add(jobs.Job{Name: "providers.refresh", Interval: time.Minute, RunOnStart: true, Run: provs.RefreshDue}); err != nil {
+	runner := jobs.New(log)
+	if err := runner.Add(jobs.Job{Name: "providers.refresh", Interval: time.Minute, RunOnStart: true, Run: provs.RefreshDue}); err != nil {
 		return err
 	}
-	if err := sched.Add(jobs.Job{Name: "epg.refresh", Interval: time.Minute, RunOnStart: true, Run: guide.Tick}); err != nil {
+	if err := runner.Add(jobs.Job{Name: "epg.refresh", Interval: time.Minute, RunOnStart: true, Run: guide.Tick}); err != nil {
 		return err
 	}
-	if err := sched.Add(jobs.Job{Name: "auth.purge_sessions", Interval: time.Hour, RunOnStart: true, Run: users.PurgeExpired}); err != nil {
+	if err := runner.Add(jobs.Job{Name: "sports.refresh", Interval: time.Minute, RunOnStart: true, Run: sportsSvc.Tick}); err != nil {
 		return err
 	}
-	sched.Start(ctx)
-	defer sched.Stop()
+	if err := runner.Add(jobs.Job{Name: "auth.purge_sessions", Interval: time.Hour, RunOnStart: true, Run: users.PurgeExpired}); err != nil {
+		return err
+	}
+	runner.Start(ctx)
+	defer runner.Stop()
 
 	srv := &http.Server{
 		Addr: cfg.Addr(),
 		Handler: server.New(server.Options{Logger: log, DB: conn, UI: web.Dist(), Providers: provs, Channels: chans, EPG: guide,
-			Auth: users, Streams: streams, Events: bus, Notify: alerts,
+			Auth: users, Streams: streams, Events: bus, Notify: alerts, Sports: sportsSvc,
 			FFmpeg: ffmpeg, Transcode: tcSettings, BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
@@ -263,6 +272,25 @@ func guideEvent(st *epg.Store, rec epg.Refresh) events.Event {
 		e.Level, e.Message = events.Warn, fmt.Sprintf("%s import kept the last good guide: %s", name, rec.Message)
 	default:
 		e.Level, e.Message = events.Error, fmt.Sprintf("%s import failed: %s", name, rec.Message)
+	}
+	return e
+}
+
+func sportsEvent(st *sports.Store, rec sports.Refresh) events.Event {
+	name := fmt.Sprintf("league %d", rec.LeagueID)
+	if l, err := st.GetLeague(context.Background(), rec.LeagueID); err == nil {
+		name = l.Name
+	}
+	e := events.Event{Type: events.SportsRefreshed, Level: events.Info,
+		Data: map[string]any{"league_id": rec.LeagueID, "league": name, "status": rec.Status, "events": rec.Events,
+			"added": rec.Added, "changed": rec.Changed, "removed": rec.Removed, "message": rec.Message}}
+	switch rec.Status {
+	case sports.StatusOK:
+		e.Message = fmt.Sprintf("%s schedule refreshed: %d events (+%d ~%d -%d)", name, rec.Events, rec.Added, rec.Changed, rec.Removed)
+	case sports.StatusKept:
+		e.Level, e.Message = events.Warn, fmt.Sprintf("%s schedule kept the last good one: %s", name, rec.Message)
+	default:
+		e.Level, e.Message = events.Error, fmt.Sprintf("%s schedule refresh failed: %s", name, rec.Message)
 	}
 	return e
 }

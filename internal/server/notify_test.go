@@ -61,16 +61,22 @@ func TestNotificationsAPI(t *testing.T) {
 		t.Fatal("no notification for the failed sign-in")
 	}
 
+	// A failed test send is stored on the destination. It uses a second
+	// destination with no topics, so the sign-in alert's delivery (recorded
+	// in the background) can't overwrite the result.
 	status = http.StatusNotFound
+	var d2 notify.Destination
+	body2 := `{"name":"Discord 2","kind":"discord","url":"` + hook.URL + `/api/webhooks/2/SECRET","topics":[]}`
+	call(t, h, "POST", "/api/v1/notifications/destinations", body2, 201, &d2)
 	var apiErr apiError
-	call(t, h, "POST", "/api/v1/notifications/destinations/"+strconv.FormatInt(d.ID, 10)+"/test", "", 502, &apiErr)
+	call(t, h, "POST", "/api/v1/notifications/destinations/"+strconv.FormatInt(d2.ID, 10)+"/test", "", 502, &apiErr)
 	<-bodies
 	if apiErr.Error.Code != "delivery_failed" || strings.Contains(apiErr.Error.Message, "SECRET") {
 		t.Fatalf("err = %+v", apiErr)
 	}
-	call(t, h, "GET", "/api/v1/notifications/destinations/"+strconv.FormatInt(d.ID, 10), "", 200, &d)
-	if !strings.Contains(d.LastError, "404") {
-		t.Fatalf("last_error = %q", d.LastError)
+	call(t, h, "GET", "/api/v1/notifications/destinations/"+strconv.FormatInt(d2.ID, 10), "", 200, &d2)
+	if !strings.Contains(d2.LastError, "404") {
+		t.Fatalf("last_error = %q", d2.LastError)
 	}
 
 	call(t, h, "PATCH", "/api/v1/notifications/destinations/"+strconv.FormatInt(d.ID, 10), `{"enabled":false,"dedup_minutes":0}`, 200, &d)

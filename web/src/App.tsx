@@ -11,11 +11,13 @@ import GuidePage from "./pages/Guide";
 import GuideMatchingPage from "./pages/GuideMatching";
 import GuideSourcesPage from "./pages/GuideSources";
 import NotificationsPage from "./pages/Notifications";
+import LeaguesPage from "./pages/Leagues";
 import SignIn from "./pages/Login";
 import Placeholder from "./pages/Placeholder";
 import ProvidersPage from "./pages/Providers";
 import RulesPage from "./pages/Rules";
 import SearchPage from "./pages/Search";
+import SportsPage from "./pages/Sports";
 import SystemPage from "./pages/System";
 import UsersPage from "./pages/Users";
 import WatchPage from "./pages/Watch";
@@ -62,6 +64,8 @@ function AppRoutes() {
         />
         <Route path="search" element={<SearchPage />} />
         <Route path="guide" element={<GuidePage />} />
+        <Route path="sports" element={<SportsPage />} />
+        <Route path="sports/leagues" element={<AdminOnly><LeaguesPage /></AdminOnly>} />
         <Route path="watch/:id" element={<WatchPage />} />
         <Route path="account" element={<AccountPage />} />
         <Route path="dashboard" element={<AdminOnly><DashboardPage /></AdminOnly>} />
