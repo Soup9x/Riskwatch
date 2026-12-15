@@ -21,6 +21,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/events"
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/secrets"
+	"github.com/Soup9x/Riskwatch/internal/sports"
 	"github.com/Soup9x/Riskwatch/internal/stream"
 )
 
@@ -30,6 +31,7 @@ type testEnv struct {
 	auth     *auth.Store
 	streams  *stream.Manager
 	bus      *events.Bus
+	sports   *sports.Service
 	admin    auth.User
 	adminKey string
 }
@@ -73,12 +75,19 @@ func buildEnv(t *testing.T, key string, mod func(*Options), withAdmin bool) *tes
 	mgr := stream.NewManager(stream.Options{Resolver: StreamResolver(provs.Store), Events: bus, Linger: 20 * time.Millisecond,
 		StartTimeout: 3 * time.Second})
 	t.Cleanup(mgr.Close)
+	// Schedule APIs point at a server that knows nothing, so tests never
+	// reach the network.
+	dead := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(dead.Close)
+	sportsSvc := sports.NewService(sports.Options{DB: conn, Logger: quietLogger(), HTTP: dead.Client(),
+		ESPNBaseURL: dead.URL, TheSportsDBBaseURL: dead.URL})
+	t.Cleanup(sportsSvc.Close)
 	opts := Options{Logger: quietLogger(), DB: conn, Providers: provs, Channels: chans, EPG: guide, Auth: users,
-		Streams: mgr, Events: bus}
+		Streams: mgr, Events: bus, Sports: sportsSvc}
 	if mod != nil {
 		mod(&opts)
 	}
-	env := &testEnv{h: New(opts), auth: users, streams: mgr, bus: bus}
+	env := &testEnv{h: New(opts), auth: users, streams: mgr, bus: bus, sports: sportsSvc}
 	if withAdmin {
 		name, pass, role := "admin", "correct horse", auth.RoleAdmin
 		env.admin, err = users.CreateUser(ctx, auth.UserInput{Username: &name, Password: &pass, Role: &role})

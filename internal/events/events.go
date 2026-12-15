@@ -19,6 +19,7 @@ const (
 	LimitUser         = "limit.user"
 	ProviderRefreshed = "provider.refreshed"
 	GuideRefreshed    = "guide.refreshed"
+	SportsRefreshed   = "sports.refreshed"
 	LoginFailed       = "auth.login_failed"
 	LoginRateLimited  = "auth.rate_limited"
 	UserCreated       = "user.created"

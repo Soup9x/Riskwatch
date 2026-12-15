@@ -41,6 +41,9 @@ type Config struct {
 	// and X-Forwarded-Proto headers are believed (for client IPs in rate
 	// limits and the dashboard, and for secure cookies).
 	TrustedProxies []netip.Prefix
+	// TheSportsDBKey is the TheSportsDB API key for sports schedules. Empty
+	// uses the free test key, which returns few events per call.
+	TheSportsDBKey string
 }
 
 // DefaultTrustedProxies covers loopback and private networks, where a reverse
@@ -63,12 +66,13 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	cfg := Config{
-		Host:      get("HOST", ""),
-		DataDir:   get("DATA_DIR", "/data"),
-		LogLevel:  strings.ToLower(get("LOG_LEVEL", "info")),
-		LogFormat: strings.ToLower(get("LOG_FORMAT", "text")),
-		BaseURL:   strings.TrimRight(get("BASE_URL", ""), "/"),
-		SecretKey: getenv(EnvPrefix + "SECRET_KEY"),
+		Host:           get("HOST", ""),
+		DataDir:        get("DATA_DIR", "/data"),
+		LogLevel:       strings.ToLower(get("LOG_LEVEL", "info")),
+		LogFormat:      strings.ToLower(get("LOG_FORMAT", "text")),
+		BaseURL:        strings.TrimRight(get("BASE_URL", ""), "/"),
+		SecretKey:      getenv(EnvPrefix + "SECRET_KEY"),
+		TheSportsDBKey: strings.TrimSpace(getenv(EnvPrefix + "THESPORTSDB_API_KEY")),
 	}
 	cfg.DBPath = get("DB_PATH", filepath.Join(cfg.DataDir, "riskwatch.db"))
 

@@ -1,0 +1,119 @@
+package sports
+
+import (
+	"testing"
+	"time"
+)
+
+// Names below are synthetic, shaped like real provider event names.
+func TestParseName(t *testing.T) {
+	ny, _ := time.LoadLocation("America/New_York")
+	ref := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	at := func(s string) *time.Time {
+		v, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &v
+	}
+	tests := []struct {
+		name string
+		in   string
+		want ParsedName
+	}{
+		{"numbered slot with GP and session", "(F1TV 21) | 4410 Sample Bay GP F1 Race (2026 12 06 08:00:00)",
+			ParsedName{Series: "F1", Motorsport: true, Title: "Sample Bay GP F1 Race", Meeting: "Sample Bay Grand Prix",
+				Session: SessionRace, Start: at("2026-12-06T13:00:00Z")}},
+		{"colon separated with feed", "(Brand) (F1) 002 | Formula 1: Sample Bay: Practice 3 [Main Broadcast] (2026 12 05 05:05:00)",
+			ParsedName{Series: "F1", Motorsport: true, Title: "Formula 1: Sample Bay: Practice 3", Meeting: "Sample Bay Grand Prix",
+				Session: SessionPractice3, Feed: "Main Broadcast", Start: at("2026-12-05T10:05:00Z")}},
+		{"driver feed", "(Brand) (F1) 007 | Formula 1: Sample Bay: Qualifying [Driver Tracker] (2026 12 05 08:45:00)",
+			ParsedName{Series: "F1", Motorsport: true, Title: "Formula 1: Sample Bay: Qualifying", Meeting: "Sample Bay Grand Prix",
+				Session: SessionQualifying, Feed: "Driver Tracker", Start: at("2026-12-05T13:45:00Z")}},
+		{"sprint qualifying beats sprint", "F1TV | Sample Bay GP Sprint Qualifying (2026 12 05 04:30:00)",
+			ParsedName{Series: "F1", Motorsport: true, Title: "Sample Bay GP Sprint Qualifying", Meeting: "Sample Bay Grand Prix",
+				Session: SessionSprintQualifying, Start: at("2026-12-05T09:30:00Z")}},
+		{"F2 feature race", "(F1TV 30) | Formula 2: Sample Bay: Feature Race (2026 12 06 04:15:00)",
+			ParsedName{Series: "F2", Motorsport: true, Title: "Formula 2: Sample Bay: Feature Race", Meeting: "Sample Bay",
+				Session: SessionRace, Start: at("2026-12-06T09:15:00Z")}},
+		{"pre race show", "(F1TV 22) | Sample Bay GP F1 Pre-Race Show (2026 12 06 07:00:00)",
+			ParsedName{Series: "F1", Motorsport: true, Title: "Sample Bay GP F1 Pre-Race Show", Meeting: "Sample Bay Grand Prix",
+				Session: SessionPreRace, Start: at("2026-12-06T12:00:00Z")}},
+		{"placeholder year", "(F1TV 47) | (2098 12 31 08:00:33)",
+			ParsedName{Placeholder: true, Series: "F1", Motorsport: true, Start: at("2098-12-31T13:00:33Z")}},
+		{"empty numbered slot", "F1 01:", ParsedName{Placeholder: true, Series: "F1", Motorsport: true}},
+		{"onboard camera, no time", "(Brand F1 CAM) Team Red Driver Name",
+			ParsedName{Series: "F1", Motorsport: true, Title: "Team Red Driver Name"}},
+		{"team game with clock", "NBA 01: Raptors vs Hornets 7:00 PM ET",
+			ParsedName{Series: "NBA", Title: "Raptors vs Hornets", Home: "Raptors", Away: "Hornets", Start: at("2026-12-06T00:00:00Z")}},
+		{"at means away first", "NHL 04: Sharks @ Kings 10:30 PM ET",
+			ParsedName{Series: "NHL", Title: "Sharks @ Kings", Home: "Kings", Away: "Sharks", Start: at("2026-12-06T03:30:00Z")}},
+		{"unknown slot league with date", "XFL 03: Hawks vs Owls Dec 7 1:00 PM ET",
+			ParsedName{Series: "XFL", Title: "Hawks vs Owls", Home: "Hawks", Away: "Owls", Start: at("2026-12-07T18:00:00Z")}},
+		{"uk clock", "EPL 02: North Town v South City 19:45 UK",
+			ParsedName{Series: "Premier League", Title: "North Town v South City", Home: "North Town", Away: "South City",
+				Start: at("2026-12-05T19:45:00Z")}},
+		{"plain channel", "(ES) (DZ) Sample Sports F1 (FHD)",
+			ParsedName{Series: "F1", Motorsport: true, Title: "Sample Sports F1"}},
+		{"number is not a time", "Sample Sports 2", ParsedName{Title: "Sample Sports 2"}},
+		{"date only", "Cup Final: Reds vs Blues (2026-12-20)",
+			ParsedName{Title: "Cup Final: Reds vs Blues", Home: "Reds", Away: "Blues", Start: at("2026-12-20T05:00:00Z"), DateOnly: true}},
+		{"mojibake", "Formula 1: SÃ£o Paulo: Race (2026 11 08 12:00:00)",
+			ParsedName{Series: "F1", Motorsport: true, Title: "Formula 1: São Paulo: Race", Meeting: "São Paulo Grand Prix",
+				Session: SessionRace, Start: at("2026-11-08T17:00:00Z")}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ParseName(tt.in, ny, ref)
+			if !sameTime(got.Start, tt.want.Start) {
+				t.Errorf("Start = %v, want %v", got.Start, tt.want.Start)
+			}
+			got.Start, tt.want.Start = nil, nil
+			if got != tt.want {
+				t.Errorf("ParseName(%q)\n got %+v\nwant %+v", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+func sameTime(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
+}
+
+func TestParseSession(t *testing.T) {
+	tests := map[string]Session{
+		"FP1": SessionPractice1, "fp2": SessionPractice2, "Free Practice 3": SessionPractice3, "Qual": SessionQualifying,
+		"Sprint Shootout": SessionSprintQualifying, "SQ": SessionSprintQualifying, "Sprint": SessionSprint,
+		"Sprint Race": SessionSprint, "Race": SessionRace, "Sample Grand Prix Qualifying": SessionQualifying,
+		"Sample Grand Prix": SessionNone, "Post-Race Show": SessionPostRace, "Practice": SessionPractice,
+	}
+	for in, want := range tests {
+		if got := ParseSession(in); got != want {
+			t.Errorf("ParseSession(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestFixMojibake(t *testing.T) {
+	for in, want := range map[string]string{
+		"SÃ£o Paulo":      "São Paulo",
+		"MÃ©xico City GP": "México City GP",
+		"Already São":     "Already São",
+		"plain":           "plain",
+		"Ã alone ok":      "Ã alone ok",
+		"CafÃ©":           "Café",
+	} {
+		if got := FixMojibake(in); got != want {
+			t.Errorf("FixMojibake(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestMeetingKey(t *testing.T) {
+	if a, b := MeetingKey("Sample Bay GP"), MeetingKey("Sample Bay Grand Prix"); a != b || a != "sample bay" {
+		t.Errorf("MeetingKey mismatch: %q vs %q", a, b)
+	}
+}

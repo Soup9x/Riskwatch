@@ -1,0 +1,21 @@
+{
+  "leagues": [{"id": "2030", "name": "Formula 1", "abbreviation": "F1", "slug": "f1"}],
+  "events": [
+    {
+      "id": "700", "date": "2026-12-11T09:30Z", "endDate": "2026-12-13T15:00Z", "name": "Sample Bay Grand Prix", "shortName": "Sample Bay GP",
+      "season": {"year": 2026},
+      "circuit": {"id": "1", "fullName": "Sample Bay Circuit", "address": {"city": "Sample Bay", "country": "Sampleland"}},
+      "competitions": [
+        {"id": "701", "date": "2026-12-11T09:30Z", "type": {"id": "1", "abbreviation": "FP1"}, "timeValid": true, "status": {"type": {"name": "STATUS_SCHEDULED", "state": "pre"}}},
+        {"id": "702", "date": "2026-12-11T13:00Z", "type": {"id": "2", "abbreviation": "FP2"}, "timeValid": true, "status": {"type": {"name": "STATUS_SCHEDULED", "state": "pre"}}},
+        {"id": "703", "date": "2026-12-12T10:30Z", "type": {"id": "3", "abbreviation": "FP3"}, "timeValid": true, "status": {"type": {"name": "STATUS_SCHEDULED", "state": "pre"}}},
+        {"id": "704", "date": "2026-12-12T14:00Z", "type": {"id": "4", "abbreviation": "Qual"}, "timeValid": true, "status": {"type": {"name": "STATUS_SCHEDULED", "state": "pre"}}},
+        {"id": "705", "date": "2026-12-13T13:00Z", "type": {"id": "5", "abbreviation": "Race"}, "timeValid": false, "status": {"type": {"name": "STATUS_SCHEDULED", "state": "pre"}}}
+      ]
+    },
+    {
+      "id": "600", "date": "2026-03-06T01:30Z", "name": "Old Grand Prix",
+      "competitions": [{"id": "601", "date": "2026-03-08T04:00Z", "type": {"abbreviation": "Race"}, "status": {"type": {"state": "post", "completed": true}}}]
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "leagues": [{"id": "46", "name": "Sample Basketball League", "abbreviation": "SBL", "logos": [{"href": "https://example.test/sbl.png"}]}],
+  "events": [
+    {
+      "id": "9001", "date": "2026-12-16T00:00Z", "name": "Away Hawks at Home Owls", "shortName": "AWH @ HMO",
+      "season": {"year": 2027},
+      "status": {"type": {"name": "STATUS_SCHEDULED", "state": "pre", "completed": false, "detail": "Tue, December 15th at 7:00 PM EST", "shortDetail": "12/15 - 7:00 PM EST"}},
+      "competitions": [{
+        "id": "9001", "date": "2026-12-16T00:00Z", "timeValid": true,
+        "venue": {"fullName": "Sample Arena", "address": {"city": "Sampleton", "state": "ST", "country": "USA"}},
+        "competitors": [
+          {"homeAway": "home", "team": {"id": "1", "displayName": "Home Owls", "shortDisplayName": "Owls", "abbreviation": "HMO", "location": "Home", "color": "112233", "logo": "https://example.test/owls.png"}},
+          {"homeAway": "away", "team": {"id": "2", "displayName": "Away Hawks", "shortDisplayName": "Hawks", "abbreviation": "AWH", "location": "Away"}}
+        ],
+        "status": {"type": {"name": "STATUS_SCHEDULED", "state": "pre"}}
+      }]
+    },
+    {
+      "id": "9002", "date": "2026-12-15T17:00Z", "name": "Third Bears at Fourth Wolves", "shortName": "TB @ FW",
+      "status": {"type": {"name": "STATUS_POSTPONED", "state": "post", "completed": false, "shortDetail": "Postponed"}},
+      "competitions": [{"id": "9002", "date": "2026-12-15T17:00Z",
+        "competitors": [
+          {"homeAway": "home", "team": {"id": "4", "displayName": "Fourth Wolves", "abbreviation": "FW"}},
+          {"homeAway": "away", "team": {"id": "3", "displayName": "Third Bears", "abbreviation": "TB"}}
+        ]}]
+    }
+  ]
+}
