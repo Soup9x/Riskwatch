@@ -1,0 +1,627 @@
+// Package channels is the channel manager: channel groups, channels with
+// several prioritised streams, numbering, bulk edits and auto-sync rules
+// that turn provider streams into channels on every refresh.
+package channels
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Soup9x/Riskwatch/internal/providers"
+	"github.com/Soup9x/Riskwatch/internal/search"
+)
+
+// Errors returned to API callers.
+var (
+	ErrNotFound = errors.New("not found")
+	ErrConflict = errors.New("conflict")
+)
+
+// ValidationError is a user-facing input problem.
+type ValidationError struct{ Msg string }
+
+func (e *ValidationError) Error() string { return e.Msg }
+
+func invalid(format string, a ...any) error { return &ValidationError{Msg: fmt.Sprintf(format, a...)} }
+
+// ConflictError explains a uniqueness conflict.
+type ConflictError struct{ Msg string }
+
+func (e *ConflictError) Error() string { return e.Msg }
+
+// Is makes errors.Is(err, ErrConflict) true.
+func (e *ConflictError) Is(target error) bool { return target == ErrConflict }
+
+// Channel is a channel as served by the API.
+type Channel struct {
+	ID                int64           `json:"id"`
+	Name              string          `json:"name"`
+	Number            *int            `json:"number"`
+	GroupID           *int64          `json:"group_id"`
+	GroupName         string          `json:"group_name"`
+	LogoURL           string          `json:"logo_url"`
+	TvgID             string          `json:"tvg_id"`
+	Enabled           bool            `json:"enabled"`
+	RuleID            *int64          `json:"rule_id"`
+	StreamCount       int             `json:"stream_count"`
+	ActiveStreamCount int             `json:"active_stream_count"`
+	CreatedAt         time.Time       `json:"created_at"`
+	UpdatedAt         time.Time       `json:"updated_at"`
+	Streams           []ChannelStream `json:"streams,omitempty"`
+}
+
+// ChannelStream is a stream linked to a channel, in priority order.
+type ChannelStream struct {
+	providers.Stream
+	Priority int `json:"priority"`
+}
+
+// Input creates or updates a channel. Nil fields are unchanged on update.
+// Number 0 clears the number; GroupID 0 removes the group.
+type Input struct {
+	Name      *string  `json:"name"`
+	Number    *int     `json:"number"`
+	GroupID   *int64   `json:"group_id"`
+	LogoURL   *string  `json:"logo_url"`
+	TvgID     *string  `json:"tvg_id"`
+	Enabled   *bool    `json:"enabled"`
+	StreamIDs *[]int64 `json:"stream_ids"`
+}
+
+// Filter narrows List.
+type Filter struct {
+	GroupID       int64
+	Ungrouped     bool
+	Query         string
+	Limit, Offset int
+}
+
+// Store is the channel manager repository.
+type Store struct {
+	db  *sql.DB
+	now func() time.Time
+}
+
+// NewStore returns a Store.
+func NewStore(db *sql.DB, now func() time.Time) *Store {
+	if now == nil {
+		now = time.Now
+	}
+	return &Store{db: db, now: now}
+}
+
+type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+const channelCols = `c.id, c.name, c.number, c.group_id, COALESCE(g.name, ''), c.logo_url, c.tvg_id, c.enabled, c.rule_id,
+	c.created_at, c.updated_at,
+	(SELECT COUNT(*) FROM channel_streams cs WHERE cs.channel_id = c.id),
+	(SELECT COUNT(*) FROM channel_streams cs JOIN streams s ON s.id = cs.stream_id WHERE cs.channel_id = c.id AND s.removed_at IS NULL)`
+
+const channelFrom = ` FROM channels c LEFT JOIN channel_groups g ON g.id = c.group_id`
+
+func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
+	var (
+		c       Channel
+		num     sql.NullInt64
+		groupID sql.NullInt64
+		ruleID  sql.NullInt64
+	)
+	err := row.Scan(&c.ID, &c.Name, &num, &groupID, &c.GroupName, &c.LogoURL, &c.TvgID, &c.Enabled, &ruleID,
+		&c.CreatedAt, &c.UpdatedAt, &c.StreamCount, &c.ActiveStreamCount)
+	if num.Valid {
+		n := int(num.Int64)
+		c.Number = &n
+	}
+	c.GroupID = int64Ptr(groupID)
+	c.RuleID = int64Ptr(ruleID)
+	return c, err
+}
+
+func int64Ptr(v sql.NullInt64) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	return &v.Int64
+}
+
+// List returns a page of channels ordered by number, then name.
+func (st *Store) List(ctx context.Context, f Filter) ([]Channel, int, error) {
+	var (
+		where []string
+		args  []any
+	)
+	switch {
+	case f.Ungrouped:
+		where = append(where, "c.group_id IS NULL")
+	case f.GroupID != 0:
+		where = append(where, "c.group_id = ?")
+		args = append(args, f.GroupID)
+	}
+	// Search the channel's own fields and the raw provider names of its
+	// streams, so a renamed channel is still found by what the provider calls it.
+	if cond, a := search.Clause(f.Query, "LOWER(c.name) LIKE ?", "LOWER(c.tvg_id) LIKE ?",
+		"LOWER(COALESCE(g.name, '')) LIKE ?", "CAST(c.number AS TEXT) LIKE ?",
+		`EXISTS (SELECT 1 FROM channel_streams cs JOIN streams s ON s.id = cs.stream_id
+			WHERE cs.channel_id = c.id AND (LOWER(s.name) LIKE ? OR LOWER(s.group_title) LIKE ?))`); cond != "" {
+		where = append(where, cond)
+		args = append(args, a...)
+	}
+	cond := ""
+	if len(where) > 0 {
+		cond = " WHERE " + strings.Join(where, " AND ")
+	}
+	var total int
+	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*)`+channelFrom+cond, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	limit := f.Limit
+	if limit <= 0 || limit > 1000 {
+		limit = 200
+	}
+	rows, err := st.db.QueryContext(ctx, `SELECT `+channelCols+channelFrom+cond+
+		` ORDER BY CASE WHEN c.number IS NULL THEN 1 ELSE 0 END, c.number, LOWER(c.name), c.id LIMIT ? OFFSET ?`,
+		append(args, limit, max(f.Offset, 0))...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []Channel{}
+	for rows.Next() {
+		c, err := scanChannel(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, c)
+	}
+	return out, total, rows.Err()
+}
+
+// Get returns a channel with its streams in priority order.
+func (st *Store) Get(ctx context.Context, id int64) (Channel, error) {
+	c, err := scanChannel(st.db.QueryRowContext(ctx, `SELECT `+channelCols+channelFrom+` WHERE c.id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return c, ErrNotFound
+	}
+	if err != nil {
+		return c, err
+	}
+	rows, err := st.db.QueryContext(ctx, `SELECT `+providers.StreamColumns+`, cs.priority
+		FROM channel_streams cs JOIN streams s ON s.id = cs.stream_id JOIN providers p ON p.id = s.provider_id
+		WHERE cs.channel_id = ? ORDER BY cs.priority, s.id`, id)
+	if err != nil {
+		return c, err
+	}
+	defer func() { _ = rows.Close() }()
+	c.Streams = []ChannelStream{}
+	for rows.Next() {
+		var cs ChannelStream
+		var s providers.Stream
+		var prio int
+		if err := scanStreamWithPriority(rows, &s, &prio); err != nil {
+			return c, err
+		}
+		cs.Stream, cs.Priority = s, prio
+		c.Streams = append(c.Streams, cs)
+	}
+	return c, rows.Err()
+}
+
+// scanStreamWithPriority scans providers.StreamColumns plus a priority.
+func scanStreamWithPriority(rows *sql.Rows, s *providers.Stream, prio *int) error {
+	var extra int
+	out, err := providers.ScanStream(rowWithExtra{rows, &extra})
+	*s, *prio = out, extra
+	return err
+}
+
+type rowWithExtra struct {
+	rows  *sql.Rows
+	extra *int
+}
+
+func (r rowWithExtra) Scan(dest ...any) error { return r.rows.Scan(append(dest, r.extra)...) }
+
+// Create inserts a channel. Without a number it gets the next free one.
+func (st *Store) Create(ctx context.Context, in Input) (Channel, error) {
+	tx, err := st.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Channel{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	c := Channel{Enabled: true}
+	if err := applyInput(&c, in); err != nil {
+		return Channel{}, err
+	}
+	if err := checkGroup(ctx, tx, c.GroupID); err != nil {
+		return Channel{}, err
+	}
+	if c.Number == nil {
+		n, err := nextFreeNumber(ctx, tx, 1)
+		if err != nil {
+			return Channel{}, err
+		}
+		c.Number = &n
+	} else if err := checkNumberFree(ctx, tx, *c.Number, 0); err != nil {
+		return Channel{}, err
+	}
+	now := st.now().UTC()
+	res, err := tx.ExecContext(ctx, `INSERT INTO channels (name, number, group_id, logo_url, tvg_id, enabled, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, c.Name, c.Number, c.GroupID, c.LogoURL, c.TvgID, c.Enabled, now, now)
+	if err != nil {
+		return Channel{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Channel{}, err
+	}
+	if in.StreamIDs != nil {
+		if err := setStreams(ctx, tx, id, nil, *in.StreamIDs); err != nil {
+			return Channel{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return Channel{}, err
+	}
+	return st.Get(ctx, id)
+}
+
+// Update applies a partial update.
+func (st *Store) Update(ctx context.Context, id int64, in Input) (Channel, error) {
+	tx, err := st.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Channel{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	c, err := scanChannel(tx.QueryRowContext(ctx, `SELECT `+channelCols+channelFrom+` WHERE c.id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return c, ErrNotFound
+	}
+	if err != nil {
+		return c, err
+	}
+	if err := applyInput(&c, in); err != nil {
+		return c, err
+	}
+	if err := checkGroup(ctx, tx, c.GroupID); err != nil {
+		return c, err
+	}
+	if c.Number != nil {
+		if err := checkNumberFree(ctx, tx, *c.Number, id); err != nil {
+			return c, err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE channels SET name = ?, number = ?, group_id = ?, logo_url = ?, tvg_id = ?, enabled = ?, updated_at = ?
+		WHERE id = ?`, c.Name, c.Number, c.GroupID, c.LogoURL, c.TvgID, c.Enabled, st.now().UTC(), id)
+	if err != nil {
+		return c, err
+	}
+	if in.StreamIDs != nil {
+		if err := setStreams(ctx, tx, id, c.RuleID, *in.StreamIDs); err != nil {
+			return c, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return c, err
+	}
+	return st.Get(ctx, id)
+}
+
+// SetStreams replaces a channel's streams with ids, in priority order.
+func (st *Store) SetStreams(ctx context.Context, id int64, ids []int64) (Channel, error) {
+	return st.Update(ctx, id, Input{StreamIDs: &ids})
+}
+
+func applyInput(c *Channel, in Input) error {
+	if in.Name != nil {
+		c.Name = strings.TrimSpace(*in.Name)
+	}
+	if c.Name == "" || len(c.Name) > 200 {
+		return invalid("name is required (at most 200 characters)")
+	}
+	if in.Number != nil {
+		switch n := *in.Number; {
+		case n == 0:
+			c.Number = nil
+		case n < 0 || n > 99999:
+			return invalid("number must be 1-99999 (or 0 for none)")
+		default:
+			c.Number = &n
+		}
+	}
+	if in.GroupID != nil {
+		if *in.GroupID == 0 {
+			c.GroupID = nil
+		} else {
+			g := *in.GroupID
+			c.GroupID = &g
+		}
+	}
+	if in.LogoURL != nil {
+		c.LogoURL = strings.TrimSpace(*in.LogoURL)
+		if c.LogoURL != "" && !strings.HasPrefix(c.LogoURL, "http://") && !strings.HasPrefix(c.LogoURL, "https://") {
+			return invalid("logo_url must be an http(s) URL")
+		}
+	}
+	if in.TvgID != nil {
+		c.TvgID = strings.TrimSpace(*in.TvgID)
+	}
+	if in.Enabled != nil {
+		c.Enabled = *in.Enabled
+	}
+	return nil
+}
+
+func checkGroup(ctx context.Context, q queryer, id *int64) error {
+	if id == nil {
+		return nil
+	}
+	var n int
+	if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM channel_groups WHERE id = ?`, *id).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return invalid("group %d does not exist", *id)
+	}
+	return nil
+}
+
+func checkNumberFree(ctx context.Context, q queryer, number int, self int64) error {
+	var (
+		id   int64
+		name string
+	)
+	err := q.QueryRowContext(ctx, `SELECT id, name FROM channels WHERE number = ? AND id <> ?`, number, self).Scan(&id, &name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return &ConflictError{Msg: fmt.Sprintf("number %d is already used by %q", number, name)}
+}
+
+// nextFreeNumber returns the lowest unused channel number >= start.
+func nextFreeNumber(ctx context.Context, q queryer, start int) (int, error) {
+	used, err := usedNumbers(ctx, q)
+	if err != nil {
+		return 0, err
+	}
+	return nextFree(used, start), nil
+}
+
+func usedNumbers(ctx context.Context, q queryer) (map[int]bool, error) {
+	rows, err := q.QueryContext(ctx, `SELECT number FROM channels WHERE number IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	used := map[int]bool{}
+	for rows.Next() {
+		var n int
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		used[n] = true
+	}
+	return used, rows.Err()
+}
+
+func nextFree(used map[int]bool, start int) int {
+	n := max(start, 1)
+	for used[n] {
+		n++
+	}
+	return n
+}
+
+// setStreams replaces a channel's links. For rule-created channels, streams
+// the user removes are remembered so the rule won't link them again.
+func setStreams(ctx context.Context, tx *sql.Tx, channelID int64, ruleID *int64, ids []int64) error {
+	if len(ids) > 500 {
+		return invalid("a channel can have at most 500 streams")
+	}
+	want := make(map[int64]bool, len(ids))
+	for _, sid := range ids {
+		if want[sid] {
+			return invalid("stream %d is listed twice", sid)
+		}
+		want[sid] = true
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM streams WHERE id = ?`, sid).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			return invalid("stream %d does not exist", sid)
+		}
+	}
+	if ruleID != nil {
+		rows, err := tx.QueryContext(ctx, `SELECT stream_id FROM channel_streams WHERE channel_id = ?`, channelID)
+		if err != nil {
+			return err
+		}
+		var dropped []int64
+		for rows.Next() {
+			var sid int64
+			if err := rows.Scan(&sid); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			if !want[sid] {
+				dropped = append(dropped, sid)
+			}
+		}
+		_ = rows.Close()
+		for _, sid := range dropped {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO channel_stream_exclusions (channel_id, stream_id) VALUES (?, ?)
+				ON CONFLICT DO NOTHING`, channelID, sid); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM channel_streams WHERE channel_id = ?`, channelID); err != nil {
+		return err
+	}
+	for i, sid := range ids {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO channel_streams (channel_id, stream_id, priority) VALUES (?, ?, ?)`, channelID, sid, i); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM channel_stream_exclusions WHERE channel_id = ? AND stream_id = ?`, channelID, sid); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Delete removes a channel. A rule-created channel is remembered so the rule
+// doesn't recreate it.
+func (st *Store) Delete(ctx context.Context, id int64) error {
+	tx, err := st.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := deleteChannel(ctx, tx, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func deleteChannel(ctx context.Context, tx *sql.Tx, id int64) error {
+	var (
+		ruleID  sql.NullInt64
+		ruleKey string
+	)
+	err := tx.QueryRowContext(ctx, `SELECT rule_id, rule_key FROM channels WHERE id = ?`, id).Scan(&ruleID, &ruleKey)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if ruleID.Valid {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO sync_rule_ignores (rule_id, rule_key) VALUES (?, ?) ON CONFLICT DO NOTHING`,
+			ruleID.Int64, ruleKey); err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM channels WHERE id = ?`, id)
+	return err
+}
+
+// BulkAction is a bulk edit request.
+type BulkAction struct {
+	IDs    []int64 `json:"ids"`
+	Action string  `json:"action"` // update | delete | renumber
+	Set    Input   `json:"set"`
+	Start  int     `json:"start"`
+}
+
+// BulkResult reports how many channels changed.
+type BulkResult struct {
+	Affected int `json:"affected"`
+}
+
+// Bulk applies one action to many channels in a single transaction.
+func (st *Store) Bulk(ctx context.Context, b BulkAction) (BulkResult, error) {
+	if len(b.IDs) == 0 {
+		return BulkResult{}, invalid("ids is required")
+	}
+	if len(b.IDs) > 10000 {
+		return BulkResult{}, invalid("at most 10000 channels per bulk action")
+	}
+	tx, err := st.db.BeginTx(ctx, nil)
+	if err != nil {
+		return BulkResult{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := st.now().UTC()
+
+	switch b.Action {
+	case "delete":
+		for _, id := range b.IDs {
+			if err := deleteChannel(ctx, tx, id); err != nil && !errors.Is(err, ErrNotFound) {
+				return BulkResult{}, err
+			}
+		}
+	case "update":
+		s := b.Set
+		if s.Name != nil || s.Number != nil || s.TvgID != nil || s.StreamIDs != nil {
+			return BulkResult{}, invalid("bulk update can only set group_id, logo_url and enabled")
+		}
+		if s.GroupID == nil && s.LogoURL == nil && s.Enabled == nil {
+			return BulkResult{}, invalid("set at least one of group_id, logo_url or enabled")
+		}
+		var groupID *int64
+		if s.GroupID != nil && *s.GroupID != 0 {
+			groupID = s.GroupID
+			if err := checkGroup(ctx, tx, groupID); err != nil {
+				return BulkResult{}, err
+			}
+		}
+		if s.LogoURL != nil {
+			probe := Channel{Name: "x"}
+			if err := applyInput(&probe, Input{LogoURL: s.LogoURL}); err != nil {
+				return BulkResult{}, err
+			}
+		}
+		for _, id := range b.IDs {
+			if s.GroupID != nil {
+				if _, err := tx.ExecContext(ctx, `UPDATE channels SET group_id = ?, updated_at = ? WHERE id = ?`, groupID, now, id); err != nil {
+					return BulkResult{}, err
+				}
+			}
+			if s.LogoURL != nil {
+				if _, err := tx.ExecContext(ctx, `UPDATE channels SET logo_url = ?, updated_at = ? WHERE id = ?`, strings.TrimSpace(*s.LogoURL), now, id); err != nil {
+					return BulkResult{}, err
+				}
+			}
+			if s.Enabled != nil {
+				if _, err := tx.ExecContext(ctx, `UPDATE channels SET enabled = ?, updated_at = ? WHERE id = ?`, *s.Enabled, now, id); err != nil {
+					return BulkResult{}, err
+				}
+			}
+		}
+	case "renumber":
+		if b.Start < 1 || b.Start > 99999 {
+			return BulkResult{}, invalid("start must be 1-99999")
+		}
+		// Free the selection's numbers first, then hand out the next free
+		// numbers from start in the given order, skipping numbers used by
+		// channels outside the selection.
+		for _, id := range b.IDs {
+			if _, err := tx.ExecContext(ctx, `UPDATE channels SET number = NULL WHERE id = ?`, id); err != nil {
+				return BulkResult{}, err
+			}
+		}
+		used, err := usedNumbers(ctx, tx)
+		if err != nil {
+			return BulkResult{}, err
+		}
+		n := b.Start
+		for _, id := range b.IDs {
+			n = nextFree(used, n)
+			if n > 99999 {
+				return BulkResult{}, invalid("ran out of channel numbers")
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE channels SET number = ?, updated_at = ? WHERE id = ?`, n, now, id); err != nil {
+				return BulkResult{}, err
+			}
+			used[n] = true
+		}
+	default:
+		return BulkResult{}, invalid("action must be update, delete or renumber")
+	}
+	if err := tx.Commit(); err != nil {
+		return BulkResult{}, err
+	}
+	return BulkResult{Affected: len(b.IDs)}, nil
+}

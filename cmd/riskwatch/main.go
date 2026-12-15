@@ -15,10 +15,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Soup9x/Riskwatch/internal/channels"
 	"github.com/Soup9x/Riskwatch/internal/config"
 	"github.com/Soup9x/Riskwatch/internal/db"
 	"github.com/Soup9x/Riskwatch/internal/jobs"
 	"github.com/Soup9x/Riskwatch/internal/logging"
+	"github.com/Soup9x/Riskwatch/internal/providers"
+	"github.com/Soup9x/Riskwatch/internal/secrets"
 	"github.com/Soup9x/Riskwatch/internal/server"
 	"github.com/Soup9x/Riskwatch/internal/version"
 	"github.com/Soup9x/Riskwatch/web"
@@ -102,13 +105,35 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		return err
 	}
 
+	box, err := secrets.New(cfg.SecretKey)
+	if err != nil {
+		return err
+	}
+	if err := providers.CheckKey(ctx, conn, box, time.Now()); err != nil {
+		// Keep serving so the UI stays reachable, but make the cause obvious.
+		log.Error("RISKWATCH_SECRET_KEY does not match the key used to store provider credentials; provider refreshes will fail until the original key is restored", "err", err)
+	}
+	chans := channels.NewStore(conn, nil)
+	provs := providers.NewService(providers.Options{DB: conn, Box: box, Logger: log})
+	provs.OnChanged = func(ctx context.Context, _ int64) error {
+		res, err := chans.ApplyRules(ctx)
+		if err == nil && (res.ChannelsCreated > 0 || res.StreamsLinked > 0) {
+			log.Info("sync rules applied", "channels_created", res.ChannelsCreated, "streams_linked", res.StreamsLinked)
+		}
+		return err
+	}
+	defer provs.Close()
+
 	sched := jobs.New(log)
+	if err := sched.Add(jobs.Job{Name: "providers.refresh", Interval: time.Minute, RunOnStart: true, Run: provs.RefreshDue}); err != nil {
+		return err
+	}
 	sched.Start(ctx)
 	defer sched.Stop()
 
 	srv := &http.Server{
 		Addr:              cfg.Addr(),
-		Handler:           server.New(server.Options{Logger: log, DB: conn, UI: web.Dist()}),
+		Handler:           server.New(server.Options{Logger: log, DB: conn, UI: web.Dist(), Providers: provs, Channels: chans}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		// No WriteTimeout: stream responses are long-lived by design.

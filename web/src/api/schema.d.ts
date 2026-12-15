@@ -38,6 +38,368 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List providers */
+        get: operations["listProviders"];
+        put?: never;
+        /**
+         * Add a provider
+         * @description Credentials are encrypted with RISKWATCH_SECRET_KEY and never returned. M3U URL and Xtream providers start their first refresh immediately; an m3u_upload provider waits for an upload.
+         */
+        post: operations["createProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/providers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Get a provider */
+        get: operations["getProvider"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a provider and its streams
+         * @description Channels are kept; they lose this provider's streams.
+         */
+        delete: operations["deleteProvider"];
+        options?: never;
+        head?: never;
+        /**
+         * Update a provider
+         * @description Omitted fields are unchanged. An empty password keeps the stored one.
+         */
+        patch: operations["updateProvider"];
+        trace?: never;
+    };
+    "/providers/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a refresh in the background */
+        post: operations["refreshProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/providers/{id}/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload an M3U playlist to an m3u_upload provider */
+        post: operations["uploadProviderPlaylist"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/providers/{id}/refreshes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Recent refreshes with their diffs, newest first */
+        get: operations["listProviderRefreshes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/providers/{id}/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** The provider's group titles with stream counts */
+        get: operations["listProviderGroups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/streams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Browse provider streams */
+        get: operations["listStreams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search channels and provider streams
+         * @description Every word must match (in any order) the channel's name, number, group or tvg-id, or the raw provider name or group of one of its streams. Punctuation is ignored, so "raptors hornets" finds "NBA 01: Raptors vs Hornets".
+         */
+        get: operations["search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List channels by number, then name */
+        get: operations["listChannels"];
+        put?: never;
+        /**
+         * Create a channel
+         * @description Without a number the channel gets the lowest free one.
+         */
+        post: operations["createChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channels/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Update, delete or renumber many channels at once */
+        post: operations["bulkChannels"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channels/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Get a channel with its streams in priority order */
+        get: operations["getChannel"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a channel
+         * @description A channel created by a sync rule is remembered so the rule won't recreate it.
+         */
+        delete: operations["deleteChannel"];
+        options?: never;
+        head?: never;
+        /** Update a channel */
+        patch: operations["updateChannel"];
+        trace?: never;
+    };
+    "/channels/{id}/streams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace a channel's streams, in priority order
+         * @description Streams removed from a rule-created channel won't be re-linked by the rule.
+         */
+        put: operations["setChannelStreams"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channel-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List channel groups */
+        get: operations["listChannelGroups"];
+        put?: never;
+        /** Create a channel group */
+        post: operations["createChannelGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channel-groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a channel group (its channels become ungrouped) */
+        delete: operations["deleteChannelGroup"];
+        options?: never;
+        head?: never;
+        /** Rename or reorder a channel group */
+        patch: operations["updateChannelGroup"];
+        trace?: never;
+    };
+    "/sync-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List sync rules in the order they run */
+        get: operations["listSyncRules"];
+        put?: never;
+        /** Create a sync rule and apply all rules */
+        post: operations["createSyncRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync-rules/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dry-run a rule without saving it */
+        post: operations["previewSyncRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync-rules/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply all enabled rules now
+         * @description Rules also run after every provider refresh that changes streams.
+         */
+        post: operations["applySyncRules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync-rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Get a sync rule */
+        get: operations["getSyncRule"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a sync rule
+         * @description Channels it created are kept as manual channels.
+         */
+        delete: operations["deleteSyncRule"];
+        options?: never;
+        head?: never;
+        /** Update a sync rule and apply all rules */
+        patch: operations["updateSyncRule"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -61,6 +423,266 @@ export interface components {
             /** Format: int64 */
             uptime_seconds: number;
         };
+        Provider: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            kind: components["schemas"]["ProviderKind"];
+            enabled: boolean;
+            /** @description Host of the M3U URL or Xtream server; credentials are never returned. */
+            source_host: string;
+            /** @description Xtream username (empty for M3U). */
+            username: string;
+            user_agent: string;
+            /** @description Concurrent streams allowed; 0 = unlimited. */
+            max_connections: number;
+            /** @description 0 = manual only. */
+            refresh_interval_minutes: number;
+            /** @description Reported by the Xtream panel. */
+            account_status: string;
+            /** Format: date-time */
+            account_expires_at: string | null;
+            /** @description Reported by the Xtream panel. */
+            account_max_connections: number | null;
+            /** Format: date-time */
+            last_refresh_at: string | null;
+            /** Format: date-time */
+            last_success_at: string | null;
+            last_error: string;
+            /** @description Streams in the last known good list. */
+            stream_count: number;
+            group_count: number;
+            refreshing: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @enum {string} */
+        ProviderKind: "m3u_url" | "m3u_upload" | "xtream";
+        ProviderInput: {
+            name?: string;
+            kind?: components["schemas"]["ProviderKind"];
+            enabled?: boolean;
+            /** @description M3U URL (m3u_url only). Write-only. */
+            url?: string;
+            /** @description Xtream server, e.g. http://host:8080. Write-only. */
+            server?: string;
+            username?: string;
+            /** @description Write-only. Empty on update keeps the stored password. */
+            password?: string;
+            user_agent?: string;
+            max_connections?: number;
+            refresh_interval_minutes?: number;
+        };
+        Refresh: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            provider_id: number;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at: string;
+            /**
+             * @description ok: applied. kept: response rejected, last known good list kept. failed: fetch error.
+             * @enum {string}
+             */
+            status: "ok" | "kept" | "failed";
+            total: number;
+            added: number;
+            removed: number;
+            changed: number;
+            message: string;
+            /** @description Up to 20 stream names per change type. */
+            sample: {
+                added: string[];
+                removed: string[];
+                changed: string[];
+            };
+        };
+        ProviderGroup: {
+            name: string;
+            count: number;
+        };
+        Stream: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            provider_id: number;
+            provider_name: string;
+            /** @description The raw name exactly as the provider lists it. */
+            name: string;
+            group_title: string;
+            tvg_id: string;
+            tvg_name: string;
+            tvg_logo: string;
+            tvg_chno: string;
+            /** Format: date-time */
+            first_seen_at: string;
+            /**
+             * Format: date-time
+             * @description Set when the provider stopped listing the stream.
+             */
+            removed_at: string | null;
+            channel_count: number;
+        };
+        StreamPage: {
+            items: components["schemas"]["Stream"][];
+            total: number;
+        };
+        ChannelStream: components["schemas"]["Stream"] & {
+            /** @description 0 is tried first. */
+            priority: number;
+        };
+        Channel: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            number: number | null;
+            /** Format: int64 */
+            group_id: number | null;
+            group_name: string;
+            logo_url: string;
+            tvg_id: string;
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description The sync rule that created it.
+             */
+            rule_id: number | null;
+            stream_count: number;
+            /** @description Streams the provider still lists. */
+            active_stream_count: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description Only on GET /channels/{id} and write responses. */
+            streams?: components["schemas"]["ChannelStream"][];
+        };
+        ChannelPage: {
+            items: components["schemas"]["Channel"][];
+            total: number;
+        };
+        ChannelInput: {
+            name?: string;
+            /** @description 0 clears the number. */
+            number?: number;
+            /**
+             * Format: int64
+             * @description 0 removes the group.
+             */
+            group_id?: number;
+            logo_url?: string;
+            tvg_id?: string;
+            enabled?: boolean;
+            /** @description Streams in priority order (replaces the current list). */
+            stream_ids?: number[];
+        };
+        BulkAction: {
+            ids: number[];
+            /** @enum {string} */
+            action: "update" | "delete" | "renumber";
+            /** @description For update; only group_id, logo_url and enabled are allowed. */
+            set?: components["schemas"]["ChannelInput"];
+            /** @description For renumber; channels get the next free numbers from here, in the order of ids. */
+            start?: number;
+        };
+        ChannelGroup: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            sort_order: number;
+            channel_count: number;
+        };
+        ChannelGroupInput: {
+            name?: string;
+            sort_order?: number;
+        };
+        SyncRule: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            enabled: boolean;
+            sort_order: number;
+            /**
+             * Format: int64
+             * @description null = all providers.
+             */
+            provider_id: number | null;
+            /** @description Case-insensitive regex on the provider group. */
+            group_include: string;
+            group_exclude: string;
+            /** @description Case-insensitive regex on the raw stream name. */
+            name_include: string;
+            name_exclude: string;
+            /** @description Regex whose matches are removed to form the channel name. */
+            name_strip: string;
+            /**
+             * @description fixed: put channels in target_group_id. source: one group per provider group.
+             * @enum {string}
+             */
+            group_mode: "none" | "fixed" | "source";
+            /** Format: int64 */
+            target_group_id: number | null;
+            /** @description First number to hand out; null = lowest free. */
+            number_start: number | null;
+            /** @description Merge streams whose cleaned names match into one channel. Off keeps one channel per stream. */
+            merge_by_name: boolean;
+            channel_count: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SyncRuleInput: {
+            name?: string;
+            enabled?: boolean;
+            sort_order?: number;
+            /**
+             * Format: int64
+             * @description 0 = all providers.
+             */
+            provider_id?: number;
+            group_include?: string;
+            group_exclude?: string;
+            name_include?: string;
+            name_exclude?: string;
+            name_strip?: string;
+            /** @enum {string} */
+            group_mode?: "none" | "fixed" | "source";
+            /**
+             * Format: int64
+             * @description 0 = none.
+             */
+            target_group_id?: number;
+            /** @description 0 = lowest free. */
+            number_start?: number;
+            merge_by_name?: boolean;
+        };
+        RulePreview: {
+            matched_streams: number;
+            channel_count: number;
+            channels: {
+                name: string;
+                /** @description Up to 5 raw provider names. */
+                stream_names: string[];
+                stream_count: number;
+                exists: boolean;
+            }[];
+        };
+        ApplyResult: {
+            channels_created: number;
+            streams_linked: number;
+        };
+        SearchResult: {
+            query: string;
+            channels: components["schemas"]["Channel"][];
+            channels_total: number;
+            streams: components["schemas"]["Stream"][];
+            streams_total: number;
+        };
         Error: {
             error: {
                 /** @description Stable machine-readable code, e.g. not_found. */
@@ -69,8 +691,42 @@ export interface components {
             };
         };
     };
-    responses: never;
-    parameters: never;
+    responses: {
+        /** @description Invalid input. */
+        BadRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description Not found. */
+        NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description Conflict, e.g. a duplicate channel number, a refresh already running, or RISKWATCH_SECRET_KEY missing (code secret_key_missing). */
+        Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+    };
+    parameters: {
+        Id: number;
+        /** @description Search words; all must match, in any order, ignoring punctuation. */
+        Query: string;
+        Limit: number;
+        Offset: number;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -124,6 +780,738 @@ export interface operations {
                     "application/json": components["schemas"]["SystemInfo"];
                 };
             };
+        };
+    };
+    listProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All providers, by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Provider"][];
+                };
+            };
+        };
+    };
+    createProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderInput"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Provider"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The provider. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Provider"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderInput"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Provider"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    refreshProvider: {
+        parameters: {
+            query?: {
+                /** @description Accept a response that shrinks the list by more than 90%. */
+                force?: boolean;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started. Poll the provider's `refreshing` flag and refresh history. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "started";
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    uploadProviderPlaylist: {
+        parameters: {
+            query?: {
+                /** @description Accept a playlist that shrinks the list by more than 90%. */
+                force?: boolean;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description The recorded attempt; check `status` (ok, kept or failed). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refresh"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listProviderRefreshes: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Refresh history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Refresh"][];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listProviderGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Groups. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderGroup"][];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listStreams: {
+        parameters: {
+            query?: {
+                provider_id?: number;
+                /** @description Exact provider group title. */
+                group?: string;
+                /** @description Search words; all must match, in any order, ignoring punctuation. */
+                q?: components["parameters"]["Query"];
+                /** @description Only streams not linked to any channel. */
+                unassigned?: boolean;
+                /** @description Include streams the provider no longer lists. */
+                include_removed?: boolean;
+                limit?: components["parameters"]["Limit"];
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of streams. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreamPage"];
+                };
+            };
+        };
+    };
+    search: {
+        parameters: {
+            query?: {
+                /** @description Search words; all must match, in any order, ignoring punctuation. */
+                q?: components["parameters"]["Query"];
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matches. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResult"];
+                };
+            };
+        };
+    };
+    listChannels: {
+        parameters: {
+            query?: {
+                group_id?: number;
+                ungrouped?: boolean;
+                /** @description Search words; all must match, in any order, ignoring punctuation. */
+                q?: components["parameters"]["Query"];
+                limit?: number;
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of channels. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelPage"];
+                };
+            };
+        };
+    };
+    createChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelInput"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Channel"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    bulkChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkAction"];
+            };
+        };
+        responses: {
+            /** @description Done. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        affected: number;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    getChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The channel. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Channel"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelInput"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Channel"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    setChannelStreams: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    stream_ids: number[];
+                };
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Channel"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listChannelGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Groups in display order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelGroup"][];
+                };
+            };
+        };
+    };
+    createChannelGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelGroupInput"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelGroup"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteChannelGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateChannelGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelGroupInput"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelGroup"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listSyncRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rules. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncRule"][];
+                };
+            };
+        };
+    };
+    createSyncRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncRuleInput"];
+            };
+        };
+        responses: {
+            /** @description Created and applied. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    previewSyncRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncRuleInput"] & {
+                    /**
+                     * Format: int64
+                     * @description Preview changes to this saved rule.
+                     */
+                    rule_id?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description What the rule would produce (first 200 channels). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulePreview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    applySyncRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplyResult"];
+                };
+            };
+        };
+    };
+    getSyncRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rule. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncRule"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteSyncRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateSyncRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncRuleInput"];
+            };
+        };
+        responses: {
+            /** @description Updated and applied. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncRule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
         };
     };
 }

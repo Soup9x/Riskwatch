@@ -1,0 +1,97 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/Soup9x/Riskwatch/internal/channels"
+	"github.com/Soup9x/Riskwatch/internal/providers"
+	"github.com/Soup9x/Riskwatch/internal/secrets"
+)
+
+// maxJSONBody bounds JSON request bodies.
+const maxJSONBody = 1 << 20
+
+// decodeJSON reads a JSON body into v, rejecting unknown fields so typos in
+// field names fail loudly instead of being ignored.
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSONBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "request body is not valid JSON: "+err.Error())
+		return false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "invalid_json", "request body must be a single JSON object")
+		return false
+	}
+	return true
+}
+
+// pathID parses the {id} URL parameter.
+func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id < 1 {
+		writeError(w, http.StatusBadRequest, "invalid_id", "id must be a positive integer")
+		return 0, false
+	}
+	return id, true
+}
+
+func queryInt(r *http.Request, key string) int {
+	n, _ := strconv.Atoi(r.URL.Query().Get(key))
+	return n
+}
+
+func queryInt64(r *http.Request, key string) int64 {
+	n, _ := strconv.ParseInt(r.URL.Query().Get(key), 10, 64)
+	return n
+}
+
+func queryBool(r *http.Request, key string) bool {
+	b, _ := strconv.ParseBool(r.URL.Query().Get(key))
+	return b
+}
+
+// writeDomainError maps package errors to HTTP responses.
+func (s *server) writeDomainError(w http.ResponseWriter, r *http.Request, err error) {
+	var (
+		pv *providers.ValidationError
+		cv *channels.ValidationError
+	)
+	switch {
+	case errors.As(err, &pv):
+		writeError(w, http.StatusBadRequest, "invalid", pv.Msg)
+	case errors.As(err, &cv):
+		writeError(w, http.StatusBadRequest, "invalid", cv.Msg)
+	case errors.Is(err, providers.ErrNotFound), errors.Is(err, channels.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, channels.ErrConflict):
+		writeError(w, http.StatusConflict, "conflict", err.Error())
+	case errors.Is(err, providers.ErrAlreadyRefreshing):
+		writeError(w, http.StatusConflict, "refresh_running", err.Error())
+	case errors.Is(err, secrets.ErrNoKey):
+		writeError(w, http.StatusConflict, "secret_key_missing", err.Error())
+	case errors.Is(err, secrets.ErrDecrypt):
+		writeError(w, http.StatusConflict, "secret_key_mismatch", err.Error())
+	default:
+		s.log.Error("api error", "method", r.Method, "path", r.URL.Path, "err", err)
+		writeError(w, http.StatusInternalServerError, "internal", "internal error")
+	}
+}
+
+// page is the envelope for paginated lists.
+type page[T any] struct {
+	Items []T `json:"items"`
+	Total int `json:"total"`
+}
+
+func notConfigured(w http.ResponseWriter, what string) {
+	writeError(w, http.StatusServiceUnavailable, "unavailable", fmt.Sprintf("%s is not configured", what))
+}

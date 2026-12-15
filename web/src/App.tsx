@@ -1,6 +1,10 @@
 import { Route, Routes } from "react-router";
 import Layout from "./components/Layout";
+import ChannelsPage from "./pages/Channels";
 import Placeholder from "./pages/Placeholder";
+import ProvidersPage from "./pages/Providers";
+import RulesPage from "./pages/Rules";
+import SearchPage from "./pages/Search";
 import SystemPage from "./pages/System";
 
 export default function App() {
@@ -17,12 +21,10 @@ export default function App() {
             />
           }
         />
-        <Route
-          path="channels"
-          element={
-            <Placeholder title="Channels" milestone="M1" text="Providers, channel groups, rules and numbering." />
-          }
-        />
+        <Route path="search" element={<SearchPage />} />
+        <Route path="channels" element={<ChannelsPage />} />
+        <Route path="channels/rules" element={<RulesPage />} />
+        <Route path="providers" element={<ProvidersPage />} />
         <Route
           path="guide"
           element={<Placeholder title="Guide" milestone="M2" text="XMLTV sources, EPG matching and overrides." />}

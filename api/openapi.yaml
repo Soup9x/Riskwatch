@@ -11,6 +11,14 @@ servers:
 tags:
   - name: system
     description: Health and build information.
+  - name: providers
+    description: Stream sources (M3U URL, uploaded M3U, Xtream Codes) and their streams.
+  - name: channels
+    description: Channels, channel groups and multi-stream links.
+  - name: rules
+    description: Auto-sync rules that turn provider streams into channels.
+  - name: search
+    description: Free-text search across channels and provider streams.
 paths:
   /health:
     get:
@@ -42,7 +50,548 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SystemInfo"
+  /providers:
+    get:
+      operationId: listProviders
+      tags: [providers]
+      summary: List providers
+      responses:
+        "200":
+          description: All providers, by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Provider" }
+    post:
+      operationId: createProvider
+      tags: [providers]
+      summary: Add a provider
+      description: >
+        Credentials are encrypted with RISKWATCH_SECRET_KEY and never returned.
+        M3U URL and Xtream providers start their first refresh immediately;
+        an m3u_upload provider waits for an upload.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProviderInput" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Provider" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /providers/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getProvider
+      tags: [providers]
+      summary: Get a provider
+      responses:
+        "200":
+          description: The provider.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Provider" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateProvider
+      tags: [providers]
+      summary: Update a provider
+      description: Omitted fields are unchanged. An empty password keeps the stored one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProviderInput" }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Provider" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteProvider
+      tags: [providers]
+      summary: Delete a provider and its streams
+      description: Channels are kept; they lose this provider's streams.
+      responses:
+        "204": { description: Deleted. }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /providers/{id}/refresh:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: refreshProvider
+      tags: [providers]
+      summary: Start a refresh in the background
+      parameters:
+        - name: force
+          in: query
+          description: Accept a response that shrinks the list by more than 90%.
+          schema: { type: boolean }
+      responses:
+        "202":
+          description: Started. Poll the provider's `refreshing` flag and refresh history.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [started] }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /providers/{id}/upload:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: uploadProviderPlaylist
+      tags: [providers]
+      summary: Upload an M3U playlist to an m3u_upload provider
+      parameters:
+        - name: force
+          in: query
+          description: Accept a playlist that shrinks the list by more than 90%.
+          schema: { type: boolean }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: The recorded attempt; check `status` (ok, kept or failed).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Refresh" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /providers/{id}/refreshes:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: listProviderRefreshes
+      tags: [providers]
+      summary: Recent refreshes with their diffs, newest first
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "200":
+          description: Refresh history.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Refresh" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /providers/{id}/groups:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: listProviderGroups
+      tags: [providers]
+      summary: The provider's group titles with stream counts
+      responses:
+        "200":
+          description: Groups.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ProviderGroup" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /streams:
+    get:
+      operationId: listStreams
+      tags: [providers]
+      summary: Browse provider streams
+      parameters:
+        - name: provider_id
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: group
+          in: query
+          description: Exact provider group title.
+          schema: { type: string }
+        - $ref: "#/components/parameters/Query"
+        - name: unassigned
+          in: query
+          description: Only streams not linked to any channel.
+          schema: { type: boolean }
+        - name: include_removed
+          in: query
+          description: Include streams the provider no longer lists.
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: A page of streams.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StreamPage" }
+  /search:
+    get:
+      operationId: search
+      tags: [search]
+      summary: Search channels and provider streams
+      description: >
+        Every word must match (in any order) the channel's name, number, group or
+        tvg-id, or the raw provider name or group of one of its streams.
+        Punctuation is ignored, so "raptors hornets" finds "NBA 01: Raptors vs Hornets".
+      parameters:
+        - $ref: "#/components/parameters/Query"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: Matches.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SearchResult" }
+  /channels:
+    get:
+      operationId: listChannels
+      tags: [channels]
+      summary: List channels by number, then name
+      parameters:
+        - name: group_id
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: ungrouped
+          in: query
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Query"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 200 }
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: A page of channels.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChannelPage" }
+    post:
+      operationId: createChannel
+      tags: [channels]
+      summary: Create a channel
+      description: Without a number the channel gets the lowest free one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChannelInput" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Channel" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /channels/bulk:
+    post:
+      operationId: bulkChannels
+      tags: [channels]
+      summary: Update, delete or renumber many channels at once
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BulkAction" }
+      responses:
+        "200":
+          description: Done.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [affected]
+                properties:
+                  affected: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /channels/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getChannel
+      tags: [channels]
+      summary: Get a channel with its streams in priority order
+      responses:
+        "200":
+          description: The channel.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Channel" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateChannel
+      tags: [channels]
+      summary: Update a channel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChannelInput" }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Channel" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      operationId: deleteChannel
+      tags: [channels]
+      summary: Delete a channel
+      description: A channel created by a sync rule is remembered so the rule won't recreate it.
+      responses:
+        "204": { description: Deleted. }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /channels/{id}/streams:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      operationId: setChannelStreams
+      tags: [channels]
+      summary: Replace a channel's streams, in priority order
+      description: Streams removed from a rule-created channel won't be re-linked by the rule.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stream_ids]
+              additionalProperties: false
+              properties:
+                stream_ids:
+                  type: array
+                  items: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Channel" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /channel-groups:
+    get:
+      operationId: listChannelGroups
+      tags: [channels]
+      summary: List channel groups
+      responses:
+        "200":
+          description: Groups in display order.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ChannelGroup" }
+    post:
+      operationId: createChannelGroup
+      tags: [channels]
+      summary: Create a channel group
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChannelGroupInput" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChannelGroup" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /channel-groups/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    patch:
+      operationId: updateChannelGroup
+      tags: [channels]
+      summary: Rename or reorder a channel group
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChannelGroupInput" }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChannelGroup" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      operationId: deleteChannelGroup
+      tags: [channels]
+      summary: Delete a channel group (its channels become ungrouped)
+      responses:
+        "204": { description: Deleted. }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /sync-rules:
+    get:
+      operationId: listSyncRules
+      tags: [rules]
+      summary: List sync rules in the order they run
+      responses:
+        "200":
+          description: Rules.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SyncRule" }
+    post:
+      operationId: createSyncRule
+      tags: [rules]
+      summary: Create a sync rule and apply all rules
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SyncRuleInput" }
+      responses:
+        "201":
+          description: Created and applied.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SyncRule" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /sync-rules/preview:
+    post:
+      operationId: previewSyncRule
+      tags: [rules]
+      summary: Dry-run a rule without saving it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/SyncRuleInput"
+                - type: object
+                  properties:
+                    rule_id:
+                      type: integer
+                      format: int64
+                      description: Preview changes to this saved rule.
+      responses:
+        "200":
+          description: What the rule would produce (first 200 channels).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RulePreview" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /sync-rules/apply:
+    post:
+      operationId: applySyncRules
+      tags: [rules]
+      summary: Apply all enabled rules now
+      description: Rules also run after every provider refresh that changes streams.
+      responses:
+        "200":
+          description: Summary.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApplyResult" }
+  /sync-rules/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getSyncRule
+      tags: [rules]
+      summary: Get a sync rule
+      responses:
+        "200":
+          description: The rule.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SyncRule" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateSyncRule
+      tags: [rules]
+      summary: Update a sync rule and apply all rules
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SyncRuleInput" }
+      responses:
+        "200":
+          description: Updated and applied.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SyncRule" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteSyncRule
+      tags: [rules]
+      summary: Delete a sync rule
+      description: Channels it created are kept as manual channels.
+      responses:
+        "204": { description: Deleted. }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64, minimum: 1 }
+    Query:
+      name: q
+      in: query
+      description: Search words; all must match, in any order, ignoring punctuation.
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+    Offset:
+      name: offset
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+  responses:
+    BadRequest:
+      description: Invalid input.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Not found.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: >
+        Conflict, e.g. a duplicate channel number, a refresh already running, or
+        RISKWATCH_SECRET_KEY missing (code secret_key_missing).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
   schemas:
     Health:
       type: object
@@ -75,6 +624,258 @@ components:
         uptime_seconds:
           type: integer
           format: int64
+    Provider:
+      type: object
+      required: [id, name, kind, enabled, source_host, username, user_agent, max_connections, refresh_interval_minutes,
+        account_status, account_expires_at, account_max_connections, last_refresh_at, last_success_at, last_error,
+        stream_count, group_count, refreshing, created_at, updated_at]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        kind: { $ref: "#/components/schemas/ProviderKind" }
+        enabled: { type: boolean }
+        source_host:
+          type: string
+          description: Host of the M3U URL or Xtream server; credentials are never returned.
+        username: { type: string, description: Xtream username (empty for M3U). }
+        user_agent: { type: string }
+        max_connections: { type: integer, description: "Concurrent streams allowed; 0 = unlimited." }
+        refresh_interval_minutes: { type: integer, description: "0 = manual only." }
+        account_status: { type: string, description: Reported by the Xtream panel. }
+        account_expires_at: { type: [string, "null"], format: date-time }
+        account_max_connections: { type: [integer, "null"], description: Reported by the Xtream panel. }
+        last_refresh_at: { type: [string, "null"], format: date-time }
+        last_success_at: { type: [string, "null"], format: date-time }
+        last_error: { type: string }
+        stream_count: { type: integer, description: Streams in the last known good list. }
+        group_count: { type: integer }
+        refreshing: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ProviderKind:
+      type: string
+      enum: [m3u_url, m3u_upload, xtream]
+    ProviderInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, maxLength: 100 }
+        kind: { $ref: "#/components/schemas/ProviderKind" }
+        enabled: { type: boolean }
+        url: { type: string, description: M3U URL (m3u_url only). Write-only. }
+        server: { type: string, description: "Xtream server, e.g. http://host:8080. Write-only." }
+        username: { type: string }
+        password: { type: string, description: Write-only. Empty on update keeps the stored password. }
+        user_agent: { type: string }
+        max_connections: { type: integer, minimum: 0, maximum: 1000 }
+        refresh_interval_minutes: { type: integer, minimum: 0, maximum: 10080 }
+    Refresh:
+      type: object
+      required: [id, provider_id, started_at, finished_at, status, total, added, removed, changed, message, sample]
+      properties:
+        id: { type: integer, format: int64 }
+        provider_id: { type: integer, format: int64 }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        status:
+          type: string
+          enum: [ok, kept, failed]
+          description: "ok: applied. kept: response rejected, last known good list kept. failed: fetch error."
+        total: { type: integer }
+        added: { type: integer }
+        removed: { type: integer }
+        changed: { type: integer }
+        message: { type: string }
+        sample:
+          type: object
+          required: [added, removed, changed]
+          description: Up to 20 stream names per change type.
+          properties:
+            added: { type: array, items: { type: string } }
+            removed: { type: array, items: { type: string } }
+            changed: { type: array, items: { type: string } }
+    ProviderGroup:
+      type: object
+      required: [name, count]
+      properties:
+        name: { type: string }
+        count: { type: integer }
+    Stream:
+      type: object
+      required: [id, provider_id, provider_name, name, group_title, tvg_id, tvg_name, tvg_logo, tvg_chno, first_seen_at, removed_at, channel_count]
+      properties:
+        id: { type: integer, format: int64 }
+        provider_id: { type: integer, format: int64 }
+        provider_name: { type: string }
+        name: { type: string, description: The raw name exactly as the provider lists it. }
+        group_title: { type: string }
+        tvg_id: { type: string }
+        tvg_name: { type: string }
+        tvg_logo: { type: string }
+        tvg_chno: { type: string }
+        first_seen_at: { type: string, format: date-time }
+        removed_at:
+          type: [string, "null"]
+          format: date-time
+          description: Set when the provider stopped listing the stream.
+        channel_count: { type: integer }
+    StreamPage:
+      type: object
+      required: [items, total]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Stream" } }
+        total: { type: integer }
+    ChannelStream:
+      allOf:
+        - $ref: "#/components/schemas/Stream"
+        - type: object
+          required: [priority]
+          properties:
+            priority: { type: integer, description: 0 is tried first. }
+    Channel:
+      type: object
+      required: [id, name, number, group_id, group_name, logo_url, tvg_id, enabled, rule_id, stream_count, active_stream_count, created_at, updated_at]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        number: { type: [integer, "null"] }
+        group_id: { type: [integer, "null"], format: int64 }
+        group_name: { type: string }
+        logo_url: { type: string }
+        tvg_id: { type: string }
+        enabled: { type: boolean }
+        rule_id: { type: [integer, "null"], format: int64, description: The sync rule that created it. }
+        stream_count: { type: integer }
+        active_stream_count: { type: integer, description: Streams the provider still lists. }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        streams:
+          type: array
+          description: Only on GET /channels/{id} and write responses.
+          items: { $ref: "#/components/schemas/ChannelStream" }
+    ChannelPage:
+      type: object
+      required: [items, total]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Channel" } }
+        total: { type: integer }
+    ChannelInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, maxLength: 200 }
+        number: { type: integer, minimum: 0, maximum: 99999, description: "0 clears the number." }
+        group_id: { type: integer, format: int64, description: "0 removes the group." }
+        logo_url: { type: string }
+        tvg_id: { type: string }
+        enabled: { type: boolean }
+        stream_ids:
+          type: array
+          description: Streams in priority order (replaces the current list).
+          items: { type: integer, format: int64 }
+    BulkAction:
+      type: object
+      additionalProperties: false
+      required: [ids, action]
+      properties:
+        ids:
+          type: array
+          items: { type: integer, format: int64 }
+        action: { type: string, enum: [update, delete, renumber] }
+        set:
+          $ref: "#/components/schemas/ChannelInput"
+          description: For update; only group_id, logo_url and enabled are allowed.
+        start:
+          type: integer
+          description: For renumber; channels get the next free numbers from here, in the order of ids.
+    ChannelGroup:
+      type: object
+      required: [id, name, sort_order, channel_count]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        sort_order: { type: integer }
+        channel_count: { type: integer }
+    ChannelGroupInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, maxLength: 100 }
+        sort_order: { type: integer }
+    SyncRule:
+      type: object
+      required: [id, name, enabled, sort_order, provider_id, group_include, group_exclude, name_include, name_exclude,
+        name_strip, group_mode, target_group_id, number_start, merge_by_name, channel_count, created_at, updated_at]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        enabled: { type: boolean }
+        sort_order: { type: integer }
+        provider_id: { type: [integer, "null"], format: int64, description: "null = all providers." }
+        group_include: { type: string, description: Case-insensitive regex on the provider group. }
+        group_exclude: { type: string }
+        name_include: { type: string, description: Case-insensitive regex on the raw stream name. }
+        name_exclude: { type: string }
+        name_strip: { type: string, description: Regex whose matches are removed to form the channel name. }
+        group_mode:
+          type: string
+          enum: [none, fixed, source]
+          description: "fixed: put channels in target_group_id. source: one group per provider group."
+        target_group_id: { type: [integer, "null"], format: int64 }
+        number_start: { type: [integer, "null"], description: "First number to hand out; null = lowest free." }
+        merge_by_name:
+          type: boolean
+          description: Merge streams whose cleaned names match into one channel. Off keeps one channel per stream.
+        channel_count: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    SyncRuleInput:
+      type: object
+      properties:
+        name: { type: string, maxLength: 100 }
+        enabled: { type: boolean }
+        sort_order: { type: integer }
+        provider_id: { type: integer, format: int64, description: "0 = all providers." }
+        group_include: { type: string }
+        group_exclude: { type: string }
+        name_include: { type: string }
+        name_exclude: { type: string }
+        name_strip: { type: string }
+        group_mode: { type: string, enum: [none, fixed, source] }
+        target_group_id: { type: integer, format: int64, description: "0 = none." }
+        number_start: { type: integer, minimum: 0, maximum: 99999, description: "0 = lowest free." }
+        merge_by_name: { type: boolean }
+    RulePreview:
+      type: object
+      required: [matched_streams, channel_count, channels]
+      properties:
+        matched_streams: { type: integer }
+        channel_count: { type: integer }
+        channels:
+          type: array
+          items:
+            type: object
+            required: [name, stream_names, stream_count, exists]
+            properties:
+              name: { type: string }
+              stream_names: { type: array, items: { type: string }, description: Up to 5 raw provider names. }
+              stream_count: { type: integer }
+              exists: { type: boolean }
+    ApplyResult:
+      type: object
+      required: [channels_created, streams_linked]
+      properties:
+        channels_created: { type: integer }
+        streams_linked: { type: integer }
+    SearchResult:
+      type: object
+      required: [query, channels, channels_total, streams, streams_total]
+      properties:
+        query: { type: string }
+        channels: { type: array, items: { $ref: "#/components/schemas/Channel" } }
+        channels_total: { type: integer }
+        streams: { type: array, items: { $ref: "#/components/schemas/Stream" } }
+        streams_total: { type: integer }
     Error:
       type: object
       required: [error]
