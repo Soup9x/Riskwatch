@@ -27,8 +27,27 @@ RUN CGO_ENABLED=0 go build -trimpath \
       -o /out/riskwatch ./cmd/riskwatch \
  && mkdir -p /out/data
 
-# ---- 3. Runtime: distroless static, non-root ----------------------------
-FROM gcr.io/distroless/static-debian12:nonroot
+# ---- 3a. Optional runtime with FFmpeg (transcoding presets) -------------
+# Build with: docker build --target ffmpeg -t riskwatch:local-ffmpeg .
+# Alpine's FFmpeg includes libx264 and the AAC encoder the presets use.
+FROM alpine:3 AS ffmpeg
+RUN apk add --no-cache ffmpeg ca-certificates tzdata \
+ && addgroup -S -g 65532 nonroot && adduser -S -D -H -u 65532 -G nonroot nonroot
+COPY --from=build /out/riskwatch /usr/local/bin/riskwatch
+COPY --from=build --chown=65532:65532 /out/data /data
+ENV RISKWATCH_DATA_DIR=/data \
+    RISKWATCH_PORT=9191
+VOLUME ["/data"]
+EXPOSE 9191
+USER 65532:65532
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["/usr/local/bin/riskwatch", "healthcheck"]
+ENTRYPOINT ["/usr/local/bin/riskwatch"]
+CMD ["serve"]
+
+# ---- 3b. Default runtime: distroless static, non-root, no FFmpeg ---------
+# Last stage, so a plain `docker build` produces it.
+FROM gcr.io/distroless/static-debian12:nonroot AS default
 COPY --from=build /out/riskwatch /usr/local/bin/riskwatch
 COPY --from=build --chown=65532:65532 /out/data /data
 ENV RISKWATCH_DATA_DIR=/data \

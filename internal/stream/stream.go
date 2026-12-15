@@ -16,11 +16,13 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os/exec"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/Soup9x/Riskwatch/internal/events"
+	"github.com/Soup9x/Riskwatch/internal/transcode"
 )
 
 // Source is one upstream candidate of a channel.
@@ -48,6 +50,9 @@ type Viewer struct {
 	ClientIP   string
 	UserAgent  string
 	Output     string // which output the request came through (m3u, xtream, hdhr, ui, browser)
+	// Preset names an FFmpeg preset (see package transcode); "" plays the
+	// original stream.
+	Preset string
 }
 
 // Errors returned by Open.
@@ -58,6 +63,10 @@ var (
 	ErrUserLimit     = errors.New("you are already watching as many streams as your account allows")
 	ErrUnavailable   = errors.New("no stream of this channel could be opened")
 	ErrStopped       = errors.New("stream stopped")
+
+	ErrTranscodeOff   = errors.New("transcoding is not available on this server")
+	ErrUnknownPreset  = errors.New("unknown transcoding preset")
+	ErrTranscodeLimit = errors.New("the server is already transcoding as many channels as allowed")
 )
 
 // Options configure a Manager. Zero durations get defaults.
@@ -76,6 +85,19 @@ type Options struct {
 	// ChunkSize and BufferChunks size each relay's ring buffer.
 	ChunkSize    int
 	BufferChunks int
+	// FFmpeg is the detected FFmpeg (zero value: transcoding off).
+	FFmpeg transcode.Info
+	// MaxTranscodes limits concurrent FFmpeg processes; it is read on every
+	// new transcode so settings apply at once. Nil or <= 0 means unlimited.
+	MaxTranscodes func() int
+	// Command starts FFmpeg (tests replace it).
+	Command func(ctx context.Context, path string, args []string) *exec.Cmd
+}
+
+// relayKey identifies a relay: a channel, transcoded or not.
+type relayKey struct {
+	channel int64
+	preset  string
 }
 
 // Manager owns all relays.
@@ -84,8 +106,8 @@ type Manager struct {
 	log *slog.Logger
 
 	mu         sync.Mutex
-	relays     map[int64]*relay // by channel id
-	used       map[int64]int    // provider id -> open upstream connections
+	relays     map[relayKey]*relay
+	used       map[int64]int // provider id -> open upstream connections
 	viewers    map[int64]*viewer
 	nextViewer int64
 
@@ -117,12 +139,17 @@ func NewManager(opt Options) *Manager {
 	if opt.HTTP == nil {
 		opt.HTTP = NewClient()
 	}
+	if opt.Command == nil {
+		opt.Command = func(ctx context.Context, path string, args []string) *exec.Cmd {
+			return exec.CommandContext(ctx, path, args...) //nolint:gosec // FFmpeg found at start-up; args are fixed presets
+		}
+	}
 	log := opt.Logger
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Manager{opt: opt, log: log, relays: map[int64]*relay{}, used: map[int64]int{},
+	return &Manager{opt: opt, log: log, relays: map[relayKey]*relay{}, used: map[int64]int{},
 		viewers: map[int64]*viewer{}, ctx: ctx, cancel: cancel}
 }
 
@@ -140,6 +167,8 @@ type viewer struct {
 	bytes   atomic.Int64
 	kick    chan struct{}
 	kicked  sync.Once
+	// internal viewers are transcoders reading a channel's original relay.
+	internal bool
 }
 
 func (vw *viewer) stop() { vw.kicked.Do(func() { close(vw.kick) }) }
@@ -148,6 +177,7 @@ func (vw *viewer) stop() { vw.kicked.Do(func() { close(vw.kick) }) }
 type relay struct {
 	m         *Manager
 	channelID int64
+	preset    string // "" for the original stream
 	name      string
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -172,6 +202,8 @@ type relay struct {
 	ready    chan struct{}
 	gotReady bool
 }
+
+func (r *relay) key() relayKey { return relayKey{r.channelID, r.preset} }
 
 func (r *relay) first() uint64 {
 	n := uint64(len(r.chunks))
@@ -234,11 +266,46 @@ func (m *Manager) Open(ctx context.Context, channelID int64, v Viewer) (*Subscri
 		return nil, ErrUserLimit
 	}
 	m.mu.Unlock()
+	if v.Preset == transcode.Original {
+		v.Preset = ""
+	}
+	if v.Preset != "" {
+		p, ok := transcode.Get(v.Preset)
+		if !ok {
+			return nil, ErrUnknownPreset
+		}
+		if !m.opt.FFmpeg.Supports(p) {
+			return nil, ErrTranscodeOff
+		}
+	}
 
-	vw, err := m.join(ctx, channelID, v)
+	vw, err := m.join(ctx, relayKey{channelID, v.Preset}, v, false)
 	if err != nil {
 		return nil, err
 	}
+	sub, err := m.subscribe(ctx, vw)
+	if err != nil {
+		return nil, err
+	}
+	r := vw.relay
+	m.mu.Lock()
+	src := r.current
+	m.mu.Unlock()
+	data := map[string]any{"user_id": v.UserID, "username": v.Username, "channel_id": channelID, "channel": r.name,
+		"client_ip": v.ClientIP, "output": v.Output, "viewer_id": vw.id}
+	if v.Preset != "" {
+		data["preset"] = v.Preset
+	}
+	if src != nil {
+		data["provider_id"], data["provider"], data["stream"] = src.ProviderID, src.ProviderName, src.StreamName
+	}
+	m.publish(events.Event{Type: events.StreamStarted, Message: fmt.Sprintf("%s started watching %s", v.Username, r.name), Data: data})
+	return sub, nil
+}
+
+// subscribe waits until the viewer's relay has data, so callers can still
+// answer with an error status if nothing plays.
+func (m *Manager) subscribe(ctx context.Context, vw *viewer) (*Subscription, error) {
 	r := vw.relay
 
 	timer := time.NewTimer(m.opt.StartTimeout)
@@ -266,33 +333,28 @@ func (m *Manager) Open(ctx context.Context, channelID int64, v Viewer) (*Subscri
 		}
 		return nil, ErrUnavailable
 	}
-	m.mu.Lock()
-	src := r.current
-	m.mu.Unlock()
-	data := map[string]any{"user_id": v.UserID, "username": v.Username, "channel_id": channelID, "channel": r.name,
-		"client_ip": v.ClientIP, "output": v.Output, "viewer_id": vw.id}
-	if src != nil {
-		data["provider_id"], data["provider"], data["stream"] = src.ProviderID, src.ProviderName, src.StreamName
-	}
-	m.publish(events.Event{Type: events.StreamStarted, Message: fmt.Sprintf("%s started watching %s", v.Username, r.name), Data: data})
 	return sub, nil
 }
 
 // join registers a viewer on the channel's relay, starting one if needed.
-func (m *Manager) join(ctx context.Context, channelID int64, v Viewer) (*viewer, error) {
+func (m *Manager) join(ctx context.Context, key relayKey, v Viewer, internal bool) (*viewer, error) {
 	var (
 		name    string
 		sources []Source
 	)
 	for attempt := 0; attempt < 3; attempt++ {
 		m.mu.Lock()
-		r := m.relays[channelID]
+		r := m.relays[key]
 		if r == nil && sources != nil {
-			r = m.newRelayLocked(channelID, name, sources)
+			if key.preset != "" && !m.transcodeSlotLocked() {
+				m.mu.Unlock()
+				return nil, ErrTranscodeLimit
+			}
+			r = m.newRelayLocked(key, name, sources)
 		}
 		if r != nil && !r.stopped {
 			m.nextViewer++
-			vw := &viewer{id: m.nextViewer, v: v, relay: r, started: m.opt.Now().UTC(), kick: make(chan struct{})}
+			vw := &viewer{id: m.nextViewer, v: v, relay: r, started: m.opt.Now().UTC(), kick: make(chan struct{}), internal: internal}
 			m.viewers[vw.id] = vw
 			r.viewers++
 			if r.linger != nil {
@@ -305,7 +367,7 @@ func (m *Manager) join(ctx context.Context, channelID int64, v Viewer) (*viewer,
 		m.mu.Unlock()
 		if sources == nil {
 			var err error
-			if name, sources, err = m.opt.Resolver.ChannelSources(ctx, channelID); err != nil {
+			if name, sources, err = m.opt.Resolver.ChannelSources(ctx, key.channel); err != nil {
 				return nil, err
 			}
 			if len(sources) == 0 {
@@ -326,21 +388,56 @@ func (m *Manager) userStreamsLocked(userID int64) int {
 	return n
 }
 
-func (m *Manager) newRelayLocked(channelID int64, name string, sources []Source) *relay {
+// transcodeSlotLocked reports whether another FFmpeg may start, stopping a
+// lingering transcode without viewers to make room if needed.
+func (m *Manager) transcodeSlotLocked() bool {
+	limit := 0
+	if m.opt.MaxTranscodes != nil {
+		limit = m.opt.MaxTranscodes()
+	}
+	if limit <= 0 {
+		return true
+	}
+	n := 0
+	var idle *relay
+	for k, r := range m.relays {
+		if k.preset != "" {
+			n++
+			if r.viewers <= 0 {
+				idle = r
+			}
+		}
+	}
+	if n < limit {
+		return true
+	}
+	if idle != nil {
+		m.stopLocked(idle)
+		return true
+	}
+	return false
+}
+
+func (m *Manager) newRelayLocked(key relayKey, name string, sources []Source) *relay {
 	ctx, cancel := context.WithCancel(m.ctx)
-	r := &relay{m: m, channelID: channelID, name: name, ctx: ctx, cancel: cancel, started: m.opt.Now().UTC(),
+	r := &relay{m: m, channelID: key.channel, preset: key.preset, name: name, ctx: ctx, cancel: cancel, started: m.opt.Now().UTC(),
 		chunks: make([][]byte, m.opt.BufferChunks), wake: make(chan struct{}), ready: make(chan struct{})}
-	m.relays[channelID] = r
+	m.relays[key] = r
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
-		err := r.run(sources)
+		var err error
+		if key.preset != "" {
+			err = r.runTranscode(sources)
+		} else {
+			err = r.run(sources)
+		}
 		r.finish(err)
 		m.mu.Lock()
 		m.releaseLocked(r)
 		r.stopped = true
-		if m.relays[channelID] == r {
-			delete(m.relays, channelID)
+		if m.relays[key] == r {
+			delete(m.relays, key)
 		}
 		m.mu.Unlock()
 		cancel()
@@ -351,8 +448,8 @@ func (m *Manager) newRelayLocked(channelID int64, name string, sources []Source)
 // stopLocked ends a relay; its goroutine cleans up.
 func (m *Manager) stopLocked(r *relay) {
 	r.stopped = true
-	if m.relays[r.channelID] == r {
-		delete(m.relays, r.channelID)
+	if k := r.key(); m.relays[k] == r {
+		delete(m.relays, k)
 	}
 	m.releaseLocked(r)
 	r.cancel()
@@ -567,7 +664,7 @@ func (s *Subscription) Close() {
 			})
 		}
 		m.mu.Unlock()
-		if s.vw.bytes.Load() > 0 {
+		if s.vw.bytes.Load() > 0 && !s.vw.internal {
 			v := s.vw.v
 			m.publish(events.Event{Type: events.StreamStopped,
 				Message: fmt.Sprintf("%s stopped watching %s", v.Username, r.name),
@@ -623,6 +720,7 @@ type ActiveViewer struct {
 type ActiveStream struct {
 	ChannelID    int64          `json:"channel_id"`
 	ChannelName  string         `json:"channel_name"`
+	Preset       string         `json:"preset"`
 	StreamID     int64          `json:"stream_id"`
 	StreamName   string         `json:"stream_name"`
 	ProviderID   int64          `json:"provider_id"`
@@ -641,12 +739,15 @@ func (m *Manager) Snapshot() ([]ActiveStream, map[int64]int) {
 	defer m.mu.Unlock()
 	byRelay := map[*relay][]ActiveViewer{}
 	for _, vw := range m.viewers {
+		if vw.internal {
+			continue
+		}
 		byRelay[vw.relay] = append(byRelay[vw.relay], ActiveViewer{ID: vw.id, UserID: vw.v.UserID, Username: vw.v.Username,
 			ClientIP: vw.v.ClientIP, UserAgent: vw.v.UserAgent, Output: vw.v.Output, StartedAt: vw.started, BytesOut: vw.bytes.Load()})
 	}
 	out := []ActiveStream{}
 	for _, r := range m.relays {
-		a := ActiveStream{ChannelID: r.channelID, ChannelName: r.name, StartedAt: r.started, BytesIn: r.bytesIn.Load(),
+		a := ActiveStream{ChannelID: r.channelID, ChannelName: r.name, Preset: r.preset, StartedAt: r.started, BytesIn: r.bytesIn.Load(),
 			Failovers: r.failovers, Lingering: r.viewers <= 0, Viewers: byRelay[r]}
 		if a.Viewers == nil {
 			a.Viewers = []ActiveViewer{}

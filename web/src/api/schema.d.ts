@@ -294,7 +294,7 @@ export interface paths {
         };
         /**
          * Play a channel live in the browser
-         * @description Streams the channel as live MPEG-TS for the built-in web player (which remuxes it in the browser, so no FFmpeg is needed). It goes through the shared-connection proxy, so failover, provider limits and the caller's stream limit apply, and the viewer shows on the dashboard as output "browser". The response lasts as long as playback; it has no timeout. Any signed-in user may watch. Nothing is ever recorded.
+         * @description Streams the channel as live MPEG-TS for the built-in web player (which remuxes it in the browser, so no FFmpeg is needed). It goes through the shared-connection proxy, so failover, provider limits and the caller's stream limit apply, and the viewer shows on the dashboard as output "browser". The response lasts as long as playback; it has no timeout. Any signed-in user may watch. Nothing is ever recorded. With ?preset= (see GET /transcode) the stream goes through FFmpeg first, e.g. "browser" for MPEG-2 channels; one FFmpeg per channel and preset is shared by everyone watching it.
          */
         get: operations["watchChannel"];
         put?: never;
@@ -760,6 +760,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/transcode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** FFmpeg status, presets and transcoding settings */
+        get: operations["getTranscode"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change transcoding settings (admins) */
+        patch: operations["updateTranscode"];
+        trace?: never;
+    };
     "/me/outputs": {
         parameters: {
             query?: never;
@@ -929,6 +947,87 @@ export interface paths {
         post?: never;
         /** Disconnect one viewer */
         delete: operations["disconnectViewer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/topics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Topics a destination can subscribe to */
+        get: operations["listNotificationTopics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/destinations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List notification destinations */
+        get: operations["listNotificationDestinations"];
+        put?: never;
+        /** Add a notification destination */
+        post: operations["createNotificationDestination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/destinations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Get a notification destination */
+        get: operations["getNotificationDestination"];
+        put?: never;
+        post?: never;
+        /** Delete a notification destination */
+        delete: operations["deleteNotificationDestination"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a notification destination
+         * @description Omitted fields are kept, including the write-only URL, token and secret.
+         */
+        patch: operations["updateNotificationDestination"];
+        trace?: never;
+    };
+    "/notifications/destinations/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test notification now
+         * @description Ignores topics, dedup and the rate limit. The outcome is also stored as last_sent_at / last_error.
+         */
+        post: operations["testNotificationDestination"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1121,7 +1220,7 @@ export interface paths {
         };
         /**
          * Play one feed of a scheduled event live in the browser
-         * @description Like /channels/{id}/watch for a single provider stream, for feeds of an event that have no channel of their own (driver cams, onboards, other broadcasters). Only streams linked to a scheduled event can be watched. Any signed-in user may watch; the caller's stream limit applies.
+         * @description Like /channels/{id}/watch for a single provider stream, for feeds of an event that have no channel of their own (driver cams, onboards, other broadcasters). Only streams linked to a scheduled event can be watched. Any signed-in user may watch; the caller's stream limit applies. ?preset= converts the feed through FFmpeg, as for channels.
          */
         get: operations["watchStream"];
         put?: never;
@@ -1922,6 +2021,8 @@ export interface components {
             /** Format: int64 */
             channel_id: number;
             channel_name: string;
+            /** @description Transcoding preset of this relay; "" for the original stream. */
+            preset: string;
             /** Format: int64 */
             stream_id: number;
             /** @description The provider's raw stream name. */
@@ -1973,6 +2074,95 @@ export interface components {
                 viewers: number;
             };
             events: components["schemas"]["Event"][];
+        };
+        TranscodePreset: {
+            /** @example browser */
+            name: string;
+            label: string;
+            description: string;
+            /** @description Re-encodes video (about one CPU core per channel). */
+            heavy: boolean;
+            /** @description FFmpeg encoders it uses. */
+            needs: string[];
+            /** @description This server's FFmpeg can run it. */
+            available: boolean;
+        };
+        FFmpegInfo: {
+            available: boolean;
+            version: string;
+            encoders: string[];
+            /** @description Why FFmpeg isn't available. */
+            problem: string;
+        };
+        TranscodeStatus: {
+            ffmpeg: components["schemas"]["FFmpegInfo"];
+            presets: components["schemas"]["TranscodePreset"][];
+            /** @description Preset for app outputs (M3U, Xtream, HDHomeRun) when a URL names none; "" plays originals. */
+            default_preset: string;
+            /** @description Concurrent FFmpeg processes allowed; 0 is unlimited. */
+            max_sessions: number;
+            /** @description FFmpeg processes running now. */
+            active: number;
+        };
+        TranscodeSettingsInput: {
+            /** @description A preset name, or "" / "original" for none. */
+            default_preset?: string;
+            max_sessions?: number;
+        };
+        /** @enum {string} */
+        NotificationKind: "discord" | "ntfy" | "gotify" | "webhook";
+        NotificationTopic: {
+            /** @example stream.started */
+            key: string;
+            label: string;
+            /** @description Streams, Limits, Sync, Security; later milestones add Sports. */
+            group: string;
+            /** @description Preselected for new destinations. */
+            default: boolean;
+        };
+        NotificationDestination: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            kind: components["schemas"]["NotificationKind"];
+            enabled: boolean;
+            /** @description Host notifications are posted to. */
+            target: string;
+            has_token: boolean;
+            has_secret: boolean;
+            topics: string[];
+            dedup_minutes: number;
+            rate_per_minute: number;
+            /** Format: date-time */
+            last_sent_at: string | null;
+            last_error: string;
+            /** Format: date-time */
+            last_error_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        NotificationDestinationInput: {
+            name?: string;
+            kind?: components["schemas"]["NotificationKind"];
+            enabled?: boolean;
+            /** @description Webhook URL (discord, webhook). Write-only. */
+            url?: string;
+            /** @description Server URL (ntfy, default https://ntfy.sh; gotify). Write-only. */
+            server?: string;
+            /** @description ntfy topic. Write-only. */
+            topic?: string;
+            /** @description ntfy access token (optional) or Gotify application token. Write-only. */
+            token?: string;
+            /** @description Generic webhook signing secret (optional): bodies are signed as X-Riskwatch-Signature: sha256=<hex HMAC>. Write-only. */
+            secret?: string;
+            /** @description Topic keys; defaults to the default topics. */
+            topics?: string[];
+            /** @default 10 */
+            dedup_minutes: number;
+            /** @default 10 */
+            rate_per_minute: number;
         };
         Error: {
             error: {
@@ -2443,6 +2633,8 @@ export interface components {
         Id: number;
         /** @description Search words; all must match, in any order, ignoring punctuation. */
         Query: string;
+        /** @description Transcoding preset name, or "original". See GET /transcode. */
+        Preset: string;
         Limit: number;
         Offset: number;
     };
@@ -2971,7 +3163,10 @@ export interface operations {
     };
     watchChannel: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Transcoding preset name, or "original". See GET /transcode. */
+                preset?: components["parameters"]["Preset"];
+            };
             header?: never;
             path: {
                 id: components["parameters"]["Id"];
@@ -2989,7 +3184,15 @@ export interface operations {
                     "video/mp2t": string;
                 };
             };
-            400: components["responses"]["BadRequest"];
+            /** @description Invalid id or unknown preset (unknown_preset). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             /** @description Channel not found or disabled (not_found), or it has no active streams (no_streams). */
@@ -3010,6 +3213,15 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description The preset needs FFmpeg (or an encoder) this server doesn't have (transcode_unavailable). */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description No stream of the channel could be opened (stream_unavailable). */
             502: {
                 headers: {
@@ -3019,7 +3231,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Every provider of the channel is at its connection limit (provider_limit). */
+            /** @description Every provider of the channel is at its connection limit (provider_limit), or the server is already transcoding as many channels as allowed (transcode_limit). */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3857,6 +4069,52 @@ export interface operations {
             400: components["responses"]["BadRequest"];
         };
     };
+    getTranscode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Status. Any signed-in user may read it (the player uses it). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscodeStatus"];
+                };
+            };
+        };
+    };
+    updateTranscode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TranscodeSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description Updated status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscodeStatus"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     getMyOutputs: {
         parameters: {
             query?: never;
@@ -4149,6 +4407,181 @@ export interface operations {
                 content?: never;
             };
             404: components["responses"]["NotFound"];
+        };
+    };
+    listNotificationTopics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every topic, grouped for display, in catalog order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationTopic"][];
+                };
+            };
+        };
+    };
+    listNotificationDestinations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All destinations by name. URLs and tokens are never returned. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationDestination"][];
+                };
+            };
+        };
+    };
+    createNotificationDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationDestinationInput"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationDestination"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getNotificationDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The destination. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationDestination"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteNotificationDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateNotificationDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationDestinationInput"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationDestination"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    testNotificationDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "sent";
+                    };
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description The destination refused or could not be reached (code delivery_failed). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listSportsEvents: {
@@ -4463,7 +4896,10 @@ export interface operations {
     };
     watchStream: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Transcoding preset name, or "original". See GET /transcode. */
+                preset?: components["parameters"]["Preset"];
+            };
             header?: never;
             path: {
                 id: components["parameters"]["Id"];
@@ -4485,6 +4921,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description The preset needs FFmpeg (or an encoder) this server doesn't have (transcode_unavailable). */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listAutoSources: {

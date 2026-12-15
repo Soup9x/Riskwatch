@@ -10,6 +10,8 @@
 #   RISKWATCH_REF   git branch or tag to deploy (default main)
 #   RISKWATCH_PORT  host port                   (default 9191)
 #   RISKWATCH_REPO  git URL                     (default the official repo)
+#   RISKWATCH_FFMPEG=1  build the image with FFmpeg for transcoding presets
+#                   (=0 switches back; the choice is remembered in .env)
 set -euo pipefail
 
 DIR="${RISKWATCH_DIR:-/opt/riskwatch}"
@@ -78,6 +80,17 @@ elif ! grep -q '^RISKWATCH_SECRET_KEY=.\+' .env; then
 elif [[ -n "${RISKWATCH_PORT:-}" ]]; then
   sed -i "/^RISKWATCH_HOST_PORT=/d" .env && echo "RISKWATCH_HOST_PORT=$PORT" >> .env
 fi
+case "${RISKWATCH_FFMPEG:-}" in
+  1|yes|true)
+    log "Using the FFmpeg image (transcoding presets)"
+    sed -i "/^RISKWATCH_TARGET=/d; /^RISKWATCH_IMAGE_TAG=/d" .env
+    printf 'RISKWATCH_TARGET=ffmpeg\nRISKWATCH_IMAGE_TAG=local-ffmpeg\n' >> .env ;;
+  0|no|false)
+    log "Using the standard image (no FFmpeg)"
+    sed -i "/^RISKWATCH_TARGET=/d; /^RISKWATCH_IMAGE_TAG=/d" .env ;;
+  "") ;;
+  *) die "RISKWATCH_FFMPEG must be 1 or 0" ;;
+esac
 PORT="$(grep -E '^RISKWATCH_HOST_PORT=' .env | cut -d= -f2 || true)"
 PORT="${PORT:-9191}"
 

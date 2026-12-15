@@ -122,11 +122,15 @@ func (s *server) handleM3U(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	preset, ok := playlistPreset(w, r)
+	if !ok {
+		return
+	}
 	base := s.tokenBase(r)
 	w.Header().Set("Content-Type", "audio/x-mpegurl; charset=utf-8")
 	w.Header().Set("Content-Disposition", `inline; filename="riskwatch.m3u"`)
 	_ = outputs.WriteM3U(w, chans, base+"/guide.xml", func(c outputs.Channel) string {
-		return base + "/stream/" + strconv.FormatInt(c.ID, 10) + ".ts"
+		return withPreset(base+"/stream/"+strconv.FormatInt(c.ID, 10)+".ts", preset)
 	})
 }
 
@@ -136,6 +140,10 @@ func (s *server) handleChannelM3U(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {
 		http.NotFound(w, r)
+		return
+	}
+	preset, ok := playlistPreset(w, r)
+	if !ok {
 		return
 	}
 	chans, ok := s.lineup(w, r)
@@ -148,7 +156,7 @@ func (s *server) handleChannelM3U(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="channel-%d.m3u"`, id))
 			base := s.tokenBase(r)
 			_ = outputs.WriteM3U(w, []outputs.Channel{c}, "", func(c outputs.Channel) string {
-				return base + "/stream/" + strconv.FormatInt(c.ID, 10) + ".ts"
+				return withPreset(base+"/stream/"+strconv.FormatInt(c.ID, 10)+".ts", preset)
 			})
 			return
 		}
@@ -217,7 +225,7 @@ func (s *server) serveStream(w http.ResponseWriter, r *http.Request, u auth.User
 	}
 	sub, err := s.streams.Open(r.Context(), channelID, stream.Viewer{
 		UserID: u.ID, Username: u.Username, MaxStreams: u.MaxStreams,
-		ClientIP: s.clientIP(r), UserAgent: r.UserAgent(), Output: output,
+		ClientIP: s.clientIP(r), UserAgent: r.UserAgent(), Output: output, Preset: s.streamPreset(r, output),
 	})
 	if err != nil {
 		code, apiCode := http.StatusBadGateway, "stream_unavailable"
@@ -230,6 +238,12 @@ func (s *server) serveStream(w http.ResponseWriter, r *http.Request, u auth.User
 			code, apiCode = http.StatusTooManyRequests, "user_limit"
 		case errors.Is(err, stream.ErrProviderLimit):
 			code, apiCode = http.StatusServiceUnavailable, "provider_limit"
+		case errors.Is(err, stream.ErrUnknownPreset):
+			code, apiCode = http.StatusBadRequest, "unknown_preset"
+		case errors.Is(err, stream.ErrTranscodeOff):
+			code, apiCode = http.StatusNotImplemented, "transcode_unavailable"
+		case errors.Is(err, stream.ErrTranscodeLimit):
+			code, apiCode = http.StatusServiceUnavailable, "transcode_limit"
 		case r.Context().Err() != nil:
 			return
 		}
@@ -606,12 +620,16 @@ func (s *server) handleXtreamPlaylist(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	preset, ok := playlistPreset(w, r)
+	if !ok {
+		return
+	}
 	base := s.xtreamBase(r, u, pass)
 	guide := s.publicBase(r) + "/o/" + pass + "/guide.xml"
 	w.Header().Set("Content-Type", "audio/x-mpegurl; charset=utf-8")
 	w.Header().Set("Content-Disposition", `inline; filename="riskwatch.m3u"`)
 	_ = outputs.WriteM3U(w, chans, guide, func(c outputs.Channel) string {
-		return base + strconv.FormatInt(c.ID, 10) + ".ts"
+		return withPreset(base+strconv.FormatInt(c.ID, 10)+".ts", preset)
 	})
 }
 
