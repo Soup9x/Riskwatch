@@ -42,3 +42,7 @@ export type ActiveStream = S["ActiveStream"];
 export type ActiveViewer = S["ActiveViewer"];
 export type ProviderUsage = S["ProviderUsage"];
 export type RwEvent = S["Event"];
+export type NotificationKind = S["NotificationKind"];
+export type NotificationTopic = S["NotificationTopic"];
+export type NotificationDestination = S["NotificationDestination"];
+export type NotificationDestinationInput = S["NotificationDestinationInput"];

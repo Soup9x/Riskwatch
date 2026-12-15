@@ -19,6 +19,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/db"
 	"github.com/Soup9x/Riskwatch/internal/epg"
 	"github.com/Soup9x/Riskwatch/internal/events"
+	"github.com/Soup9x/Riskwatch/internal/notify"
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/secrets"
 	"github.com/Soup9x/Riskwatch/internal/stream"
@@ -73,8 +74,11 @@ func buildEnv(t *testing.T, key string, mod func(*Options), withAdmin bool) *tes
 	mgr := stream.NewManager(stream.Options{Resolver: StreamResolver(provs.Store), Events: bus, Linger: 20 * time.Millisecond,
 		StartTimeout: 3 * time.Second})
 	t.Cleanup(mgr.Close)
+	alerts := notify.New(notify.Options{DB: conn, Box: box, Logger: quietLogger(), RetryDelay: time.Millisecond})
+	t.Cleanup(alerts.Close)
+	t.Cleanup(alerts.Start(bus))
 	opts := Options{Logger: quietLogger(), DB: conn, Providers: provs, Channels: chans, EPG: guide, Auth: users,
-		Streams: mgr, Events: bus}
+		Streams: mgr, Events: bus, Notify: alerts}
 	if mod != nil {
 		mod(&opts)
 	}

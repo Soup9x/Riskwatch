@@ -77,7 +77,13 @@ Everything is set by environment variables, and every one has a default.
 3. **Your account** shows your client URLs: an **M3U playlist**, an **XMLTV guide**, an **HDHomeRun tuner** address for Plex, Jellyfin, Emby or Channels, and **Xtream Codes** login details (server, your username, and a generated password that is *not* your sign-in password). Every URL carries your private token; *Revoke and regenerate* invalidates all of them at once (admins can do this for anyone). You can also create **API keys** for scripts (`Authorization: Bearer rwk_…`).
 4. **Streaming**: every client is served through Riskwatch's proxy. Viewers of the same channel share one connection to the provider. If a stream fails or stalls, Riskwatch moves to the channel's next stream (possibly from another provider). Each provider's *max connections* is respected; a connection left idle by someone who just stopped watching is handed over to the next channel rather than blocking it. HLS (`.m3u8`) sources are passed through as MPEG-TS; encrypted or fMP4 HLS needs the transcoding presets coming in M7.
 5. **Watch in the browser**: the **▶ Watch** button (on the Guide, Search and Channels pages, or a channel's name in the Guide) plays the channel live in the page, with what's on now and next. It goes through the same proxy, so failover, provider limits and the user's stream limit apply, and it shows on the dashboard as *web player*. Leaving the page stops the stream. No FFmpeg is needed: the browser remuxes the MPEG-TS itself ([mpegts.js](https://github.com/xqq/mpegts.js)). It plays H.264 or H.265 video with AAC, MP3 or Opus audio (H.265 and AC-3 only where the browser supports them); MPEG-2 video can't play in browsers, so for those channels use **Open in external player**, which opens VLC, IINA, mpv or similar. There is no DVR and nothing ever asks to record.
-6. **Dashboard** (admins) shows who is watching what, through which app and from where, each provider's connections in use, and recent activity: streams starting and stopping, failovers, limits being hit, playlist and guide refresh results, failed sign-ins. You can disconnect a viewer from there. These events are what the M7 notifications (Discord, ntfy, webhooks) will send.
+6. **Dashboard** (admins) shows who is watching what, through which app and from where, each provider's connections in use, and recent activity: streams starting and stopping, failovers, limits being hit, playlist and guide refresh results, failed sign-ins. You can disconnect a viewer from there. The same events can be sent as notifications (below).
+
+## Notifications (M7, part 1)
+
+Admins add destinations under **Notifications**: a Discord webhook, an ntfy topic (ntfy.sh or your own server, optional access token), a Gotify application, or any URL that accepts a JSON POST (optionally signed with `X-Riskwatch-Signature: sha256=<HMAC>`). URLs and tokens are encrypted with `RISKWATCH_SECRET_KEY` and never shown again.
+
+Each destination picks what it gets: streams started (who, which channel, which app, from where), stopped, failovers and channels that couldn't play; user and provider limit hits; M3U/Xtream, EPG and sports schedule syncs (success and failure separately); failed and blocked sign-ins; new users. **Send test** checks a destination right away. To avoid spam, the same alert (e.g. the same person starting the same channel) is sent once per dedup window (default 10 minutes), and each destination gets at most *N* a minute (default 10); anything over that is summarised in one message instead of dropped silently.
 
 **Security notes.** Passwords are stored as PBKDF2-SHA256 hashes; session cookies are HttpOnly and SameSite=Lax (and Secure over HTTPS); signed-in writes from another site are refused. After 10 failed sign-ins from one IP (or 20 for one username) in 15 minutes, sign-in is blocked until the window ends. Output tokens never appear in logs. Behind Cloudflare Access or another proxy, keep `RISKWATCH_TRUSTED_PROXIES` covering only that proxy so client IPs can't be spoofed. Clients such as Plex can't pass Cloudflare Access's login, so give their URLs a bypass rule (they carry their own token) or point them at the LAN address.
 
@@ -143,7 +149,7 @@ See [`CLAUDE.md`](CLAUDE.md) for the code layout and conventions.
 | M4 | Sports data: ESPN, TheSportsDB and provider-derived schedule sources |
 | M5 | Event matcher and auto-created event channels |
 | M6 | Sports UI: Live Events, My Teams, Where to watch, spoiler-free scores, racing and golf sessions, calendar and iCal |
-| M7 | Alerts, transcoding presets, docs and the API docs page |
+| M7 | Alerts (notifications ✅: Discord, ntfy, Gotify, webhooks), transcoding presets, docs and the API docs page |
 
 ## Acknowledgements
 

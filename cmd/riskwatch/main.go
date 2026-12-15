@@ -23,6 +23,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/events"
 	"github.com/Soup9x/Riskwatch/internal/jobs"
 	"github.com/Soup9x/Riskwatch/internal/logging"
+	"github.com/Soup9x/Riskwatch/internal/notify"
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/secrets"
 	"github.com/Soup9x/Riskwatch/internal/server"
@@ -136,6 +137,9 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	bus := events.New(200, nil)
 	provs.OnRefreshed = func(rec providers.Refresh) { bus.Publish(providerEvent(provs.Store, rec)) }
 	guide.OnRefreshed = func(rec epg.Refresh) { bus.Publish(guideEvent(guide.Store, rec)) }
+	alerts := notify.New(notify.Options{DB: conn, Box: box, Logger: log})
+	defer alerts.Close()
+	defer alerts.Start(bus)()
 	users := auth.NewStore(conn, nil)
 	if n, err := users.CountUsers(ctx); err == nil && n == 0 {
 		log.Warn("no users yet: open the web UI to create the first admin account", "addr", cfg.Addr())
@@ -159,7 +163,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	srv := &http.Server{
 		Addr: cfg.Addr(),
 		Handler: server.New(server.Options{Logger: log, DB: conn, UI: web.Dist(), Providers: provs, Channels: chans, EPG: guide,
-			Auth: users, Streams: streams, Events: bus, BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies}),
+			Auth: users, Streams: streams, Events: bus, Notify: alerts, BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		// No WriteTimeout: stream responses are long-lived by design.
