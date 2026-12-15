@@ -1,15 +1,28 @@
 #!/usr/bin/env bash
 # One-shot Riskwatch install/update for Ubuntu servers (22.04+).
 #
+# Public repo:
 #   curl -fsSL https://raw.githubusercontent.com/Soup9x/Riskwatch/main/deploy/install.sh | sudo bash
-#   # or, from a clone:  sudo ./deploy/install.sh
+#
+# Private repo (token is typed hidden, never saved to disk or shell history):
+#   read -rsp "GitHub token: " RISKWATCH_GITHUB_TOKEN && echo && export RISKWATCH_GITHUB_TOKEN
+#   curl -fsSL -H "Authorization: Bearer $RISKWATCH_GITHUB_TOKEN" -H "Accept: application/vnd.github.raw" \
+#     https://api.github.com/repos/Soup9x/Riskwatch/contents/deploy/install.sh \
+#     | sudo --preserve-env=RISKWATCH_GITHUB_TOKEN bash
+#   unset RISKWATCH_GITHUB_TOKEN
+#
+# Update later with:  sudo /opt/riskwatch/deploy/install.sh
+# (it asks for the token again if the repo is private).
 #
 # Re-running it updates to the latest code and restarts. Your data and
 # secret key are kept. Options (environment variables):
-#   RISKWATCH_DIR   install directory           (default /opt/riskwatch)
-#   RISKWATCH_REF   git branch or tag to deploy (default main)
-#   RISKWATCH_PORT  host port                   (default 9191)
-#   RISKWATCH_REPO  git URL                     (default the official repo)
+#   RISKWATCH_DIR           install directory           (default /opt/riskwatch)
+#   RISKWATCH_REF           git branch or tag to deploy (default main)
+#   RISKWATCH_PORT          host port                   (default 9191)
+#   RISKWATCH_REPO          git URL                     (default the official repo)
+#   RISKWATCH_GITHUB_TOKEN  read-only GitHub token for a private repo. Used
+#                           only for git fetches in this run, passed through
+#                           the environment, never written to disk.
 set -euo pipefail
 
 DIR="${RISKWATCH_DIR:-/opt/riskwatch}"
@@ -51,15 +64,46 @@ fi
 systemctl enable --now docker >/dev/null 2>&1 || true
 docker info >/dev/null 2>&1 || die "Docker is installed but not running"
 
-# 2. Code: clone or update.
+# 2. Code: clone or update. A private repo needs a GitHub token.
+export GIT_TERMINAL_PROMPT=0
+TOKEN="${RISKWATCH_GITHUB_TOKEN:-}"
+unset RISKWATCH_GITHUB_TOKEN
+
+if [[ -z "$TOKEN" ]] && ! git ls-remote --quiet "$REPO" "$REF" >/dev/null 2>&1; then
+  if { : </dev/tty; } 2>/dev/null; then
+    echo "The repository is private (or unreachable). A read-only GitHub token is needed."
+    echo "Create one at https://github.com/settings/personal-access-tokens/new"
+    echo "(only this repository, permission Contents: Read-only)."
+    read -rsp "GitHub token (input hidden): " TOKEN </dev/tty
+    echo
+  fi
+  [[ -n "$TOKEN" ]] || die "cannot reach $REPO; set RISKWATCH_GITHUB_TOKEN for a private repo"
+fi
+
+# git_auth runs git with the token sent as an HTTP header via environment
+# config (GIT_CONFIG_*). It never appears in argv, .git/config or the remote URL.
+git_auth() {
+  if [[ -n "$TOKEN" ]]; then
+    local basic
+    basic="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+    GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0="http.${REPO}.extraHeader" \
+    GIT_CONFIG_VALUE_0="Authorization: Basic $basic" \
+      git "$@"
+  else
+    git "$@"
+  fi
+}
+
 if [[ -d "$DIR/.git" ]]; then
   log "Updating $DIR to $REF"
-  git -C "$DIR" fetch --quiet --tags origin "$REF"
+  git_auth -C "$DIR" fetch --quiet --tags origin "$REF" || die "git fetch failed (check the token and its repository access)"
   git -C "$DIR" checkout --quiet --force FETCH_HEAD
 else
   log "Cloning $REPO ($REF) into $DIR"
-  git clone --quiet --branch "$REF" "$REPO" "$DIR"
+  git_auth clone --quiet --branch "$REF" "$REPO" "$DIR" || die "git clone failed (check the token and its repository access)"
 fi
+TOKEN=""
 cd "$DIR"
 
 # 3. Settings: create .env once; never overwrite the secret key.

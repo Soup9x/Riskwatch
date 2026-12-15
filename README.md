@@ -16,6 +16,18 @@ On an Ubuntu server (22.04 or newer), run:
 curl -fsSL https://raw.githubusercontent.com/Soup9x/Riskwatch/main/deploy/install.sh | sudo bash
 ```
 
+**If the repository is private**, first create a [fine-grained token](https://github.com/settings/personal-access-tokens/new) that can access only this repository, with the permission *Contents: Read-only*. Then run:
+
+```sh
+read -rsp "GitHub token: " RISKWATCH_GITHUB_TOKEN && echo && export RISKWATCH_GITHUB_TOKEN
+curl -fsSL -H "Authorization: Bearer $RISKWATCH_GITHUB_TOKEN" -H "Accept: application/vnd.github.raw" \
+  https://api.github.com/repos/Soup9x/Riskwatch/contents/deploy/install.sh \
+  | sudo --preserve-env=RISKWATCH_GITHUB_TOKEN bash
+unset RISKWATCH_GITHUB_TOKEN
+```
+
+You type the token without it showing on screen, and it stays out of your shell history. It's used only for the downloads in that run and is never saved, so it doesn't end up in `/opt/riskwatch/.git/config`, `.env` or the image. When you update later, the script asks for it again.
+
 The script:
 
 1. Installs Docker, the compose plugin and git if they're missing.
