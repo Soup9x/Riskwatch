@@ -32,6 +32,13 @@ export function fallbackPreset(
   return "";
 }
 
+/** streamWatchURL is the browser stream of one feed of an event. */
+export function streamWatchURL(streamId: number, base: string, preset = ""): string {
+  const u = new URL(`/api/v1/streams/${streamId}/watch`, base);
+  if (preset) u.searchParams.set("preset", preset);
+  return u.href;
+}
+
 export type PlayerProblem = {
   /** What the person sees. */
   message: string;

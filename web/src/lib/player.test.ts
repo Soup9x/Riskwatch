@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { codecName, codecProblem, fallbackPreset, statusProblem, watchURL } from "./player";
+import { codecName, codecProblem, fallbackPreset, statusProblem, streamWatchURL, watchURL } from "./player";
 
 describe("watchURL", () => {
   it("is absolute and same-origin", () => {
     expect(watchURL(7, "https://tv.test/watch/7")).toBe("https://tv.test/api/v1/channels/7/watch");
+    expect(streamWatchURL(9, "https://tv.test/watch/stream/9")).toBe("https://tv.test/api/v1/streams/9/watch");
+    expect(streamWatchURL(9, "https://tv.test/", "browser")).toBe("https://tv.test/api/v1/streams/9/watch?preset=browser");
   });
 });
 

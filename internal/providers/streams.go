@@ -138,13 +138,31 @@ func (st *Store) ChannelSources(ctx context.Context, channelID int64) (string, [
 	if err != nil {
 		return "", nil, err
 	}
-	rows, err := st.db.QueryContext(ctx, `SELECT s.id, s.name, s.remote_id, s.url_enc, p.id, p.name, p.kind, p.max_connections,
-		p.user_agent, p.credentials_enc
-		FROM channel_streams cs JOIN streams s ON s.id = cs.stream_id JOIN providers p ON p.id = s.provider_id
-		WHERE cs.channel_id = ? AND s.removed_at IS NULL AND p.enabled = ?
-		ORDER BY cs.priority, s.id`, channelID, true)
+	out, err := st.sources(ctx, `FROM channel_streams cs JOIN streams s ON s.id = cs.stream_id JOIN providers p ON p.id = s.provider_id
+		WHERE cs.channel_id = ? AND s.removed_at IS NULL AND p.enabled = ? ORDER BY cs.priority, s.id`, channelID, true)
+	return name, out, err
+}
+
+// StreamSource returns one stream as a playable source, for watching a
+// single feed (an event's alternate feed) in the browser.
+func (st *Store) StreamSource(ctx context.Context, streamID int64) (string, []ChannelSource, error) {
+	out, err := st.sources(ctx, `FROM streams s JOIN providers p ON p.id = s.provider_id
+		WHERE s.id = ? AND s.removed_at IS NULL AND p.enabled = ?`, streamID, true)
 	if err != nil {
 		return "", nil, err
+	}
+	if len(out) == 0 {
+		return "", nil, ErrChannelNotFound
+	}
+	return out[0].StreamName, out, nil
+}
+
+func (st *Store) sources(ctx context.Context, tail string, args ...any) ([]ChannelSource, error) {
+	//nolint:gosec // G202: tail is one of two constant clauses with "?" placeholders
+	rows, err := st.db.QueryContext(ctx, `SELECT s.id, s.name, s.remote_id, s.url_enc, p.id, p.name, p.kind, p.max_connections,
+		p.user_agent, p.credentials_enc `+tail, args...)
+	if err != nil {
+		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	out := []ChannelSource{}
@@ -157,7 +175,7 @@ func (st *Store) ChannelSources(ctx context.Context, channelID int64) (string, [
 		)
 		if err := rows.Scan(&src.StreamID, &src.StreamName, &remote, &urlEnc, &src.ProviderID, &src.ProviderName, &kind,
 			&src.MaxConnections, &src.UserAgent, &credEnc); err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		switch {
 		case urlEnc != "":
@@ -171,9 +189,9 @@ func (st *Store) ChannelSources(ctx context.Context, channelID int64) (string, [
 			continue
 		}
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		out = append(out, src)
 	}
-	return name, out, rows.Err()
+	return out, rows.Err()
 }

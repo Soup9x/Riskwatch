@@ -1,0 +1,839 @@
+package auto
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"log/slog"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/Soup9x/Riskwatch/internal/epg"
+	"github.com/Soup9x/Riskwatch/internal/events"
+	"github.com/Soup9x/Riskwatch/internal/sports"
+)
+
+// Event types published on the bus.
+const (
+	// EventUnresolved: something automatic management could not fix.
+	EventUnresolved = "auto.unresolved"
+	// EventSynced: automatic channels were created or removed.
+	EventSynced = "auto.synced"
+)
+
+// Options configure a Service.
+type Options struct {
+	DB     *sql.DB
+	Logger *slog.Logger
+	Events *events.Bus
+	// Guide matches regular channels to XMLTV and reads programmes for
+	// stale event names. Nil disables both.
+	Guide *epg.Store
+	Now   func() time.Time
+}
+
+// Service runs automatic channel management.
+type Service struct {
+	Store *Store
+	db    *sql.DB
+	log   *slog.Logger
+	bus   *events.Bus
+	guide *epg.Store
+	now   func() time.Time
+	// OnChanged runs after a run that changed channels (the guide matcher
+	// should look again).
+	OnChanged func()
+
+	mu      sync.Mutex
+	dirty   atomic.Bool
+	lastRun time.Time
+	last    *Result
+}
+
+// NewService returns a Service.
+func NewService(o Options) *Service {
+	now := o.Now
+	if now == nil {
+		now = time.Now
+	}
+	log := o.Logger
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	s := &Service{Store: NewStore(o.DB, now), db: o.DB, log: log, bus: o.Events, guide: o.Guide, now: now}
+	s.dirty.Store(true)
+	return s
+}
+
+// MarkDirty asks for a full run on the next tick (streams, schedules or the
+// guide changed).
+func (s *Service) MarkDirty() { s.dirty.Store(true) }
+
+// fullEvery: without changes, a run still happens this often so event
+// channels appear and expire on time.
+const fullEvery = 5 * time.Minute
+
+// Tick is the scheduler job: run when something changed or every few
+// minutes.
+func (s *Service) Tick(ctx context.Context) error {
+	s.mu.Lock()
+	due := s.dirty.Load() || s.now().Sub(s.lastRun) >= fullEvery
+	s.mu.Unlock()
+	if !due {
+		return nil
+	}
+	_, err := s.Run(ctx)
+	return err
+}
+
+// Result summarises a run.
+type Result struct {
+	RanAt           time.Time `json:"ran_at"`
+	Streams         int       `json:"streams"`
+	Placeholders    int       `json:"placeholders"`
+	EventFeeds      int       `json:"event_feeds"`
+	AlternateFeeds  int       `json:"alternate_feeds"`
+	Regular         int       `json:"regular"`
+	Matched         int       `json:"matched"`
+	ChannelsCreated int       `json:"channels_created"`
+	ChannelsUpdated int       `json:"channels_updated"`
+	ChannelsRemoved int       `json:"channels_removed"`
+	EventChannels   int       `json:"event_channels"`
+	RegularChannels int       `json:"regular_channels"`
+	Issues          int       `json:"issues"`
+}
+
+// LastResult returns the last run's result, nil before the first run.
+func (s *Service) LastResult() *Result {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.last
+}
+
+// Run plans and applies automatic channels once.
+func (s *Service) Run(ctx context.Context) (Result, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dirty.Store(false)
+	pl, err := s.buildPlan(ctx)
+	if err != nil {
+		s.dirty.Store(true)
+		return Result{}, err
+	}
+	pl.sortStreams()
+	res, alerts, err := s.apply(ctx, pl)
+	if err != nil {
+		s.dirty.Store(true)
+		return res, err
+	}
+	s.lastRun = pl.now
+	s.last = &res
+	s.publish(res, alerts)
+	if (res.ChannelsCreated > 0 || res.ChannelsUpdated > 0 || res.ChannelsRemoved > 0) && s.OnChanged != nil {
+		s.OnChanged()
+	}
+	return res, nil
+}
+
+// maxAlerts per run; more are summarised in one alert.
+const maxAlerts = 10
+
+func (s *Service) publish(res Result, alerts []issue) {
+	if res.ChannelsCreated > 0 || res.ChannelsRemoved > 0 {
+		s.bus.Publish(events.Event{Type: EventSynced, Level: events.Info,
+			Message: fmt.Sprintf("Automatic channels: %d created, %d removed (%d event, %d regular in total)",
+				res.ChannelsCreated, res.ChannelsRemoved, res.EventChannels, res.RegularChannels),
+			Data: map[string]any{"created": res.ChannelsCreated, "updated": res.ChannelsUpdated,
+				"removed": res.ChannelsRemoved, "event_channels": res.EventChannels, "regular_channels": res.RegularChannels}})
+	}
+	for i, a := range alerts {
+		if i == maxAlerts {
+			s.bus.Publish(events.Event{Type: EventUnresolved, Level: events.Warn,
+				Message: fmt.Sprintf("%d more streams could not be matched; see the Fix screen", len(alerts)-maxAlerts),
+				Data:    map[string]any{"kind": IssueUnmatched, "count": len(alerts) - maxAlerts}})
+			break
+		}
+		data := map[string]any{"kind": a.kind}
+		if a.streamID != nil {
+			data["stream_id"] = *a.streamID
+		}
+		s.bus.Publish(events.Event{Type: EventUnresolved, Level: events.Warn, Message: a.message, Data: data})
+	}
+}
+
+type existingChannel struct {
+	id                int64
+	kind              string
+	key               string
+	locked            map[string]bool
+	until             sql.NullTime
+	name, logo, tvgID string
+	groupID           sql.NullInt64
+	sourceID          sql.NullInt64
+	seen, created     bool
+	updated           bool
+}
+
+// Lockable fields: a user edit to one of these stops automatic changes to it.
+const (
+	LockName    = "name"
+	LockNumber  = "number"
+	LockGroup   = "group"
+	LockLogo    = "logo"
+	LockStreams = "streams"
+	LockTvgID   = "tvg_id"
+)
+
+// ParseLocks reads the locked column.
+func ParseLocks(s string) map[string]bool {
+	m := map[string]bool{}
+	for _, f := range strings.Split(s, ",") {
+		if f = strings.TrimSpace(f); f != "" {
+			m[f] = true
+		}
+	}
+	return m
+}
+
+// FormatLocks writes the locked column.
+func FormatLocks(m map[string]bool) string {
+	var l []string
+	for k, v := range m {
+		if v {
+			l = append(l, k)
+		}
+	}
+	sort.Strings(l)
+	return strings.Join(l, ",")
+}
+
+func (s *Service) apply(ctx context.Context, pl *plan) (Result, []issue, error) {
+	res := Result{RanAt: pl.now, Streams: len(pl.items)}
+	for _, it := range pl.items {
+		switch it.kind {
+		case KindPlaceholder:
+			res.Placeholders++
+		case KindEvent:
+			res.EventFeeds++
+		case KindAlternate, KindCamera:
+			res.AlternateFeeds++
+		case KindRegular:
+			res.Regular++
+		}
+		if it.match != nil {
+			res.Matched++
+		}
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return res, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	existing := map[string]*existingChannel{}
+	rows, err := tx.QueryContext(ctx, `SELECT c.id, ca.kind, ca.auto_key, ca.locked, ca.active_until, c.name, c.logo_url,
+		c.tvg_id, c.group_id, ca.source_id FROM channel_auto ca JOIN channels c ON c.id = ca.channel_id`)
+	if err != nil {
+		return res, nil, err
+	}
+	for rows.Next() {
+		var (
+			e      existingChannel
+			locked string
+		)
+		if err := rows.Scan(&e.id, &e.kind, &e.key, &locked, &e.until, &e.name, &e.logo, &e.tvgID, &e.groupID,
+			&e.sourceID); err != nil {
+			_ = rows.Close()
+			return res, nil, err
+		}
+		e.locked = ParseLocks(locked)
+		existing[e.key] = &e
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return res, nil, err
+	}
+	ignored := map[string]bool{}
+	if err := scanStrings(ctx, tx, `SELECT auto_key FROM auto_ignores`, func(k string) { ignored[k] = true }); err != nil {
+		return res, nil, err
+	}
+	groups := map[string]int64{}
+	if err := scanPairs(ctx, tx, `SELECT id, name FROM channel_groups`, func(id int64, name string) {
+		groups[strings.ToLower(name)] = id
+	}); err != nil {
+		return res, nil, err
+	}
+	used := map[int]bool{}
+	if err := scanPairs(ctx, tx, `SELECT number, '' FROM channels WHERE number IS NOT NULL`, func(n int64, _ string) {
+		used[int(n)] = true
+	}); err != nil {
+		return res, nil, err
+	}
+
+	// Events first, by start time, so event numbers follow the schedule.
+	targets := make([]*target, 0, len(pl.targets))
+	for _, t := range pl.targets {
+		targets = append(targets, t)
+	}
+	sort.Slice(targets, func(i, j int) bool {
+		a, b := targets[i], targets[j]
+		if a.kind != b.kind {
+			return a.kind == "event"
+		}
+		if a.starts != nil && b.starts != nil && !a.starts.Equal(*b.starts) {
+			return a.starts.Before(*b.starts)
+		}
+		if a.name != b.name {
+			return strings.ToLower(a.name) < strings.ToLower(b.name)
+		}
+		return a.key < b.key
+	})
+
+	claimed := map[int64]int64{} // stream id -> channel id it is now in
+	now := pl.now
+	keep := time.Duration(pl.set.KeepEndedHours) * time.Hour
+	for _, t := range targets {
+		if ignored[t.key] {
+			continue
+		}
+		if ex := existing[t.key]; t.kind == "event" && t.until != nil && now.After(t.until.Add(keep)) {
+			// Long over: the channel goes, even though feeds still name it.
+			if ex != nil {
+				if _, err := tx.ExecContext(ctx, `DELETE FROM channels WHERE id = ?`, ex.id); err != nil {
+					return res, nil, err
+				}
+				ex.seen = true
+				res.ChannelsRemoved++
+			}
+			continue
+		}
+		groupID, err := s.groupFor(ctx, tx, t, groups, now)
+		if err != nil {
+			return res, nil, err
+		}
+		ex := existing[t.key]
+		if ex == nil {
+			if t.kind == "event" && t.until != nil && !now.Before(*t.until) {
+				continue // already over
+			}
+			start := pl.set.EventNumberStart
+			if t.kind == "regular" {
+				start = 1
+				if t.src.NumberStart != nil {
+					start = *t.src.NumberStart
+				}
+			}
+			n := max(start, 1)
+			for used[n] {
+				n++
+			}
+			used[n] = true
+			r, err := tx.ExecContext(ctx, `INSERT INTO channels (name, number, group_id, logo_url, tvg_id, enabled,
+				created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, clip(t.name, 200), n, groupID, t.logo, t.tvgID,
+				true, now, now)
+			if err != nil {
+				return res, nil, err
+			}
+			id, err := r.LastInsertId()
+			if err != nil {
+				return res, nil, err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO channel_auto (channel_id, kind, source_id, auto_key, event_id, feed,
+				title, description, category, starts_at, ends_at, active_from, active_until, locked, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`, id, t.kind, t.src.ID, t.key, t.eventID, t.feed,
+				t.title, t.description, t.category, t.starts, t.ends, t.from, t.until, now); err != nil {
+				return res, nil, err
+			}
+			ex = &existingChannel{id: id, kind: t.kind, key: t.key, locked: map[string]bool{}, created: true}
+			existing[t.key] = ex
+			res.ChannelsCreated++
+		} else {
+			changed := false
+			set := func(field, col string, next any, differs bool) error {
+				if ex.locked[field] || !differs {
+					return nil
+				}
+				changed = true
+				//nolint:gosec // G202: col is one of the fixed column names below
+				_, err := tx.ExecContext(ctx, `UPDATE channels SET `+col+` = ?, updated_at = ? WHERE id = ?`, next, now, ex.id)
+				return err
+			}
+			gcur := sql.NullInt64{}
+			if groupID != nil {
+				gcur = sql.NullInt64{Int64: *groupID, Valid: true}
+			}
+			for _, f := range []error{
+				set(LockName, "name", clip(t.name, 200), ex.name != clip(t.name, 200)),
+				set(LockLogo, "logo_url", t.logo, t.logo != "" && ex.logo != t.logo),
+				set(LockTvgID, "tvg_id", t.tvgID, t.kind == "regular" && ex.tvgID != t.tvgID),
+				set(LockGroup, "group_id", groupID, gcur != ex.groupID),
+			} {
+				if f != nil {
+					return res, nil, f
+				}
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE channel_auto SET kind = ?, source_id = ?, event_id = ?, feed = ?, title = ?,
+				description = ?, category = ?, starts_at = ?, ends_at = ?, active_from = ?, active_until = ?, updated_at = ?
+				WHERE channel_id = ?`, t.kind, t.src.ID, t.eventID, t.feed, t.title, t.description, t.category, t.starts,
+				t.ends, t.from, t.until, now, ex.id); err != nil {
+				return res, nil, err
+			}
+			if changed {
+				res.ChannelsUpdated++
+				ex.updated = true
+			}
+		}
+		ex.seen = true
+		if !ex.locked[LockStreams] {
+			ids := make([]int64, len(t.streams))
+			for i, it := range t.streams {
+				ids[i] = it.ID
+			}
+			ch, err := setLinks(ctx, tx, ex.id, ids)
+			if err != nil {
+				return res, nil, err
+			}
+			if ch && !ex.updated && !ex.created {
+				res.ChannelsUpdated++
+			}
+		}
+		for _, it := range t.streams {
+			claimed[it.ID] = ex.id
+		}
+		if t.kind == "regular" && !t.guided && pl.hasGuide {
+			id := ex.id
+			k := fmt.Sprintf("noguide:%d", id)
+			pl.issues[k] = issue{key: k, kind: IssueNoGuide, channelID: &id,
+				message: fmt.Sprintf("Channel %q has no guide data: no guide channel matches its streams", t.name)}
+		}
+	}
+
+	// Managed channels nothing produced this time.
+	for _, ex := range existing {
+		if ex.seen {
+			continue
+		}
+		if ex.kind == "event" {
+			if ex.until.Valid && now.After(ex.until.Time.Add(keep)) {
+				if _, err := tx.ExecContext(ctx, `DELETE FROM channels WHERE id = ?`, ex.id); err != nil {
+					return res, nil, err
+				}
+				res.ChannelsRemoved++
+				continue
+			}
+		}
+		if ex.locked[LockStreams] {
+			continue
+		}
+		// Streams that moved to another automatic channel leave this one.
+		if err := unlinkClaimed(ctx, tx, ex.id, claimed); err != nil {
+			return res, nil, err
+		}
+	}
+
+	// Event links: the matcher's picks are rewritten, the user's kept.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM event_stream_links WHERE mode = 'auto'`); err != nil {
+		return res, nil, err
+	}
+	ins, err := tx.PrepareContext(ctx, `INSERT INTO event_stream_links (stream_id, event_id, mode, feed, alternate,
+		confidence, reason, updated_at) VALUES (?, ?, 'auto', ?, ?, ?, ?, ?) ON CONFLICT (stream_id) DO NOTHING`)
+	if err != nil {
+		return res, nil, err
+	}
+	for _, it := range pl.items {
+		if it.match == nil || it.manual {
+			continue
+		}
+		if _, err := ins.ExecContext(ctx, it.ID, it.match.EventID, it.feed, it.alternate, it.match.Confidence,
+			clip(it.match.Reason, 300), now); err != nil {
+			_ = ins.Close()
+			return res, nil, err
+		}
+	}
+	_ = ins.Close()
+	for _, it := range pl.items {
+		if it.manual {
+			if _, err := tx.ExecContext(ctx, `UPDATE event_stream_links SET feed = ?, alternate = ? WHERE stream_id = ?`,
+				it.feed, it.alternate, it.ID); err != nil {
+				return res, nil, err
+			}
+		}
+	}
+
+	alerts, err := syncIssues(ctx, tx, pl.issues, now)
+	if err != nil {
+		return res, nil, err
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT
+		COALESCE(SUM(CASE WHEN kind = 'event' THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN kind = 'regular' THEN 1 ELSE 0 END), 0) FROM channel_auto`).
+		Scan(&res.EventChannels, &res.RegularChannels); err != nil {
+		return res, nil, err
+	}
+	res.Issues = len(pl.issues)
+	if err := tx.Commit(); err != nil {
+		return res, nil, err
+	}
+	return res, alerts, nil
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	r := []rune(s)
+	for len(string(r)) > n {
+		r = r[:len(r)-1]
+	}
+	return string(r)
+}
+
+type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func scanStrings(ctx context.Context, q queryer, query string, fn func(string)) error {
+	rows, err := q.QueryContext(ctx, query)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return err
+		}
+		fn(v)
+	}
+	return rows.Err()
+}
+
+func scanPairs(ctx context.Context, q queryer, query string, fn func(int64, string)) error {
+	rows, err := q.QueryContext(ctx, query)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var (
+			id int64
+			v  string
+		)
+		if err := rows.Scan(&id, &v); err != nil {
+			return err
+		}
+		fn(id, v)
+	}
+	return rows.Err()
+}
+
+// groupFor returns the channel group a target goes in, creating it if needed.
+func (s *Service) groupFor(ctx context.Context, q queryer, t *target, groups map[string]int64, now time.Time) (*int64, error) {
+	var name string
+	switch t.src.GroupMode {
+	case GroupFixed:
+		return t.src.TargetGroupID, nil
+	case GroupLeague:
+		name = t.groupLabel
+		if name == "" {
+			name = t.providerGrp
+		}
+		if t.kind == "event" && name != "" {
+			name += " events"
+		}
+	case GroupSource:
+		name = t.providerGrp
+	default:
+		return nil, nil
+	}
+	name = clip(strings.TrimSpace(name), 100)
+	if name == "" {
+		return nil, nil
+	}
+	if id, ok := groups[strings.ToLower(name)]; ok {
+		return &id, nil
+	}
+	r, err := q.ExecContext(ctx, `INSERT INTO channel_groups (name, sort_order, created_at) VALUES (?, 0, ?)`, name, now)
+	if err != nil {
+		return nil, err
+	}
+	id, err := r.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	groups[strings.ToLower(name)] = id
+	return &id, nil
+}
+
+// setLinks makes a channel's streams exactly ids, in order. It reports
+// whether anything changed.
+func setLinks(ctx context.Context, tx *sql.Tx, channelID int64, ids []int64) (bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT stream_id FROM channel_streams WHERE channel_id = ? ORDER BY priority, stream_id`, channelID)
+	if err != nil {
+		return false, err
+	}
+	var cur []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return false, err
+		}
+		cur = append(cur, id)
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	if len(cur) == len(ids) {
+		same := true
+		for i := range ids {
+			if cur[i] != ids[i] {
+				same = false
+				break
+			}
+		}
+		if same {
+			return false, nil
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM channel_streams WHERE channel_id = ?`, channelID); err != nil {
+		return false, err
+	}
+	for i, id := range ids {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO channel_streams (channel_id, stream_id, priority) VALUES (?, ?, ?)`,
+			channelID, id, i); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func unlinkClaimed(ctx context.Context, tx *sql.Tx, channelID int64, claimed map[int64]int64) error {
+	rows, err := tx.QueryContext(ctx, `SELECT stream_id FROM channel_streams WHERE channel_id = ?`, channelID)
+	if err != nil {
+		return err
+	}
+	var drop []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if other, ok := claimed[id]; ok && other != channelID {
+			drop = append(drop, id)
+		}
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range drop {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM channel_streams WHERE channel_id = ? AND stream_id = ?`, channelID, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// syncIssues stores the current issues: new ones are inserted, gone ones
+// deleted. It returns the new unmatched-event issues to alert about.
+func syncIssues(ctx context.Context, tx *sql.Tx, issues map[string]issue, now time.Time) ([]issue, error) {
+	have := map[string]bool{}
+	if err := scanStrings(ctx, tx, `SELECT issue_key FROM auto_issues`, func(k string) { have[k] = true }); err != nil {
+		return nil, err
+	}
+	keys := make([]string, 0, len(issues))
+	for k := range issues {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var alerts []issue
+	for _, k := range keys {
+		is := issues[k]
+		if have[k] {
+			delete(have, k)
+			if _, err := tx.ExecContext(ctx, `UPDATE auto_issues SET message = ?, last_seen_at = ? WHERE issue_key = ?`,
+				clip(is.message, 500), now, k); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		var alerted any
+		if is.kind == IssueUnmatched {
+			alerted = now
+			alerts = append(alerts, is)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO auto_issues (issue_key, kind, stream_id, channel_id, message,
+			dismissed, first_seen_at, last_seen_at, alerted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			k, is.kind, is.streamID, is.channelID, clip(is.message, 500), false, now, now, alerted); err != nil {
+			return nil, err
+		}
+	}
+	for k := range have {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM auto_issues WHERE issue_key = ?`, k); err != nil {
+			return nil, err
+		}
+	}
+	return alerts, nil
+}
+
+// ClaimedStreams returns the streams enabled sources manage, so sync rules
+// leave them alone.
+func (s *Service) ClaimedStreams(ctx context.Context) (map[int64]bool, error) {
+	all, err := s.Store.ListSources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items, err := loadItems(ctx, s.db, enabledSources(all))
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]bool, len(items))
+	for _, it := range items {
+		out[it.ID] = true
+	}
+	return out, nil
+}
+
+// PreviewItem is one stream of a source and what automatic management
+// does with it.
+type PreviewItem struct {
+	StreamID    int64             `json:"stream_id"`
+	Name        string            `json:"name"`
+	Group       string            `json:"group"`
+	Kind        Kind              `json:"kind"`
+	Parsed      sports.ParsedName `json:"parsed"`
+	Channel     string            `json:"channel"`
+	ChannelKind string            `json:"channel_kind"`
+	Match       *Match            `json:"match"`
+	Note        string            `json:"note"`
+	ActiveFrom  *time.Time        `json:"active_from"`
+	ActiveUntil *time.Time        `json:"active_until"`
+}
+
+// Preview is a dry run of a source.
+type Preview struct {
+	Counts   map[Kind]int  `json:"counts"`
+	Channels int           `json:"channels"`
+	Total    int           `json:"total"`
+	Items    []PreviewItem `json:"items"`
+}
+
+// Preview dry-runs automatic management and returns what happens to the
+// streams of one source (kind filters, "" for all), up to limit.
+func (s *Service) Preview(ctx context.Context, sourceID int64, kind string, limit int) (Preview, error) {
+	if _, err := s.Store.GetSource(ctx, sourceID); err != nil {
+		return Preview{}, err
+	}
+	s.mu.Lock()
+	pl, err := s.buildPlan(ctx)
+	s.mu.Unlock()
+	if err != nil {
+		return Preview{}, err
+	}
+	pl.sortStreams()
+	if limit <= 0 || limit > 1000 {
+		limit = 300
+	}
+	out := Preview{Counts: map[Kind]int{}, Items: []PreviewItem{}}
+	chans := map[*target]bool{}
+	for _, it := range pl.items {
+		if it.src.ID != sourceID {
+			continue
+		}
+		k := it.kind
+		if it.ignored {
+			k = "ignored"
+		}
+		out.Counts[k]++
+		if it.target != nil {
+			chans[it.target] = true
+		}
+		if kind != "" && string(k) != kind {
+			continue
+		}
+		out.Total++
+		if len(out.Items) >= limit {
+			continue
+		}
+		pi := PreviewItem{StreamID: it.ID, Name: it.Name, Group: it.Group, Kind: k, Parsed: it.p, Match: it.match, Note: it.note}
+		if it.target != nil {
+			pi.Channel, pi.ChannelKind = it.target.name, it.target.kind
+			pi.ActiveFrom, pi.ActiveUntil = it.target.from, it.target.until
+		}
+		out.Items = append(out.Items, pi)
+	}
+	out.Channels = len(chans)
+	return out, nil
+}
+
+// Candidates returns the scheduled events closest to a stream's name, for
+// the Fix screen.
+func (s *Service) Candidates(ctx context.Context, streamID int64, limit int) ([]Match, error) {
+	now := s.now().UTC()
+	m, err := loadMatcher(ctx, s.db, now)
+	if err != nil {
+		return nil, err
+	}
+	all, err := s.Store.ListSources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.candidatesWith(ctx, m, enabledSources(all), streamID, limit)
+}
+
+func (s *Service) candidatesWith(ctx context.Context, m *matcher, sources []*Source, streamID int64, limit int) ([]Match, error) {
+	name, err := s.Store.streamName(ctx, streamID)
+	if err != nil {
+		return nil, err
+	}
+	loc, _ := time.LoadLocation(DefaultTimeZone)
+	var providerID int64
+	var group string
+	if err := s.db.QueryRowContext(ctx, `SELECT provider_id, group_title FROM streams WHERE id = ?`, streamID).
+		Scan(&providerID, &group); err != nil {
+		return nil, err
+	}
+	for _, src := range sources {
+		if c := compileSource(src); c.matches(providerID, group, name) {
+			loc = c.loc
+			break
+		}
+	}
+	out := m.candidates(sports.ParseName(name, loc, m.now), limit)
+	if out == nil {
+		out = []Match{}
+	}
+	return out, nil
+}
+
+// Issues lists issues with candidates for stream issues.
+func (s *Service) Issues(ctx context.Context, kind string, withDismissed bool) ([]Issue, IssueSummary, error) {
+	list, sum, err := s.Store.ListIssues(ctx, kind, withDismissed)
+	if err != nil {
+		return list, sum, err
+	}
+	m, err := loadMatcher(ctx, s.db, s.now().UTC())
+	if err != nil {
+		return list, sum, err
+	}
+	all, err := s.Store.ListSources(ctx)
+	if err != nil {
+		return list, sum, err
+	}
+	sources := enabledSources(all)
+	for i := range list {
+		if list[i].StreamID != nil && list[i].Kind != IssueNoGuide && i < 100 {
+			if c, err := s.candidatesWith(ctx, m, sources, *list[i].StreamID, 3); err == nil {
+				list[i].Candidates = c
+			}
+		}
+	}
+	return list, sum, nil
+}

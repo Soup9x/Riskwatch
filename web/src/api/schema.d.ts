@@ -1209,6 +1209,233 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/streams/{id}/watch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Play one feed of a scheduled event live in the browser
+         * @description Like /channels/{id}/watch for a single provider stream, for feeds of an event that have no channel of their own (driver cams, onboards, other broadcasters). Only streams linked to a scheduled event can be watched. Any signed-in user may watch; the caller's stream limit applies. ?preset= converts the feed through FFmpeg, as for channels.
+         */
+        get: operations["watchStream"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auto/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Managed sources, in the order they claim streams */
+        get: operations["listAutoSources"];
+        put?: never;
+        /** Hand provider groups to automatic management */
+        post: operations["createAutoSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auto/sources/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** One managed source */
+        get: operations["getAutoSource"];
+        put?: never;
+        post?: never;
+        /** Stop managing a source; its channels stay as ordinary channels */
+        delete: operations["deleteAutoSource"];
+        options?: never;
+        head?: never;
+        /** Change a managed source */
+        patch: operations["updateAutoSource"];
+        trace?: never;
+    };
+    "/auto/sources/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Dry-run a source and show what happens to each stream */
+        get: operations["previewAutoSource"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auto/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Event channel timing, numbering and the match threshold */
+        get: operations["getAutoSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change settings */
+        patch: operations["updateAutoSettings"];
+        trace?: never;
+    };
+    "/auto/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The last run's result */
+        get: operations["getAutoStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auto/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run automatic management now */
+        post: operations["runAuto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auto/issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Problems automatic management could not fix (the Fix screen) */
+        get: operations["listAutoIssues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auto/issues/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hide an issue (or show it again) until it goes away */
+        post: operations["dismissAutoIssue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auto/ignored": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Automatic channels you deleted (they are not created again) */
+        get: operations["listAutoIgnored"];
+        put?: never;
+        post?: never;
+        /** Let a deleted automatic channel be created again */
+        delete: operations["restoreAutoIgnored"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/streams/{id}/event-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Scheduled events closest to a stream's name, best first */
+        get: operations["listStreamEventCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/streams/{id}/event-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Fix a stream's event
+         * @description mode manual links the stream to event_id for good, ignored says it is not an event, auto hands it back to the matcher. Automatic management runs right away so channels follow.
+         */
+        put: operations["setStreamEventLink"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1367,6 +1594,8 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+            /** @description Set when automatic management owns the channel. */
+            auto?: components["schemas"]["ChannelAuto"] | null;
             /** @description Only on GET /channels/{id} and write responses. */
             streams?: components["schemas"]["ChannelStream"][];
         };
@@ -1388,6 +1617,8 @@ export interface components {
             enabled?: boolean;
             /** @description Streams in priority order (replaces the current list). */
             stream_ids?: number[];
+            /** @description Automatic channels only: hand these fields back to automatic management. Editing a field locks it. */
+            unlock?: ("name" | "number" | "group" | "logo" | "streams" | "tvg_id")[];
         };
         BulkAction: {
             ids: number[];
@@ -1602,10 +1833,12 @@ export interface components {
             reason: string;
             shift_minutes: number;
             /**
-             * @description What the channel's guide shows right now.
+             * @description What the channel's guide shows right now (event = made from the schedule).
              * @enum {string}
              */
-            effective: "guide" | "dummy" | "none";
+            effective: "guide" | "dummy" | "none" | "event";
+            /** @description Automatic event channels only. */
+            event?: components["schemas"]["EventGuide"] | null;
         };
         GuideMappingInput: {
             mode: components["schemas"]["GuideMode"];
@@ -1684,7 +1917,7 @@ export interface components {
             logo_url: string;
             group_name: string;
             /** @enum {string} */
-            effective: "guide" | "dummy" | "none";
+            effective: "guide" | "dummy" | "none" | "event";
             guide_channel_name: string;
             programmes: components["schemas"]["Programme"][];
         };
@@ -2135,6 +2368,209 @@ export interface components {
             parsed: components["schemas"]["ParsedName"];
             /** @description The event the name groups under; empty when skipped. */
             event: string;
+        };
+        /**
+         * @description Where channels go: no group, target_group_id, one group per series or league ("F1", events in "F1 events"), or one per provider group.
+         * @enum {string}
+         */
+        AutoGroupMode: "none" | "fixed" | "league" | "source";
+        AutoSource: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            enabled: boolean;
+            sort_order: number;
+            /**
+             * Format: int64
+             * @description Null means every provider.
+             */
+            provider_id: number | null;
+            provider_name: string;
+            /** @description Case-insensitive pattern on the provider group. */
+            group_include: string;
+            group_exclude: string;
+            name_exclude: string;
+            /** @description Zone of times embedded in stream names. */
+            time_zone: string;
+            regular_channels: boolean;
+            event_channels: boolean;
+            /** @description Give alternate feeds (driver cams */
+            alternate_feeds: boolean;
+            group_mode: components["schemas"]["AutoGroupMode"];
+            /** Format: int64 */
+            target_group_id: number | null;
+            /** @description First number for regular channels. */
+            number_start: number | null;
+            channel_count: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AutoSourceInput: {
+            name?: string;
+            enabled?: boolean;
+            sort_order?: number;
+            /**
+             * Format: int64
+             * @description 0 for every provider.
+             */
+            provider_id?: number;
+            group_include?: string;
+            group_exclude?: string;
+            name_exclude?: string;
+            time_zone?: string;
+            regular_channels?: boolean;
+            event_channels?: boolean;
+            alternate_feeds?: boolean;
+            group_mode?: components["schemas"]["AutoGroupMode"];
+            /**
+             * Format: int64
+             * @description 0 for none.
+             */
+            target_group_id?: number;
+            /** @description 0 for none. */
+            number_start?: number;
+        };
+        AutoSettings: {
+            /** @description An event channel appears this long before the start. */
+            event_lead_minutes: number;
+            /** @description It stays this long after the end. */
+            event_lag_minutes: number;
+            event_number_start: number;
+            match_threshold: number;
+            /** @description Ended event channels are deleted after this long. */
+            keep_ended_hours: number;
+        };
+        AutoSettingsInput: {
+            event_lead_minutes?: number;
+            event_lag_minutes?: number;
+            event_number_start?: number;
+            match_threshold?: number;
+            keep_ended_hours?: number;
+        };
+        AutoResult: {
+            /** Format: date-time */
+            ran_at: string;
+            streams: number;
+            placeholders: number;
+            event_feeds: number;
+            alternate_feeds: number;
+            regular: number;
+            matched: number;
+            channels_created: number;
+            channels_updated: number;
+            channels_removed: number;
+            event_channels: number;
+            regular_channels: number;
+            issues: number;
+        };
+        AutoMatch: {
+            /** Format: int64 */
+            event_id: number;
+            event_name: string;
+            league_name: string;
+            /** Format: date-time */
+            start_at: string;
+            confidence: number;
+            reason: string;
+        };
+        /** @enum {string} */
+        AutoStreamKind: "placeholder" | "event" | "alternate" | "camera" | "regular" | "ignored";
+        AutoPreviewItem: {
+            /** Format: int64 */
+            stream_id: number;
+            /** @description The raw provider name. */
+            name: string;
+            group: string;
+            kind: components["schemas"]["AutoStreamKind"];
+            parsed: components["schemas"]["ParsedName"];
+            /** @description The channel it goes in; empty for none. */
+            channel: string;
+            /** @description regular, event or empty. */
+            channel_kind: string;
+            match: components["schemas"]["AutoMatch"] | null;
+            note: string;
+            /** Format: date-time */
+            active_from: string | null;
+            /** Format: date-time */
+            active_until: string | null;
+        };
+        AutoPreview: {
+            /** @description Streams per kind. */
+            counts: {
+                [key: string]: number;
+            };
+            /** @description Channels the source's streams make. */
+            channels: number;
+            total: number;
+            items: components["schemas"]["AutoPreviewItem"][];
+        };
+        /** @enum {string} */
+        AutoIssueKind: "unmatched_event" | "low_confidence" | "no_guide";
+        AutoIssue: {
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["AutoIssueKind"];
+            message: string;
+            /** Format: int64 */
+            stream_id: number | null;
+            stream_name: string;
+            provider_name: string;
+            /** Format: int64 */
+            channel_id: number | null;
+            channel_name: string;
+            dismissed: boolean;
+            /** Format: date-time */
+            first_seen_at: string;
+            /** Format: date-time */
+            last_seen_at: string;
+            /** Format: date-time */
+            alerted_at: string | null;
+            candidates: components["schemas"]["AutoMatch"][];
+        };
+        AutoIssueSummary: {
+            total: number;
+            unmatched_event: number;
+            low_confidence: number;
+            no_guide: number;
+            dismissed: number;
+        };
+        AutoIgnored: {
+            key: string;
+            name: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ChannelAuto: {
+            /** @enum {string} */
+            kind: "regular" | "event";
+            /** @description Fields you edited; automatic management leaves them alone. */
+            locked: ("name" | "number" | "group" | "logo" | "streams" | "tvg_id")[];
+            /** Format: int64 */
+            event_id: number | null;
+            feed: string;
+            /** Format: date-time */
+            starts_at: string | null;
+            /** Format: date-time */
+            active_from: string | null;
+            /** Format: date-time */
+            active_until: string | null;
+            /** @description False outside an event channel's window (not in outputs). */
+            active: boolean;
+        };
+        EventGuide: {
+            title: string;
+            description: string;
+            category: string;
+            /** Format: date-time */
+            starts_at: string | null;
+            /** Format: date-time */
+            ends_at: string | null;
+            /** Format: date-time */
+            active_from: string | null;
+            /** Format: date-time */
+            active_until: string | null;
         };
     };
     responses: {
@@ -4455,6 +4891,428 @@ export interface operations {
                     "application/json": components["schemas"]["LeagueRefresh"][];
                 };
             };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    watchStream: {
+        parameters: {
+            query?: {
+                /** @description Transcoding preset name, or "original". See GET /transcode. */
+                preset?: components["parameters"]["Preset"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Endless MPEG-TS stream. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp2t": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The preset needs FFmpeg (or an encoder) this server doesn't have (transcode_unavailable). */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listAutoSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sources. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoSource"][];
+                };
+            };
+        };
+    };
+    createAutoSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoSourceInput"];
+            };
+        };
+        responses: {
+            /** @description Created. Channels follow on the next run (within a minute). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoSource"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    getAutoSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The source. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoSource"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteAutoSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateAutoSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoSourceInput"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoSource"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    previewAutoSource: {
+        parameters: {
+            query?: {
+                /** @description Only streams of this kind. */
+                kind?: "placeholder" | "event" | "alternate" | "camera" | "regular" | "ignored";
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The dry run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoPreview"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getAutoSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoSettings"];
+                };
+            };
+        };
+    };
+    updateAutoSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    getAutoStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        last: components["schemas"]["AutoResult"] | null;
+                    };
+                };
+            };
+        };
+    };
+    runAuto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run's result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoResult"];
+                };
+            };
+        };
+    };
+    listAutoIssues: {
+        parameters: {
+            query?: {
+                kind?: "unmatched_event" | "low_confidence" | "no_guide";
+                /** @description Include dismissed issues. */
+                dismissed?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Issues, newest first, with counts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AutoIssue"][];
+                        summary: components["schemas"]["AutoIssueSummary"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    dismissAutoIssue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    dismissed: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listAutoIgnored: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted channels. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoIgnored"][];
+                };
+            };
+        };
+    };
+    restoreAutoIgnored: {
+        parameters: {
+            query: {
+                key: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Restored; it comes back on the next run. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listStreamEventCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to 8 candidates. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoMatch"][];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setStreamEventLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    mode: "auto" | "manual" | "ignored";
+                    /** Format: int64 */
+                    event_id?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Stored; the run's result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
         };
     };

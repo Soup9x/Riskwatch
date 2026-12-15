@@ -385,6 +385,12 @@ func (st *Store) ApplyRules(ctx context.Context) (ApplyResult, error) {
 	}
 	now := st.now().UTC()
 	streamCache := map[int64][]ruleStream{} // provider id (0 = all) -> streams
+	var skip map[int64]bool
+	if st.SkipStreams != nil {
+		if skip, err = st.SkipStreams(ctx); err != nil {
+			return res, err
+		}
+	}
 
 	for _, r := range rules {
 		c, err := compileRule(r)
@@ -403,7 +409,7 @@ func (st *Store) ApplyRules(ctx context.Context) (ApplyResult, error) {
 			streamCache[cacheKey] = streams
 		}
 		for _, s := range streams {
-			if !c.matches(s) {
+			if skip[s.ID] || !c.matches(s) {
 				continue
 			}
 			name := c.channelName(s)

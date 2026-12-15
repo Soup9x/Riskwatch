@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Soup9x/Riskwatch/internal/auth"
+	"github.com/Soup9x/Riskwatch/internal/auto"
 	"github.com/Soup9x/Riskwatch/internal/channels"
 	"github.com/Soup9x/Riskwatch/internal/config"
 	"github.com/Soup9x/Riskwatch/internal/db"
@@ -127,11 +128,17 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	defer guide.Close()
 	sportsSvc := sports.NewService(sports.Options{DB: conn, Logger: log, TheSportsDBKey: cfg.TheSportsDBKey})
 	defer sportsSvc.Close()
+	bus := events.New(200, nil)
+	autoSvc := auto.NewService(auto.Options{DB: conn, Logger: log, Events: bus, Guide: guide.Store})
+	autoSvc.OnChanged = guide.MarkDirty
+	// Sync rules leave streams that automatic channels manage alone.
+	chans.SkipStreams = autoSvc.ClaimedStreams
 	provs.OnChanged = func(ctx context.Context, _ int64) error {
 		// New streams can carry tvg-ids and names that match guide channels,
 		// and event names that provider-derived schedules read.
 		guide.MarkDirty()
 		sportsSvc.StreamsChanged()
+		autoSvc.MarkDirty()
 		res, err := chans.ApplyRules(ctx)
 		if err == nil && (res.ChannelsCreated > 0 || res.StreamsLinked > 0) {
 			log.Info("sync rules applied", "channels_created", res.ChannelsCreated, "streams_linked", res.StreamsLinked)
@@ -140,13 +147,18 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 	defer provs.Close()
 
-	bus := events.New(200, nil)
 	provs.OnRefreshed = func(rec providers.Refresh) { bus.Publish(providerEvent(provs.Store, rec)) }
-	guide.OnRefreshed = func(rec epg.Refresh) { bus.Publish(guideEvent(guide.Store, rec)) }
+	guide.OnRefreshed = func(rec epg.Refresh) {
+		autoSvc.MarkDirty()
+		bus.Publish(guideEvent(guide.Store, rec))
+	}
 	alerts := notify.New(notify.Options{DB: conn, Box: box, Logger: log})
 	defer alerts.Close()
 	defer alerts.Start(bus)()
-	sportsSvc.OnRefreshed = func(rec sports.Refresh) { bus.Publish(sportsEvent(sportsSvc.Store, rec)) }
+	sportsSvc.OnRefreshed = func(rec sports.Refresh) {
+		autoSvc.MarkDirty()
+		bus.Publish(sportsEvent(sportsSvc.Store, rec))
+	}
 	users := auth.NewStore(conn, nil)
 	if n, err := users.CountUsers(ctx); err == nil && n == 0 {
 		log.Warn("no users yet: open the web UI to create the first admin account", "addr", cfg.Addr())
@@ -175,6 +187,9 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	if err := runner.Add(jobs.Job{Name: "sports.refresh", Interval: time.Minute, RunOnStart: true, Run: sportsSvc.Tick}); err != nil {
 		return err
 	}
+	if err := runner.Add(jobs.Job{Name: "auto.channels", Interval: time.Minute, RunOnStart: true, Run: autoSvc.Tick}); err != nil {
+		return err
+	}
 	if err := runner.Add(jobs.Job{Name: "auth.purge_sessions", Interval: time.Hour, RunOnStart: true, Run: users.PurgeExpired}); err != nil {
 		return err
 	}
@@ -184,7 +199,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	srv := &http.Server{
 		Addr: cfg.Addr(),
 		Handler: server.New(server.Options{Logger: log, DB: conn, UI: web.Dist(), Providers: provs, Channels: chans, EPG: guide,
-			Auth: users, Streams: streams, Events: bus, Notify: alerts, Sports: sportsSvc,
+			Auth: users, Streams: streams, Events: bus, Notify: alerts, Sports: sportsSvc, Auto: autoSvc,
 			FFmpeg: ffmpeg, Transcode: tcSettings, BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,

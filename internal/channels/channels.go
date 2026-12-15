@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -38,20 +39,38 @@ func (e *ConflictError) Is(target error) bool { return target == ErrConflict }
 
 // Channel is a channel as served by the API.
 type Channel struct {
-	ID                int64           `json:"id"`
-	Name              string          `json:"name"`
-	Number            *int            `json:"number"`
-	GroupID           *int64          `json:"group_id"`
-	GroupName         string          `json:"group_name"`
-	LogoURL           string          `json:"logo_url"`
-	TvgID             string          `json:"tvg_id"`
-	Enabled           bool            `json:"enabled"`
-	RuleID            *int64          `json:"rule_id"`
-	StreamCount       int             `json:"stream_count"`
-	ActiveStreamCount int             `json:"active_stream_count"`
-	CreatedAt         time.Time       `json:"created_at"`
-	UpdatedAt         time.Time       `json:"updated_at"`
-	Streams           []ChannelStream `json:"streams,omitempty"`
+	ID                int64     `json:"id"`
+	Name              string    `json:"name"`
+	Number            *int      `json:"number"`
+	GroupID           *int64    `json:"group_id"`
+	GroupName         string    `json:"group_name"`
+	LogoURL           string    `json:"logo_url"`
+	TvgID             string    `json:"tvg_id"`
+	Enabled           bool      `json:"enabled"`
+	RuleID            *int64    `json:"rule_id"`
+	StreamCount       int       `json:"stream_count"`
+	ActiveStreamCount int       `json:"active_stream_count"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+	// Auto is set when automatic management (M5) owns the channel.
+	Auto    *AutoInfo       `json:"auto"`
+	Streams []ChannelStream `json:"streams,omitempty"`
+}
+
+// AutoInfo describes an automatically managed channel.
+type AutoInfo struct {
+	// Kind is regular or event.
+	Kind string `json:"kind"`
+	// Locked lists fields the user edited; automatic management leaves them.
+	Locked      []string   `json:"locked"`
+	EventID     *int64     `json:"event_id"`
+	Feed        string     `json:"feed"`
+	StartsAt    *time.Time `json:"starts_at"`
+	ActiveFrom  *time.Time `json:"active_from"`
+	ActiveUntil *time.Time `json:"active_until"`
+	// Active is false for an event channel outside its window: outputs
+	// don't list it.
+	Active bool `json:"active"`
 }
 
 // ChannelStream is a stream linked to a channel, in priority order.
@@ -70,6 +89,9 @@ type Input struct {
 	TvgID     *string  `json:"tvg_id"`
 	Enabled   *bool    `json:"enabled"`
 	StreamIDs *[]int64 `json:"stream_ids"`
+	// Unlock hands fields of an automatic channel back to automatic
+	// management (name, number, group, logo, streams, tvg_id).
+	Unlock *[]string `json:"unlock"`
 }
 
 // Filter narrows List.
@@ -84,6 +106,9 @@ type Filter struct {
 type Store struct {
 	db  *sql.DB
 	now func() time.Time
+	// SkipStreams returns streams sync rules must leave alone because
+	// automatic management (M5) owns them. Nil skips nothing.
+	SkipStreams func(context.Context) (map[int64]bool, error)
 }
 
 // NewStore returns a Store.
@@ -103,19 +128,32 @@ type queryer interface {
 const channelCols = `c.id, c.name, c.number, c.group_id, COALESCE(g.name, ''), c.logo_url, c.tvg_id, c.enabled, c.rule_id,
 	c.created_at, c.updated_at,
 	(SELECT COUNT(*) FROM channel_streams cs WHERE cs.channel_id = c.id),
-	(SELECT COUNT(*) FROM channel_streams cs JOIN streams s ON s.id = cs.stream_id WHERE cs.channel_id = c.id AND s.removed_at IS NULL)`
+	(SELECT COUNT(*) FROM channel_streams cs JOIN streams s ON s.id = cs.stream_id WHERE cs.channel_id = c.id AND s.removed_at IS NULL),
+	ca.kind, COALESCE(ca.locked, ''), ca.event_id, COALESCE(ca.feed, ''), ca.starts_at, ca.active_from, ca.active_until`
 
-const channelFrom = ` FROM channels c LEFT JOIN channel_groups g ON g.id = c.group_id`
+const channelFrom = ` FROM channels c LEFT JOIN channel_groups g ON g.id = c.group_id
+	LEFT JOIN channel_auto ca ON ca.channel_id = c.id`
 
 func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
 	var (
-		c       Channel
-		num     sql.NullInt64
-		groupID sql.NullInt64
-		ruleID  sql.NullInt64
+		c        Channel
+		num      sql.NullInt64
+		groupID  sql.NullInt64
+		ruleID   sql.NullInt64
+		autoKind sql.NullString
+		locked   string
+		eventID  sql.NullInt64
+		feed     string
+		times    [3]sql.NullTime
 	)
 	err := row.Scan(&c.ID, &c.Name, &num, &groupID, &c.GroupName, &c.LogoURL, &c.TvgID, &c.Enabled, &ruleID,
-		&c.CreatedAt, &c.UpdatedAt, &c.StreamCount, &c.ActiveStreamCount)
+		&c.CreatedAt, &c.UpdatedAt, &c.StreamCount, &c.ActiveStreamCount,
+		&autoKind, &locked, &eventID, &feed, &times[0], &times[1], &times[2])
+	if autoKind.Valid {
+		a := &AutoInfo{Kind: autoKind.String, Locked: splitLocks(locked), EventID: int64Ptr(eventID), Feed: feed,
+			StartsAt: timePtr(times[0]), ActiveFrom: timePtr(times[1]), ActiveUntil: timePtr(times[2]), Active: true}
+		c.Auto = a
+	}
 	if num.Valid {
 		n := int(num.Int64)
 		c.Number = &n
@@ -123,6 +161,76 @@ func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
 	c.GroupID = int64Ptr(groupID)
 	c.RuleID = int64Ptr(ruleID)
 	return c, err
+}
+
+func timePtr(v sql.NullTime) *time.Time {
+	if !v.Valid {
+		return nil
+	}
+	t := v.Time.UTC()
+	return &t
+}
+
+// splitLocks reads channel_auto.locked ("group,name").
+func splitLocks(s string) []string {
+	out := []string{}
+	for _, f := range strings.Split(s, ",") {
+		if f = strings.TrimSpace(f); f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// Lockable fields of automatic channels.
+var lockable = map[string]bool{"name": true, "number": true, "group": true, "logo": true, "streams": true, "tvg_id": true}
+
+// setActive fills Auto.Active from the window.
+func (st *Store) setActive(c *Channel) {
+	if c.Auto == nil {
+		return
+	}
+	now := st.now()
+	a := c.Auto
+	a.Active = (a.ActiveFrom == nil || !now.Before(*a.ActiveFrom)) && (a.ActiveUntil == nil || now.Before(*a.ActiveUntil))
+}
+
+// lockFields records user edits of an automatic channel so automatic
+// management stops changing those fields, and drops the locks in unlock.
+func lockFields(ctx context.Context, tx *sql.Tx, id int64, fields []string, unlock []string) error {
+	var cur string
+	err := tx.QueryRowContext(ctx, `SELECT locked FROM channel_auto WHERE channel_id = ?`, id).Scan(&cur)
+	if errors.Is(err, sql.ErrNoRows) {
+		if len(unlock) > 0 {
+			return invalid("only automatic channels have locked fields")
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	set := map[string]bool{}
+	for _, f := range splitLocks(cur) {
+		set[f] = true
+	}
+	for _, f := range fields {
+		set[f] = true
+	}
+	for _, f := range unlock {
+		if !lockable[f] {
+			return invalid("unlock: %q is not a lockable field (name, number, group, logo, streams, tvg_id)", f)
+		}
+		delete(set, f)
+	}
+	var l []string
+	for f := range set {
+		l = append(l, f)
+	}
+	sort.Strings(l)
+	if next := strings.Join(l, ","); next != cur {
+		_, err = tx.ExecContext(ctx, `UPDATE channel_auto SET locked = ? WHERE channel_id = ?`, next, id)
+	}
+	return err
 }
 
 func int64Ptr(v sql.NullInt64) *int64 {
@@ -179,6 +287,7 @@ func (st *Store) List(ctx context.Context, f Filter) ([]Channel, int, error) {
 		if err != nil {
 			return nil, 0, err
 		}
+		st.setActive(&c)
 		out = append(out, c)
 	}
 	return out, total, rows.Err()
@@ -193,6 +302,7 @@ func (st *Store) Get(ctx context.Context, id int64) (Channel, error) {
 	if err != nil {
 		return c, err
 	}
+	st.setActive(&c)
 	rows, err := st.db.QueryContext(ctx, `SELECT `+providers.StreamColumns+`, cs.priority
 		FROM channel_streams cs JOIN streams s ON s.id = cs.stream_id JOIN providers p ON p.id = s.provider_id
 		WHERE cs.channel_id = ? ORDER BY cs.priority, s.id`, id)
@@ -288,10 +398,37 @@ func (st *Store) Update(ctx context.Context, id int64, in Input) (Channel, error
 	if err != nil {
 		return c, err
 	}
+	before := c
 	if err := applyInput(&c, in); err != nil {
 		return c, err
 	}
 	if err := checkGroup(ctx, tx, c.GroupID); err != nil {
+		return c, err
+	}
+	var edited []string
+	if c.Name != before.Name {
+		edited = append(edited, "name")
+	}
+	if !sameInt(c.Number, before.Number) {
+		edited = append(edited, "number")
+	}
+	if !sameInt64(c.GroupID, before.GroupID) {
+		edited = append(edited, "group")
+	}
+	if c.LogoURL != before.LogoURL {
+		edited = append(edited, "logo")
+	}
+	if c.TvgID != before.TvgID {
+		edited = append(edited, "tvg_id")
+	}
+	if in.StreamIDs != nil {
+		edited = append(edited, "streams")
+	}
+	var unlock []string
+	if in.Unlock != nil {
+		unlock = *in.Unlock
+	}
+	if err := lockFields(ctx, tx, id, edited, unlock); err != nil {
 		return c, err
 	}
 	if c.Number != nil {
@@ -319,6 +456,10 @@ func (st *Store) Update(ctx context.Context, id int64, in Input) (Channel, error
 func (st *Store) SetStreams(ctx context.Context, id int64, ids []int64) (Channel, error) {
 	return st.Update(ctx, id, Input{StreamIDs: &ids})
 }
+
+func sameInt(a, b *int) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+
+func sameInt64(a, b *int64) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
 
 func applyInput(c *Channel, in Input) error {
 	if in.Name != nil {
@@ -513,6 +654,12 @@ func deleteChannel(ctx context.Context, tx *sql.Tx, id int64) error {
 			return err
 		}
 	}
+	// An automatic channel the user deletes is not created again.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO auto_ignores (auto_key, name, created_at)
+		SELECT ca.auto_key, c.name, ? FROM channel_auto ca JOIN channels c ON c.id = ca.channel_id
+		WHERE ca.channel_id = ? ON CONFLICT (auto_key) DO NOTHING`, time.Now().UTC(), id); err != nil {
+		return err
+	}
 	_, err = tx.ExecContext(ctx, `DELETE FROM channels WHERE id = ?`, id)
 	return err
 }
@@ -554,7 +701,7 @@ func (st *Store) Bulk(ctx context.Context, b BulkAction) (BulkResult, error) {
 		}
 	case "update":
 		s := b.Set
-		if s.Name != nil || s.Number != nil || s.TvgID != nil || s.StreamIDs != nil {
+		if s.Name != nil || s.Number != nil || s.TvgID != nil || s.StreamIDs != nil || s.Unlock != nil {
 			return BulkResult{}, invalid("bulk update can only set group_id, logo_url and enabled")
 		}
 		if s.GroupID == nil && s.LogoURL == nil && s.Enabled == nil {
@@ -578,9 +725,15 @@ func (st *Store) Bulk(ctx context.Context, b BulkAction) (BulkResult, error) {
 				if _, err := tx.ExecContext(ctx, `UPDATE channels SET group_id = ?, updated_at = ? WHERE id = ?`, groupID, now, id); err != nil {
 					return BulkResult{}, err
 				}
+				if err := lockFields(ctx, tx, id, []string{"group"}, nil); err != nil {
+					return BulkResult{}, err
+				}
 			}
 			if s.LogoURL != nil {
 				if _, err := tx.ExecContext(ctx, `UPDATE channels SET logo_url = ?, updated_at = ? WHERE id = ?`, strings.TrimSpace(*s.LogoURL), now, id); err != nil {
+					return BulkResult{}, err
+				}
+				if err := lockFields(ctx, tx, id, []string{"logo"}, nil); err != nil {
 					return BulkResult{}, err
 				}
 			}
@@ -613,6 +766,9 @@ func (st *Store) Bulk(ctx context.Context, b BulkAction) (BulkResult, error) {
 				return BulkResult{}, invalid("ran out of channel numbers")
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE channels SET number = ?, updated_at = ? WHERE id = ?`, n, now, id); err != nil {
+				return BulkResult{}, err
+			}
+			if err := lockFields(ctx, tx, id, []string{"number"}, nil); err != nil {
 				return BulkResult{}, err
 			}
 			used[n] = true

@@ -20,7 +20,9 @@ import SearchPage from "./pages/Search";
 import SportsPage from "./pages/Sports";
 import SystemPage from "./pages/System";
 import UsersPage from "./pages/Users";
-import WatchPage from "./pages/Watch";
+import WatchPage, { StreamWatchPage } from "./pages/Watch";
+import AutoChannelsPage from "./pages/AutoChannels";
+import FixPage from "./pages/Fix";
 
 export default function App() {
   const status = useAuthStatus();
@@ -67,9 +69,12 @@ function AppRoutes() {
         <Route path="sports" element={<SportsPage />} />
         <Route path="sports/leagues" element={<AdminOnly><LeaguesPage /></AdminOnly>} />
         <Route path="watch/:id" element={<WatchPage />} />
+        <Route path="watch/stream/:id" element={<StreamWatchPage />} />
         <Route path="account" element={<AccountPage />} />
         <Route path="dashboard" element={<AdminOnly><DashboardPage /></AdminOnly>} />
         <Route path="channels" element={<AdminOnly><ChannelsPage /></AdminOnly>} />
+        <Route path="auto" element={<AdminOnly><AutoChannelsPage /></AdminOnly>} />
+        <Route path="fix" element={<AdminOnly><FixPage /></AdminOnly>} />
         <Route path="channels/rules" element={<AdminOnly><RulesPage /></AdminOnly>} />
         <Route path="providers" element={<AdminOnly><ProvidersPage /></AdminOnly>} />
         <Route path="guide/sources" element={<AdminOnly><GuideSourcesPage /></AdminOnly>} />

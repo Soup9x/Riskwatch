@@ -13,6 +13,7 @@ import {
   useStreams,
 } from "../api/queries";
 import type { Channel, ChannelGroup, ChannelInput, ChannelStream, Stream } from "../api/types";
+import { autoState, lockedLabel } from "../lib/auto";
 import { Badge, Button, Checkbox, Drawer, Empty, ErrorText, Field, Highlight, Input, Logo, PageHeader, Select } from "../components/ui";
 import { WatchButton } from "../components/WatchButton";
 import { move, toggle } from "../lib/order";
@@ -136,6 +137,49 @@ export default function ChannelsPage() {
   );
 }
 
+/** autoBadge marks channels that automatic channel management owns. */
+function autoBadge(c: Channel) {
+  const state = autoState(c.auto);
+  if (!state || !c.auto) return null;
+  const locked = lockedLabel(c.auto.locked);
+  return (
+    <span title={locked || "Managed by automatic channels"}>
+      <Badge tone={state.tone}>{state.label}</Badge>
+    </span>
+  );
+}
+
+/** AutoNote explains an automatic channel and lets the user hand edited fields back. */
+function AutoNote({ channel }: { channel: Channel }) {
+  const save = useSaveChannel();
+  const auto = channel.auto;
+  if (!auto) return null;
+  const locked = auto.locked;
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-panel px-3 py-2 text-xs text-muted">
+      <span>
+        {auto.kind === "event" ? "Event channel" : "Automatic channel"}: Riskwatch keeps its name, logo, guide and backup streams up to date.
+        {locked.length > 0 ? ` ${lockedLabel(locked)} (kept as you set them).` : " Edits you make here are kept."}
+      </span>
+      {locked.length > 0 && (
+        <Button
+          className="ml-auto"
+          disabled={save.isPending}
+          onClick={() =>
+            save.mutate({
+              id: channel.id,
+              input: { name: channel.name, group_id: channel.group_id ?? 0, logo_url: channel.logo_url, tvg_id: channel.tvg_id, enabled: channel.enabled, unlock: locked },
+            })
+          }
+        >
+          Let Riskwatch manage again
+        </Button>
+      )}
+      <ErrorText error={save.error} />
+    </div>
+  );
+}
+
 function ChannelRow({ c, query, checked, onCheck, onOpen }: { c: Channel; query: string; checked: boolean; onCheck: () => void; onOpen: () => void }) {
   const dead = c.stream_count > 0 && c.active_stream_count === 0;
   return (
@@ -155,6 +199,7 @@ function ChannelRow({ c, query, checked, onCheck, onOpen }: { c: Channel; query:
               <Badge>auto</Badge>
             </span>
           )}
+          {autoBadge(c)}
           {!c.enabled && <Badge>disabled</Badge>}
           {c.enabled && c.active_stream_count > 0 && (
             <span className="ml-auto">
@@ -357,6 +402,7 @@ function ChannelEditor({ channel, groups, onClose, onCreated }: { channel: Chann
 
   return (
     <div className="flex flex-col gap-6">
+      {channel?.auto && <AutoNote channel={channel} />}
       <form onSubmit={submit} className="grid grid-cols-6 gap-3">
         <div className="col-span-4">
           <Field label="Name">

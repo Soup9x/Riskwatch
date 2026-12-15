@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type Mpegts from "mpegts.js";
 import { useTranscode } from "../api/queries";
-import { codecName, codecProblem, fallbackPreset, statusProblem, watchURL, type PlayerProblem } from "../lib/player";
+import { codecName, codecProblem, fallbackPreset, statusProblem, streamWatchURL, watchURL, type PlayerProblem } from "../lib/player";
 import { Button, Select } from "./ui";
 
 type State =
@@ -26,28 +26,30 @@ type Codecs = { video: string; audio: string };
  * server preset that converts it. It is live only: there is no recording,
  * timeshift or DVR.
  */
-export function LivePlayer({ channelId, externalHref }: { channelId: number; externalHref?: string }) {
+export function LivePlayer({ channelId, streamId, externalHref }: { channelId: number; streamId?: number; externalHref?: string }) {
   // Bumped by "Try again": a new key mounts a fresh player.
   const [session, setSession] = useState(0);
-  const [preset, setPreset] = useState({ channelId, name: "", auto: false });
+  const [preset, setPreset] = useState({ channelId, streamId, name: "", auto: false });
   const transcode = useTranscode();
   const presets = transcode.data?.presets.filter((p) => p.available) ?? [];
   const available = new Set(presets.map((p) => p.name));
-  // A different channel starts from the original stream again.
-  const current = preset.channelId === channelId ? preset : { channelId, name: "", auto: false };
+  // A different channel or feed starts from the original stream again.
+  const current =
+    preset.channelId === channelId && preset.streamId === streamId ? preset : { channelId, streamId, name: "", auto: false };
   const label = presets.find((p) => p.name === current.name)?.label;
 
   return (
     <div className="flex flex-col gap-2">
       <PlayerView
-        key={`${channelId}:${session}:${current.name}`}
+        key={`${channelId}:${streamId ?? 0}:${session}:${current.name}`}
         channelId={channelId}
+        streamId={streamId}
         preset={current.name}
         externalHref={externalHref}
         onRetry={() => setSession((n) => n + 1)}
         onUnsupported={(codecs) => {
           const next = fallbackPreset(codecs, available, current.name);
-          if (next) setPreset({ channelId, name: next, auto: true });
+          if (next) setPreset({ channelId, streamId, name: next, auto: true });
           return next !== "";
         }}
       />
@@ -58,7 +60,7 @@ export function LivePlayer({ channelId, externalHref }: { channelId: number; ext
             <Select
               className="!py-0.5 text-xs"
               value={current.name}
-              onChange={(e) => setPreset({ channelId, name: e.target.value, auto: false })}
+              onChange={(e) => setPreset({ channelId, streamId, name: e.target.value, auto: false })}
             >
               <option value="">Original</option>
               {presets.map((p) => (
@@ -75,14 +77,17 @@ export function LivePlayer({ channelId, externalHref }: { channelId: number; ext
   );
 }
 
+/** PlayerView plays a channel, or one feed of an event when streamId is set. */
 function PlayerView({
   channelId,
+  streamId,
   preset,
   externalHref,
   onRetry,
   onUnsupported,
 }: {
   channelId: number;
+  streamId?: number;
   preset: string;
   externalHref?: string;
   onRetry: () => void;
@@ -133,7 +138,11 @@ function PlayerView({
       }
       mpegts.LoggingControl.applyConfig({ enableDebug: false, enableVerbose: false, enableInfo: false, enableWarn: false });
       const p = mpegts.createPlayer(
-        { type: "mpegts", isLive: true, url: watchURL(channelId, window.location.href, preset) },
+        {
+          type: "mpegts",
+          isLive: true,
+          url: streamId ? streamWatchURL(streamId, window.location.href, preset) : watchURL(channelId, window.location.href, preset),
+        },
         {
           enableWorker: true,
           enableStashBuffer: true,
@@ -204,7 +213,7 @@ function PlayerView({
       video.removeAttribute("src");
       video.load();
     };
-  }, [channelId, preset]);
+  }, [channelId, streamId, preset]);
 
   const overlay = (() => {
     switch (state.kind) {

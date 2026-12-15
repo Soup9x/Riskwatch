@@ -187,24 +187,29 @@ func (st *Store) GetEvent(ctx context.Context, id int64) (Event, error) {
 	return list[0], err
 }
 
-// attachStreams loads the linked provider streams of provider-league events.
+// attachStreams loads the provider streams of events: those a provider
+// league read the event from, and those the event matcher (M5) linked.
 func (st *Store) attachStreams(ctx context.Context, list []Event) error {
 	idx := map[int64]int{}
 	var ids []any
 	for i, e := range list {
-		if e.Source == SourceProvider {
-			idx[e.ID] = i
-			ids = append(ids, e.ID)
-		}
+		idx[e.ID] = i
+		ids = append(ids, e.ID)
 	}
+	seen := map[[2]int64]bool{}
 	for len(ids) > 0 {
-		batch := ids[:min(len(ids), 500)]
+		batch := ids[:min(len(ids), 400)]
 		ids = ids[len(batch):]
+		in := `(?` + strings.Repeat(", ?", len(batch)-1) + `)`
 		//nolint:gosec // G202: only fixed SQL and "?" placeholders are joined in
 		query := `SELECT es.event_id, s.id, s.name, p.id, p.name, es.feed
 			FROM sports_event_streams es JOIN streams s ON s.id = es.stream_id JOIN providers p ON p.id = s.provider_id
-			WHERE es.event_id IN (?` + strings.Repeat(", ?", len(batch)-1) + `) ORDER BY es.event_id, es.feed, s.name`
-		rows, err := st.db.QueryContext(ctx, query, batch...)
+			WHERE es.event_id IN ` + in + `
+			UNION ALL SELECT l.event_id, s.id, s.name, p.id, p.name, l.feed
+			FROM event_stream_links l JOIN streams s ON s.id = l.stream_id JOIN providers p ON p.id = s.provider_id
+			WHERE l.mode <> 'ignored' AND l.event_id IN ` + in + `
+			ORDER BY 1, 6, 3`
+		rows, err := st.db.QueryContext(ctx, query, append(append([]any{}, batch...), batch...)...)
 		if err != nil {
 			return err
 		}
@@ -217,6 +222,11 @@ func (st *Store) attachStreams(ctx context.Context, list []Event) error {
 				_ = rows.Close()
 				return err
 			}
+			k := [2]int64{eventID, s.StreamID}
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
 			i := idx[eventID]
 			list[i].Streams = append(list[i].Streams, s)
 		}

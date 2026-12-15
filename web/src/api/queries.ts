@@ -1,6 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 import type {
+  AutoSettingsInput,
+  AutoSourceInput,
   BulkAction,
   ChannelInput,
   GuideMappingInput,
@@ -716,5 +718,137 @@ export function useParseNames() {
   return useMutation({
     mutationFn: async (body: { names?: string[]; time_zone?: string; league_id?: number }) =>
       unwrap(await api.POST("/sports/parse", { body })),
+  });
+}
+
+// ---- Automatic channels ----
+
+function useInvalidateAuto() {
+  const qc = useQueryClient();
+  return () => {
+    void qc.invalidateQueries({ queryKey: ["auto"] });
+    void qc.invalidateQueries({ queryKey: ["channels"] });
+    void qc.invalidateQueries({ queryKey: ["sports"] });
+  };
+}
+
+export function useAutoSources() {
+  return useQuery({
+    queryKey: ["auto", "sources"],
+    queryFn: async () => unwrap(await api.GET("/auto/sources")),
+  });
+}
+
+export function useSaveAutoSource() {
+  const invalidate = useInvalidateAuto();
+  return useMutation({
+    mutationFn: async ({ id, input }: { id?: number; input: AutoSourceInput }) =>
+      id
+        ? unwrap(await api.PATCH("/auto/sources/{id}", { params: { path: { id } }, body: input }))
+        : unwrap(await api.POST("/auto/sources", { body: input })),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteAutoSource() {
+  const invalidate = useInvalidateAuto();
+  return useMutation({
+    mutationFn: async (id: number) => unwrap(await api.DELETE("/auto/sources/{id}", { params: { path: { id } } })),
+    onSuccess: invalidate,
+  });
+}
+
+export function useAutoPreview(id: number | null, kind?: string) {
+  return useQuery({
+    queryKey: ["auto", "preview", id, kind ?? ""],
+    enabled: id !== null,
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/auto/sources/{id}/preview", {
+          params: { path: { id: id! }, query: kind ? { kind: kind as never } : {} },
+        }),
+      ),
+  });
+}
+
+export function useAutoSettings() {
+  return useQuery({
+    queryKey: ["auto", "settings"],
+    queryFn: async () => unwrap(await api.GET("/auto/settings")),
+  });
+}
+
+export function useSaveAutoSettings() {
+  const invalidate = useInvalidateAuto();
+  return useMutation({
+    mutationFn: async (input: AutoSettingsInput) => unwrap(await api.PATCH("/auto/settings", { body: input })),
+    onSuccess: invalidate,
+  });
+}
+
+export function useAutoStatus() {
+  return useQuery({
+    queryKey: ["auto", "status"],
+    queryFn: async () => unwrap(await api.GET("/auto/status")),
+    refetchInterval: 30_000,
+  });
+}
+
+export function useRunAuto() {
+  const invalidate = useInvalidateAuto();
+  return useMutation({
+    mutationFn: async () => unwrap(await api.POST("/auto/run")),
+    onSuccess: invalidate,
+  });
+}
+
+export function useAutoIssues(kind: string, dismissed: boolean) {
+  return useQuery({
+    queryKey: ["auto", "issues", kind, dismissed],
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/auto/issues", {
+          params: { query: { ...(kind ? { kind: kind as never } : {}), ...(dismissed ? { dismissed } : {}) } },
+        }),
+      ),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useDismissIssue() {
+  const invalidate = useInvalidateAuto();
+  return useMutation({
+    mutationFn: async ({ id, dismissed }: { id: number; dismissed: boolean }) =>
+      unwrap(await api.POST("/auto/issues/{id}/dismiss", { params: { path: { id } }, body: { dismissed } })),
+    onSuccess: invalidate,
+  });
+}
+
+export function useSetEventLink() {
+  const invalidate = useInvalidateAuto();
+  return useMutation({
+    mutationFn: async ({ streamId, mode, eventId }: { streamId: number; mode: "auto" | "manual" | "ignored"; eventId?: number }) =>
+      unwrap(
+        await api.PUT("/streams/{id}/event-link", {
+          params: { path: { id: streamId } },
+          body: eventId !== undefined ? { mode, event_id: eventId } : { mode },
+        }),
+      ),
+    onSuccess: invalidate,
+  });
+}
+
+export function useAutoIgnored() {
+  return useQuery({
+    queryKey: ["auto", "ignored"],
+    queryFn: async () => unwrap(await api.GET("/auto/ignored")),
+  });
+}
+
+export function useRestoreIgnored() {
+  const invalidate = useInvalidateAuto();
+  return useMutation({
+    mutationFn: async (key: string) => unwrap(await api.DELETE("/auto/ignored", { params: { query: { key } } })),
+    onSuccess: invalidate,
   });
 }

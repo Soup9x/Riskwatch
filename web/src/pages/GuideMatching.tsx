@@ -148,7 +148,7 @@ export default function GuideMatchingPage() {
   );
 }
 
-const effectiveLabel = { guide: "Guide", dummy: "Placeholder", none: "Nothing" } as const;
+const effectiveLabel = { guide: "Guide", dummy: "Placeholder", none: "Nothing", event: "Event" } as const;
 
 function MappingRow({ m, query, onOpen }: { m: GuideMapping; query: string; onOpen: () => void }) {
   const gc = m.guide_channel;

@@ -4,7 +4,7 @@
 
 It ships as one small Docker image: one port, one `/data` volume, no Postgres, Redis or worker containers.
 
-> **Status: early development (milestone M4).** You can add providers, build a channel list with a TV guide, sign in with local accounts, watch live in the browser, and watch through any IPTV app, Plex, Jellyfin or Emby via M3U, XMLTV, the Xtream Codes API or a virtual HDHomeRun tuner. Riskwatch also keeps sports schedules (ESPN, TheSportsDB, or the event names in your own provider's streams); matching them to channels and the sports home page land in the milestones below.
+> **Status: early development (milestone M5).** You can add providers, build a channel list with a TV guide, sign in with local accounts, watch live in the browser, and watch through any IPTV app, Plex, Jellyfin or Emby via M3U, XMLTV, the Xtream Codes API or a virtual HDHomeRun tuner. Riskwatch keeps sports schedules (ESPN, TheSportsDB, or the event names in your own provider's streams) and builds and maintains your channel list automatically: one channel per game or session that only shows around game time, plus regular channels with logos, guide data and backup streams. The sports home page lands in M6.
 
 Riskwatch manages streams you are already entitled to. It does not include, link to or recommend any provider or playlist.
 
@@ -134,7 +134,16 @@ Each destination picks what it gets: streams started (who, which channel, which 
 3. Like playlists and guides, a source that suddenly lists nothing never wipes the known schedule (*Accept anyway* takes it). Events that drop out of a good refresh are marked removed and come back if the source lists them again. Each refresh is listed under *History* and shows on the dashboard.
 4. **Sports schedule** (everyone) lists upcoming games and sessions by day in your time zone, with search (teams, races, leagues) and a league filter. Provider-league events show the streams they came from.
 
-M5 will use these schedules to match provider streams to events, create and manage event and regular channels, and correct stale event names.
+## Using it (M5: automatic channels)
+
+1. **Automatic channels** (admins) → *Add source*. A source picks provider streams by provider, group and name filters (regex). For each source choose what it may build: **event channels** (one per game or session), **regular channels** (24/7 channels), and whether alternate feeds (driver cams, onboard, trackers) get their own channel. Off by default: they are listed on the event and playable from the Sports schedule instead. *Preview* shows what every stream would become (empty slot, event feed, alternate feed, camera, regular channel) before anything changes.
+2. Every minute, and after provider, guide and schedule refreshes, Riskwatch:
+   - skips empty slots (`2098` dates, bare `F1 01:` names);
+   - matches event streams to scheduled games and sessions (teams, race weekend + session, start time) and creates one **event channel** per event, named from the schedule (e.g. `F1: Sample Grand Prix Race`, `NBA: Away @ Home`), with every matching stream from every provider grouped as backups. Stale or wrong names in provider streams are corrected from schedule data and, failing that, from what the stream's guide says is on;
+   - lists event channels in M3U/XMLTV/Xtream/HDHomeRun outputs only from 3 hours before the start until 1 hour after the end (tune under *Settings*), with a guide that shows "Starting soon", the event, then "Ended";
+   - creates **regular channels** named, logoed and guided from the best XMLTV match (else from the cleaned provider name, without country prefixes and quality tags), merging the same channel from several providers into one with backups.
+3. Anything you edit on an automatic channel (name, number, group, logo, tvg-id, streams) stays as you set it; *Let Riskwatch manage again* in the channel editor hands it back. Deleting an automatic channel stops it from coming back (restore it under *Ignored*). Sync rules still work for everything automatic channels don't claim.
+4. **Fix** lists what Riskwatch couldn't sort out: event streams with no matching event, weak matches, and regular channels with no guide. Pick the right event (suggestions are ranked), search for one, mark the stream as not an event, or dismiss. A stream that matches nothing also raises an `auto.unresolved` event on the dashboard (for notifications in M7).
 
 ## API
 
@@ -188,7 +197,7 @@ See [`CLAUDE.md`](CLAUDE.md) for the code layout and conventions.
 | **M3** ✅ | Outputs (M3U, XMLTV, Xtream Codes API, HDHomeRun), shared-connection stream proxy with failover, users and API keys, dashboard |
 | **Player** ✅ | Built-in browser player (live only, no FFmpeg), Watch buttons across the UI |
 | **M4** ✅ | Sports data: ESPN, TheSportsDB and provider-derived schedules (teams, games, motorsport sessions) |
-| M5 | Event matcher and auto-created event channels |
+| **M5** ✅ | Event matcher, event channels, automatic regular channels, stale-name correction, Fix screen |
 | M6 | Sports UI: Live Events, My Teams, Where to watch, spoiler-free scores, racing and golf sessions, calendar and iCal |
 | M7 | Alerts ✅ (Discord, ntfy, Gotify, webhooks), transcoding presets + FFmpeg image ✅, docs and the API docs page |
 
