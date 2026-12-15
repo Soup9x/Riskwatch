@@ -4,7 +4,15 @@
 
 It ships as one small Docker image: one port, one `/data` volume, no Postgres, Redis or worker containers.
 
-> **Status: early development (milestone M6).** You can add providers, build a channel list with a TV guide, sign in with local accounts, watch live in the browser, and watch through any IPTV app, Plex, Jellyfin or Emby via M3U, XMLTV, the Xtream Codes API or a virtual HDHomeRun tuner. Riskwatch keeps sports schedules (ESPN, TheSportsDB, or the event names in your own provider's streams) and builds and maintains your channel list automatically: one channel per game or session that only shows around game time, plus regular channels with logos, guide data and backup streams. The **Live Events** home page shows what's on now and next with where to watch it, you can follow your teams, keep scores hidden (spoiler-free) and subscribe to a calendar of games.
+**What it does**
+
+- **Providers and guides:** Xtream Codes and M3U providers, XMLTV guides (any size), last-known-good snapshots so a bad refresh never wipes your list, provider credentials encrypted at rest.
+- **Channels that build themselves:** one channel per game or race session, named from real schedules (ESPN, TheSportsDB, or your provider's own event names), listed only around game time with every provider's feed as a backup; regular channels named, logoed and guided from XMLTV and merged across providers. A Fix screen for what it can't sort out.
+- **Sports first:** a Live Events home page (what's on now and next, and where to watch it), My teams, spoiler-free scores, race weekends with every session, driver cams and onboards, a calendar with an iCal feed, and search that understands `lions bears` or `f1 quali`.
+- **Watch anywhere:** a built-in browser player that keeps playing while you browse, plus M3U, XMLTV, Xtream Codes API and a virtual HDHomeRun tuner for TiviMate, Plex, Jellyfin, Emby and friends. One shared provider connection per channel, automatic failover, provider and per-user limits. No DVR, ever.
+- **Run it yourself:** local users, API keys, notifications to Discord, ntfy, Gotify or webhooks, optional FFmpeg presets, a documented REST API.
+
+> **Status: v1.** New here? Follow the **[setup guide](docs/setup.md)**: install, add a provider, a guide and your leagues, let Riskwatch build your channels, connect your apps.
 
 Riskwatch manages streams you are already entitled to. It does not include, link to or recommend any provider or playlist.
 
@@ -26,6 +34,8 @@ The script:
 Open that URL and create the admin account: the first visit to a new server asks for it. Until an admin exists anyone who can reach the server could claim it, so finish this step straight away.
 
 To update, run it again (`sudo /opt/riskwatch/deploy/install.sh`). Your data and key are kept. You can change the defaults with environment variables, for example `RISKWATCH_PORT=8080`, `RISKWATCH_DIR=/srv/riskwatch` or `RISKWATCH_REF=v0.1.0`, passed as `curl … | sudo RISKWATCH_PORT=8080 bash`.
+
+For backups, running behind a domain or Cloudflare Access, and troubleshooting, see the [setup guide](docs/setup.md).
 
 ### FFmpeg image (optional transcoding)
 
@@ -65,7 +75,7 @@ Everything is set by environment variables, and every one has a default.
 | `RISKWATCH_THESPORTSDB_API_KEY` | *(free test key)* | Your [TheSportsDB](https://www.thesportsdb.com) API key. The free key returns only a few events per call; a personal key gives full seasons. ESPN needs no key |
 | `RISKWATCH_TRUSTED_PROXIES` | loopback and private networks | Comma-separated IPs/CIDRs of reverse proxies or tunnels (cloudflared, Caddy) whose `CF-Connecting-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` headers are believed. Used for sign-in rate limits, the dashboard and secure cookies. `none` trusts nobody |
 
-## Using it (M1)
+## Providers and channels
 
 1. **Providers** → *Add provider*: an Xtream Codes account (server, username, password), an M3U URL, or an uploaded M3U file. Set the max connections your plan allows and how often to refresh.
 2. Each refresh is diffed (added, removed, changed) and listed under *History*. A failed, empty or suspiciously small response (under 10% of the previous list) never wipes your streams: the last known good list is kept, and you can accept a real shrink with *Accept anyway*.
@@ -73,7 +83,7 @@ Everything is set by environment variables, and every one has a default.
 4. **Channels**: groups, numbering, logos, enable/disable, bulk move/renumber/delete, and several streams per channel (from any provider) in failover order. The provider's raw stream name is always shown next to each stream.
 5. **Search** (sidebar box or the Search page) finds channels and provider streams by any words in any order, ignoring punctuation: `raptors hornets` finds `NBA 01: Raptors vs Hornets 7:00 PM ET`.
 
-## Using it (M2: TV guide)
+## TV guide
 
 1. **Guide sources** → *Add guide*: an XMLTV URL (plain or `.gz`), an uploaded XMLTV file, or an Xtream provider's own guide (its `xmltv.php`, using the credentials you already stored). Imports stream the file, so a 200 MB guide uses about as little memory as a small one. Riskwatch keeps listings from 12 hours ago to 14 days ahead.
 2. Like playlists, a guide that fails to download, isn't XMLTV, has no listings or shrinks by more than 90% never replaces the last good one (*Accept anyway* takes a real shrink). Each import is listed under *History*.
@@ -82,7 +92,7 @@ Everything is set by environment variables, and every one has a default.
 5. Channels without guide data get **placeholder blocks** named after the channel (on by default, block length configurable), so clients never show an empty row.
 6. **Guide** is a grid in your time zone with a now-line, live and new tags, and programme details. Selecting a programme only shows its details: Riskwatch has no DVR and never asks to record.
 
-## Using it (M3: accounts, apps and streaming)
+## Accounts, apps and streaming
 
 1. **First run** asks you to create the admin account. Sign in with it from then on; sessions last 30 days from last use.
 2. **Users** (admins): add people as *viewer* (guide, search and their own client URLs) or *admin* (everything). Set how many streams each may watch at once. Disabling a user or resetting their password signs them out and stops their streams. The last admin can't be removed or demoted.
@@ -91,7 +101,7 @@ Everything is set by environment variables, and every one has a default.
 5. **Watch in the browser**: the **▶ Watch** button (on the Guide, Search and Channels pages, or a channel's name in the Guide) plays the channel live in a floating window over the page you're on. It keeps playing while you move between pages; drag it by its title bar, make it smaller or larger, minimise it to a bar at the bottom, or go fullscreen. The pop-out button opens it on its own page in a new tab (with what's on now and next). It goes through the same proxy, so failover, provider limits and the user's stream limit apply, and it shows on the dashboard as *web player*. The red ✕ (or leaving the pop-out page) stops the stream. No FFmpeg is needed: the browser remuxes the MPEG-TS itself ([mpegts.js](https://github.com/xqq/mpegts.js)). It plays H.264 or H.265 video with AAC, MP3 or Opus audio (H.265 and AC-3 only where the browser supports them); MPEG-2 video can't play in browsers, so for those channels use **Open in external player**, which opens VLC, IINA, mpv or similar. There is no DVR and nothing ever asks to record.
 6. **Dashboard** (admins) shows who is watching what, through which app and from where, each provider's connections in use, and recent activity: streams starting and stopping, failovers, limits being hit, playlist and guide refresh results, failed sign-ins. You can disconnect a viewer from there. The same events can be sent as notifications (below).
 
-## Transcoding presets (M7, optional)
+## Transcoding presets (optional)
 
 Streams are passed through untouched by default. With the FFmpeg image, these presets are available:
 
@@ -106,11 +116,11 @@ Streams are passed through untouched by default. With the FFmpeg image, these pr
 - **Apps:** add `?preset=<name>` to your playlist URL (M3U `…/playlist.m3u?preset=h264-720p` or Xtream `get.php?…&preset=…`), and every stream in it uses that preset. **System → Transcoding** sets a default preset for all apps (M3U, Xtream, HDHomeRun); `?preset=original` opts a playlist out.
 - One FFmpeg runs per channel and preset, shared by everyone watching it, and it reads from the same shared upstream connection as the original stream, so transcoding never uses an extra provider connection. **Max channels converting at once** (default 2) protects small servers; a converted channel nobody is watching gives its slot up. FFmpeg only ever sees the stream on its standard input, never a provider URL.
 
-## Notifications (M7, part 1)
+## Notifications
 
 Admins add destinations under **Notifications**: a Discord webhook, an ntfy topic (ntfy.sh or your own server, optional access token), a Gotify application, or any URL that accepts a JSON POST (optionally signed with `X-Riskwatch-Signature: sha256=<HMAC>`). URLs and tokens are encrypted with `RISKWATCH_SECRET_KEY` and never shown again.
 
-Each destination picks what it gets: streams started (who, which channel, which app, from where), stopped, failovers and channels that couldn't play; user and provider limit hits; M3U/Xtream, EPG and sports schedule syncs (success and failure separately); failed and blocked sign-ins; new users. **Send test** checks a destination right away. To avoid spam, the same alert (e.g. the same person starting the same channel) is sent once per dedup window (default 10 minutes), and each destination gets at most *N* a minute (default 10); anything over that is summarised in one message instead of dropped silently.
+Each destination picks what it gets: streams started (who, which channel, which app, from where), stopped, failovers and channels that couldn't play; user and provider limit hits; M3U/Xtream, EPG and sports schedule syncs (success and failure separately); failed and blocked sign-ins; new users; and sports: a followed game or session starting in 15 minutes (with where to watch it), a followed game that nothing carries, event streams automatic channels couldn't match (many at once arrive as one summary), and automatic channels created or removed. **Send test** checks a destination right away. To avoid spam, the same alert (e.g. the same person starting the same channel) is sent once per dedup window (default 10 minutes), and each destination gets at most *N* a minute (default 10); anything over that is summarised in one message instead of dropped silently.
 
 **Security notes.** Passwords are stored as PBKDF2-SHA256 hashes; session cookies are HttpOnly and SameSite=Lax (and Secure over HTTPS); signed-in writes from another site are refused. After 10 failed sign-ins from one IP (or 20 for one username) in 15 minutes, sign-in is blocked until the window ends. Output tokens never appear in logs. Behind Cloudflare Access or another proxy, keep `RISKWATCH_TRUSTED_PROXIES` covering only that proxy so client IPs can't be spoofed. Clients such as Plex can't pass Cloudflare Access's login, so give their URLs a bypass rule (they carry their own token) or point them at the LAN address.
 
@@ -125,7 +135,7 @@ Each destination picks what it gets: streams started (who, which channel, which 
 | `/o/<token>/sports.ics` | Calendar feed of the games and sessions you follow (`?scope=all` for every league, `?league_id=` for one) |
 | `/player_api.php`, `/get.php`, `/xmltv.php`, `/live/<user>/<token>/<id>.ts` | Xtream Codes API (live TV only) |
 
-## Using it (M4: sports schedules)
+## Sports schedules
 
 1. **Sports leagues** (admins) → *Add league*. Pick a source:
    - **ESPN**: major US leagues, top soccer leagues, F1, IndyCar, NASCAR, PGA, UFC. Choose from the list or type any ESPN `<sport>/<league>` slug (e.g. `soccer/ned.1`). No key needed.
@@ -135,18 +145,20 @@ Each destination picks what it gets: streams started (who, which channel, which 
 3. Like playlists and guides, a source that suddenly lists nothing never wipes the known schedule (*Accept anyway* takes it). Events that drop out of a good refresh are marked removed and come back if the source lists them again. Each refresh is listed under *History* and shows on the dashboard.
 4. **Sports schedule** (everyone) lists upcoming games and sessions by day in your time zone, with search (teams, races, leagues) and a league filter. Provider-league events show the streams they came from.
 
-## Using it (M5: automatic channels)
+## Automatic channels
 
-1. **Automatic channels** (admins) → *Add source*. A source picks provider streams by provider, group and name filters (regex). For each source choose what it may build: **event channels** (one per game or session), **regular channels** (24/7 channels), and whether alternate feeds (driver cams, onboard, trackers) get their own channel. Off by default: they are listed on the event and playable from the Sports schedule instead. *Preview* shows what every stream would become (empty slot, event feed, alternate feed, camera, regular channel) before anything changes.
+1. **Automatic channels** (admins) → *Add source*. Pick a provider and tick its groups (each shows its stream count), or type a pattern to also catch groups added later; skip groups and stream names the same way. For each source choose what it may build: **event channels** (one per game or session), **regular channels** (24/7 channels), and whether alternate feeds (driver cams, onboard, trackers) get their own channel. Off by default: they are listed on the event and playable from the Sports schedule instead. *Preview* shows what every stream would become (empty slot, event feed, alternate feed, camera, regular channel) before anything changes.
 2. Every minute, and after provider, guide and schedule refreshes, Riskwatch:
    - skips empty slots (`2098` dates, bare `F1 01:` names);
-   - matches event streams to scheduled games and sessions (teams, race weekend + session, start time) and creates one **event channel** per event, named from the schedule (e.g. `F1: Sample Grand Prix Race`, `NBA: Away @ Home`), with every matching stream from every provider grouped as backups. Stale or wrong names in provider streams are corrected from schedule data and, failing that, from what the stream's guide says is on;
+   - matches event streams to scheduled games and sessions (teams, race weekend + session, start time) and creates one **event channel** per event, named from the schedule (e.g. `F1: Sample Grand Prix - Race`, `NBA: Away @ Home`), with every matching stream from every provider grouped as backups. Stale or wrong names in provider streams are corrected from schedule data and, failing that, from what the stream's guide says is on;
    - lists event channels in M3U/XMLTV/Xtream/HDHomeRun outputs only from 3 hours before the start until 1 hour after the end (tune under *Settings*), with a guide that shows "Starting soon", the event, then "Ended";
-   - creates **regular channels** named, logoed and guided from the best XMLTV match (else from the cleaned provider name, without country prefixes and quality tags), merging the same channel from several providers into one with backups.
-3. Anything you edit on an automatic channel (name, number, group, logo, tvg-id, streams) stays as you set it; *Let Riskwatch manage again* in the channel editor hands it back. Deleting an automatic channel stops it from coming back (restore it under *Ignored*). Sync rules still work for everything automatic channels don't claim.
-4. **Fix** lists what Riskwatch couldn't sort out: event streams with no matching event, weak matches, and regular channels with no guide. Pick the right event (suggestions are ranked), search for one, mark the stream as not an event, or dismiss. A stream that matches nothing also raises an `auto.unresolved` event on the dashboard (for notifications in M7).
+   - creates **regular channels** named, logoed and guided from the XMLTV match (else from the cleaned provider name, without country prefixes and quality tags), merging the same channel from several providers into one with backups. Copies of a channel in groups the source doesn't pick (same guide id, or the same name once `UK:` and `HD` are dropped) are added as backups after the source's own streams; the channel editor shows each stream's provider and group;
+   - treats a team's own channel (`US NFL Sample Hawks`) as a backup feed of that team's next game, shown only around game time, rather than a 24/7 channel that mostly shows a "waiting for signal" slate;
+   - lists driver cams, onboards, driver info streams (`Driver | Team | ABC`) and other broadcasters on their session rather than making channels of them (unless the source turns that on).
+3. Anything you edit on an automatic channel (name, number, group, logo, tvg-id, streams) stays as you set it; *Let Riskwatch manage again* in the channel editor hands it back. Deleting an automatic channel stops it from coming back (restore it under *Ignored*). When a source stops producing a channel (you changed its filters, or the streams went), the channel is removed, unless you edited it or its source or provider is only switched off. Sync rules still work for everything automatic channels don't claim.
+4. **Fix** lists what Riskwatch couldn't sort out: event streams with no matching event, weak matches, and regular channels with no guide. Pick the right event (suggestions are ranked), search for one, mark the stream as not an event, or dismiss. *Link all suggested* links every problem whose best suggestion is good enough in one go; *Re-check now* matches everything again. New problems raise an alert (see Notifications).
 
-## Using it (M6: Live Events, My teams, calendar)
+## Live Events, My teams and calendar
 
 1. **Live Events** (the home page, everyone) shows what's **live now** and **starting soon** as cards, then the rest of today and tomorrow. Each event says where to watch it: its automatic event channel, any channel whose guide shows the game (e.g. `FOX Sports: NFL Football: Bears at Lions`) and the provider feeds. *Watch* opens the floating player. Switch between *All sports* and *My teams*.
 2. Click any game or session for its window: teams, time, venue, where to watch, every feed, and for motorsport the **driver cams, onboards and trackers** plus the whole race weekend (practice to race) with what's live and what's ended.
@@ -157,28 +169,7 @@ Each destination picks what it gets: streams started (who, which channel, which 
 
 ## API
 
-REST under `/api/v1`, described in [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1). Everything except `/health` and the sign-in endpoints needs a session cookie or an API key; viewers can read channels, the guide and search, and everything else needs an admin. Main resources so far:
-
-| Path | Purpose |
-| --- | --- |
-| `GET /healthz` | Liveness; used by the Docker `HEALTHCHECK` |
-| `GET /api/v1/health`, `/system/info` | Readiness and build info |
-| `/api/v1/providers` (+ `/{id}/refresh`, `/upload`, `/refreshes`, `/groups`) | Providers, refreshes and their diffs |
-| `GET /api/v1/streams` | Browse and search provider streams |
-| `/api/v1/channels` (+ `/{id}/streams`, `/bulk`) | Channels and their ordered streams |
-| `/api/v1/channel-groups` | Channel groups |
-| `/api/v1/sync-rules` (+ `/preview`, `/apply`) | Auto-sync rules |
-| `GET /api/v1/search?q=` | Search channels and streams together |
-| `GET /api/v1/guide` | The guide grid for a time window |
-| `/api/v1/guide/sources` (+ `/{id}/refresh`, `/upload`, `/refreshes`) | XMLTV guide sources and their imports |
-| `GET /api/v1/guide/channels`, `/guide/mappings`; `POST /guide/match`; `/guide/settings` | Guide channels, per-channel mappings, re-matching and settings |
-| `/api/v1/channels/{id}/guide` (+ `/suggestions`) | A channel's guide override and ranked suggestions |
-| `GET /api/v1/auth/status`; `POST /auth/setup`, `/auth/login`, `/auth/logout` | First-run setup and sign-in |
-| `/api/v1/me` (+ `/password`, `/outputs`, `/outputs/rotate`, `/api-keys`) | Your account, client URLs and API keys |
-| `/api/v1/users` (+ `/{id}/outputs/rotate`) | Users (admins) |
-| `GET /api/v1/dashboard`; `DELETE /dashboard/viewers/{id}` | Live streams, provider connections and recent events (admins) |
-| `GET /api/v1/sports/events` (+ `/{id}`), `/sports/teams` | Scheduled games and motorsport sessions, teams |
-| `/api/v1/sports/leagues` (+ `/{id}/refresh`, `/refreshes`); `GET /sports/catalog`; `POST /sports/parse` | Followed leagues, the built-in league list, and stream-name parsing previews (admins) |
+Everything the UI does goes through a REST API under `/api/v1`, described in [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1). Signed in, open **Admin → API docs** (`/api-docs`) to browse every endpoint with its parameters and response fields, or fetch `/api/v1/openapi.json` for your own tools. Authenticate with an API key from your account page (`Authorization: Bearer rwk_…` or `X-Api-Key`); a key acts as you, so viewers can read channels, the guide, sports and search, and everything else needs an admin. Errors look like `{"error":{"code":"…","message":"…"}}`. `GET /healthz` is the unauthenticated liveness check the Docker `HEALTHCHECK` uses.
 
 ## Development
 
@@ -210,7 +201,9 @@ See [`CLAUDE.md`](CLAUDE.md) for the code layout and conventions.
 | **M4** ✅ | Sports data: ESPN, TheSportsDB and provider-derived schedules (teams, games, motorsport sessions) |
 | **M5** ✅ | Event matcher, event channels, automatic regular channels, stale-name correction, Fix screen |
 | **M6** ✅ | Sports UI: Live Events, My Teams, Where to watch, spoiler-free scores, racing and golf sessions, calendar and iCal, sports search |
-| M7 | Alerts ✅ (Discord, ntfy, Gotify, webhooks), transcoding presets + FFmpeg image ✅, docs and the API docs page |
+| **M7** ✅ | Alerts (Discord, ntfy, Gotify, webhooks, sports alerts), transcoding presets and FFmpeg image, setup guide, in-app API docs |
+
+After v1: multiview (2–4 streams at once in the browser) and stream reliability scores (rank failover by how often each stream buffers or drops).
 
 ## Acknowledgements
 

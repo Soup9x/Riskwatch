@@ -92,6 +92,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SystemInfo"
+  /openapi.json:
+    get:
+      operationId: getOpenAPI
+      tags: [system]
+      summary: This API description, as JSON
+      description: The OpenAPI 3.1 document the in-app API docs page shows. Any signed-in user or API key.
+      responses:
+        "200":
+          description: The OpenAPI document.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /openapi.yaml:
+    get:
+      operationId: getOpenAPIYAML
+      tags: [system]
+      summary: This API description, as YAML
+      description: The same document as /openapi.json, as written in the repository (api/openapi.yaml).
+      responses:
+        "200":
+          description: The OpenAPI document.
+          content:
+            application/yaml:
+              schema:
+                type: string
   /providers:
     get:
       operationId: listProviders
@@ -1740,7 +1767,7 @@ paths:
         - name: kind
           in: query
           description: Only streams of this kind.
-          schema: { type: string, enum: [placeholder, event, alternate, camera, regular, ignored] }
+          schema: { type: string, enum: [placeholder, event, alternate, camera, regular, team, ignored] }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 1000, default: 300 }
@@ -1852,6 +1879,36 @@ paths:
       responses:
         "204": { description: Done. }
         "404": { $ref: "#/components/responses/NotFound" }
+  /auto/issues/link-suggested:
+    post:
+      operationId: linkSuggestedAutoIssues
+      tags: [auto]
+      summary: Link every open stream issue to its top suggestion
+      description: >
+        For each open "no matching event" or "weak match" issue, links the
+        stream to its best scheduled event when that suggestion's confidence
+        reaches min_confidence (default 0.6), as if picked on the Fix screen,
+        then runs automatic channels once. The rest are left for you.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                min_confidence: { type: number, minimum: 0, maximum: 1 }
+      responses:
+        "200":
+          description: How many were linked and left.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [linked, skipped]
+                properties:
+                  linked: { type: integer }
+                  skipped: { type: integer }
   /auto/ignored:
     get:
       operationId: listAutoIgnored
@@ -3070,7 +3127,7 @@ components:
         reason: { type: string }
     AutoStreamKind:
       type: string
-      enum: [placeholder, event, alternate, camera, regular, ignored]
+      enum: [placeholder, event, alternate, camera, regular, team, ignored]
     AutoPreviewItem:
       type: object
       required: [stream_id, name, group, kind, parsed, channel, channel_kind, match, note, active_from, active_until]

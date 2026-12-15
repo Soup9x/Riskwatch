@@ -7,6 +7,7 @@ export const kindLabel: Record<AutoStreamKind, string> = {
   alternate: "Alternate feed",
   camera: "Camera",
   regular: "Regular channel",
+  team: "Team channel",
   ignored: "Ignored",
 };
 

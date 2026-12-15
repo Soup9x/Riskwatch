@@ -19,6 +19,7 @@ import RulesPage from "./pages/Rules";
 import SearchPage from "./pages/Search";
 import SportsPage from "./pages/Sports";
 import SystemPage from "./pages/System";
+import ApiDocsPage from "./pages/ApiDocs";
 import UsersPage from "./pages/Users";
 import WatchPage, { StreamWatchPage } from "./pages/Watch";
 import AutoChannelsPage from "./pages/AutoChannels";
@@ -78,6 +79,7 @@ function AppRoutes() {
         <Route path="users" element={<AdminOnly><UsersPage /></AdminOnly>} />
         <Route path="notifications" element={<AdminOnly><NotificationsPage /></AdminOnly>} />
         <Route path="system" element={<AdminOnly><SystemPage /></AdminOnly>} />
+        <Route path="api-docs" element={<ApiDocsPage />} />
         <Route path="*" element={<Placeholder title="Not found" text="This page does not exist." />} />
       </Route>
     </Routes>

@@ -50,7 +50,9 @@ var (
 	// A clock time at the end: "7:00 PM ET", "19:45 UK", "8pm ET".
 	clockRe = regexp.MustCompile(`(?i)(?:^|[\s@,-])(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest)?\s*$`)
 	// A month-name date just before the clock: "Dec 15", "15 Dec".
-	monthDayRe  = regexp.MustCompile(`(?i)(?:\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?|\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?)\s*[,-]?\s*$`)
+	monthDayRe = regexp.MustCompile(`(?i)(?:\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?|\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?)\s*[,-]?\s*$`)
+	// A numeric month.day just before the clock: "12.20", "12/20".
+	numDateRe   = regexp.MustCompile(`(?:^|\s)(\d{1,2})[./](\d{1,2})\s*[,-]?\s*$`)
 	bracketRe   = regexp.MustCompile(`\[([^\]]*)\]`)
 	leadParenRe = regexp.MustCompile(`^\s*\(([^)]*)\)\s*`)
 	tailParenRe = regexp.MustCompile(`\s*\(([^)]*)\)\s*$`)
@@ -175,7 +177,18 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		if m == nil {
 			break
 		}
-		hints = append(hints, s[m[2]:m[3]])
+		inner := s[m[2]:m[3]]
+		// "(12.20 1:00PM ET)": a start time in brackets.
+		if p.Start == nil {
+			if rest := p.parseClock(inner, loc, ref); p.Start != nil {
+				if strings.TrimSpace(rest) != "" {
+					hints = append(hints, rest)
+				}
+				s = s[:m[0]]
+				continue
+			}
+		}
+		hints = append(hints, inner)
 		s = s[:m[0]]
 	}
 	s = strings.TrimSpace(s)
@@ -263,13 +276,23 @@ func (p *ParsedName) parseClock(s string, loc *time.Location, ref time.Time) str
 	}
 	rest := s[:m[0]]
 
+	month, d, dateLen := time.Month(0), 0, 0
 	if dm := monthDayRe.FindStringSubmatch(rest); dm != nil {
 		mon, day := dm[1], dm[2]
 		if mon == "" {
 			mon, day = dm[4], dm[3]
 		}
-		d, _ := strconv.Atoi(day)
-		month := months[strings.ToLower(mon)]
+		d, _ = strconv.Atoi(day)
+		month, dateLen = months[strings.ToLower(mon)], len(dm[0])
+	} else if dm := numDateRe.FindStringSubmatch(rest); dm != nil {
+		// "12.20" or "12/20": US order, month first.
+		mo, _ := strconv.Atoi(dm[1])
+		d, _ = strconv.Atoi(dm[2])
+		if mo >= 1 && mo <= 12 && d >= 1 && d <= 31 {
+			month, dateLen = time.Month(mo), len(dm[0])
+		}
+	}
+	if dateLen > 0 {
 		// The year nearest to ref (a December listing may name January).
 		best := time.Time{}
 		for _, y := range []int{ref.Year() - 1, ref.Year(), ref.Year() + 1} {
@@ -280,7 +303,7 @@ func (p *ParsedName) parseClock(s string, loc *time.Location, ref time.Time) str
 		}
 		t := best.UTC()
 		p.Start = &t
-		return rest[:len(rest)-len(dm[0])]
+		return rest[:len(rest)-dateLen]
 	}
 
 	// No date: listed games are on now or coming up, so take the first

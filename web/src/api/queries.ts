@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
+import type { Doc } from "../lib/openapi";
 import type {
   AutoSettingsInput,
   AutoSourceInput,
@@ -56,6 +57,15 @@ export function useSystemInfo() {
   return useQuery({
     queryKey: ["system-info"],
     queryFn: async () => unwrap(await api.GET("/system/info")),
+  });
+}
+
+/** useOpenAPI loads this server's API description for the API docs page. */
+export function useOpenAPI() {
+  return useQuery({
+    queryKey: ["openapi"],
+    queryFn: async () => unwrap(await api.GET("/openapi.json")) as Doc,
+    staleTime: Infinity,
   });
 }
 
@@ -844,6 +854,16 @@ export function useRunAuto() {
   const invalidate = useInvalidateAuto();
   return useMutation({
     mutationFn: async () => unwrap(await api.POST("/auto/run")),
+    onSuccess: invalidate,
+  });
+}
+
+/** useLinkSuggested links every open stream issue to its top suggestion. */
+export function useLinkSuggested() {
+  const invalidate = useInvalidateAuto();
+  return useMutation({
+    mutationFn: async (minConfidence: number) =>
+      unwrap(await api.POST("/auto/issues/link-suggested", { body: { min_confidence: minConfidence } })),
     onSuccess: invalidate,
   });
 }

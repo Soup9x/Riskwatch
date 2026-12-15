@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { useAutoIssues, useDismissIssue, useSetEventLink, useSportsEvents } from "../api/queries";
+import { useAutoIssues, useDismissIssue, useLinkSuggested, useRunAuto, useSetEventLink, useSportsEvents } from "../api/queries";
 import type { AutoIssue, AutoIssueKind, AutoMatch } from "../api/types";
 import { Badge, Button, Empty, ErrorText, Input, PageHeader } from "../components/ui";
 import { confidenceTone, issueLabel } from "../lib/auto";
@@ -13,6 +13,43 @@ const tabs: { v: "" | AutoIssueKind; label: string }[] = [
   { v: "low_confidence", label: issueLabel.low_confidence },
   { v: "no_guide", label: issueLabel.no_guide },
 ];
+
+/** BulkActions: link every suggestion at once, or match again now. */
+function BulkActions() {
+  const link = useLinkSuggested();
+  const run = useRunAuto();
+  const [min, setMin] = useState(0.6);
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button disabled={run.isPending} onClick={() => run.mutate()} title="Match every stream again now">
+          {run.isPending ? "Matching…" : "Re-check now"}
+        </Button>
+        <select
+          value={min}
+          onChange={(e) => setMin(Number(e.target.value))}
+          className="rounded-lg border border-border bg-field px-2 py-1.5 text-sm text-fg"
+          title="Lowest confidence to accept"
+        >
+          {[0.5, 0.6, 0.7, 0.8].map((v) => (
+            <option key={v} value={v}>
+              {Math.round(v * 100)}% or better
+            </option>
+          ))}
+        </select>
+        <Button variant="primary" disabled={link.isPending} onClick={() => link.mutate(min)}>
+          {link.isPending ? "Linking…" : "Link all suggested"}
+        </Button>
+      </div>
+      {link.data && (
+        <p className="text-xs text-muted">
+          Linked {link.data.linked}; {link.data.skipped} had no suggestion that good and are left for you.
+        </p>
+      )}
+      <ErrorText error={link.error ?? run.error} />
+    </div>
+  );
+}
 
 /** FixPage lists what automatic channels could not sort out on their own. */
 export default function FixPage() {
@@ -35,9 +72,10 @@ export default function FixPage() {
             <Link to="/auto" className="text-fg underline decoration-border underline-offset-2">
               automatic channels
             </Link>{" "}
-            couldn&apos;t fix by itself. Each new problem sends one alert. Your choices here are kept: they are never overwritten by the matcher.
+            couldn&apos;t fix by itself. New problems send an alert (many at once are summarised in one). Your choices here are kept: they are never overwritten by the matcher.
           </>
         }
+        actions={<BulkActions />}
       />
       <div className="mb-3 flex flex-wrap items-center gap-1.5">
         {tabs.map((t) => (

@@ -65,11 +65,12 @@ type target struct {
 
 // issue is a problem for the Fix screen.
 type issue struct {
-	key       string
-	kind      string
-	streamID  *int64
-	channelID *int64
-	message   string
+	key        string
+	streamName string
+	kind       string
+	streamID   *int64
+	channelID  *int64
+	message    string
 }
 
 // Issue kinds.
@@ -256,6 +257,20 @@ func (s *Service) buildPlan(ctx context.Context) (*plan, error) {
 			it.alternate, it.feed = true, feedLabel(it.Name, it.p)
 			pl.addEventTarget(it, it.match.cand)
 		case KindRegular:
+			if ids := pl.matcher.teamChannel(displayName(orDefault(it.p.Title, it.Name))); ids != nil {
+				it.kind = KindTeam
+				pl.addTeamFeed(it, ids)
+				continue
+			}
+			if network, nicks, call, market, ok := affiliate(it.Name); ok {
+				if ids := pl.matcher.teamsByNick(nicks); ids != nil {
+					// A local station: a backup for its teams' next game.
+					it.kind = KindTeam
+					pl.addTeamFeed(it, ids)
+					continue
+				}
+				it.p.Title = affiliateName(network, call, market)
+			}
 			pl.addRegular(it, names)
 		}
 	}
@@ -339,6 +354,26 @@ func (pl *plan) addBackups(ctx context.Context, db *sql.DB) error {
 		t.streams = append(t.streams, it)
 	}
 	return rows.Err()
+}
+
+// addTeamFeed puts a team's own channel into its next game's event channel,
+// after the game's own feeds.
+func (pl *plan) addTeamFeed(it *item, teamIDs []int64) {
+	series := it.p.Series
+	if series == "" {
+		series = sports.SeriesOf(it.Group)
+	}
+	c := pl.matcher.nextGameOf(teamIDs, series)
+	if c == nil {
+		it.note = "team channel or local station; no upcoming game of its team in the schedule"
+		return
+	}
+	it.match = &Match{EventID: c.ID, EventName: c.Name, LeagueName: c.LeagueName, StartAt: c.Start, Confidence: 0.9,
+		Reason: "the team's own channel, used for its next game", cand: c}
+	pl.addEventTarget(it, c)
+	if it.target != nil {
+		it.note = "team channel: a backup feed of " + c.Name + ", listed only around game time"
+	}
 }
 
 // sessionKey groups the feeds of one event by their names alone (series,
@@ -432,7 +467,7 @@ func (pl *plan) unmatched(it *item) {
 			msg += fmt.Sprintf(" (closest: %s, %d%%)", best[0].EventName, int(best[0].Confidence*100))
 		}
 		pl.issues["unmatched:"+fmt.Sprint(it.ID)] = issue{key: "unmatched:" + fmt.Sprint(it.ID), kind: IssueUnmatched,
-			streamID: &id, message: msg}
+			streamID: &id, streamName: it.Name, message: msg}
 	}
 	if it.p.Start == nil {
 		it.note = "no scheduled event matches and the name has no start time"
@@ -670,6 +705,9 @@ func (pl *plan) sortStreams() {
 			a, b := t.streams[i], t.streams[j]
 			if a.backup != b.backup {
 				return !a.backup // the source's own streams first
+			}
+			if ta, tb := a.kind == KindTeam, b.kind == KindTeam; ta != tb {
+				return !ta // a team's channel after the game's own feeds
 			}
 			if ra, rb := qualityRank(a.Name), qualityRank(b.Name); ra != rb {
 				return ra < rb

@@ -1,6 +1,7 @@
 package auto
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -173,5 +174,133 @@ func TestRegularBackupsAndGuideNames(t *testing.T) {
 	claimed, err := f.svc.ClaimedStreams(f.ctx)
 	if err != nil || len(claimed) != 3 {
 		t.Errorf("claimed = %v %v", claimed, err)
+	}
+}
+
+// Team games listed days ahead as "NFL 08: Home vs Away (12.20 1:00PM ET)"
+// match the schedule's "Away at Home"; many new problems send one alert;
+// "Link all suggested" links weak suggestions in one go.
+func TestNFLSlotsDaysAhead(t *testing.T) {
+	f := newFixture(t)
+	kick := time.Date(2026, 12, 20, 18, 0, 0, 0, time.UTC) // 1:00 PM US Eastern
+	f.now = kick.Add(-5 * 24 * time.Hour)
+	nfl := f.league("espn", "NFL", "NFL", "football", "team")
+	pit := f.team(nfl, "Pittsburgh Steelers", "Steelers", "PIT", "Pittsburgh")
+	bal := f.team(nfl, "Baltimore Ravens", "Ravens", "BAL", "Baltimore")
+	ind := f.team(nfl, "Indianapolis Colts", "Colts", "IND", "Indianapolis")
+	ten := f.team(nfl, "Tennessee Titans", "Titans", "TEN", "Tennessee")
+	game := f.event(nfl, "g1", "Baltimore Ravens at Pittsburgh Steelers", kick, "", sports.SessionNone, pit, bal)
+	f.event(nfl, "g2", "Tennessee Titans at Indianapolis Colts", kick, "", sports.SessionNone, ind, ten)
+
+	f.stream(f.provA, "NFL", "NFL 08: Steelers vs Ravens (12.20 1:00PM ET)")
+	f.stream(f.provA, "NFL", "NFL 10: Titans vs Colts (12.20 1:00PM ET)")
+	for i, n := range []string{"Hawks vs Owls", "Bears vs Wolves", "Lions vs Tigers", "Sharks vs Jets"} {
+		f.stream(f.provA, "NFL", fmt.Sprintf("NFL %02d: %s (12.20 1:00PM ET)", 20+i, n))
+	}
+	f.source(SourceInput{Name: ptr("NFL"), GroupInclude: ptr("^NFL$")})
+	f.run()
+
+	if c := f.channelsByKey()["e:"+itoa(game)]; len(c.streams) != 1 || c.name != "NFL: Baltimore Ravens @ Pittsburgh Steelers" {
+		t.Fatalf("game channel = %+v (all %v)", c, f.channelsByKey())
+	}
+	if _, sum, _ := f.svc.Store.ListIssues(f.ctx, "", false); sum.Unmatched != 4 {
+		t.Fatalf("issues = %+v", sum)
+	}
+	alerts := 0
+	for _, e := range f.bus.Recent(0) {
+		if e.Type == EventUnresolved {
+			alerts++
+			if !strings.Contains(e.Message, "4 event streams") {
+				t.Errorf("summary = %q", e.Message)
+			}
+		}
+	}
+	if alerts != 1 {
+		t.Fatalf("alerts = %d, want one summary", alerts)
+	}
+
+	// Link all suggested: nothing here is close enough to link.
+	res, err := f.svc.LinkSuggested(f.ctx, 0)
+	if err != nil || res.Linked != 0 || res.Skipped != 4 {
+		t.Fatalf("link suggested = %+v %v", res, err)
+	}
+	// A closer schedule entry appears: it is suggested and linked.
+	f.event(nfl, "g3", "Owls at Hawks", kick, "", sports.SessionNone,
+		f.team(nfl, "Sample Hawks", "Hawks", "HAW", "Sample"), f.team(nfl, "Sample Owls", "Owl", "OWL", "Sample"))
+	res, err = f.svc.LinkSuggested(f.ctx, 0.5)
+	if err != nil || res.Linked != 1 {
+		t.Fatalf("link suggested = %+v %v", res, err)
+	}
+}
+
+// A team's own channel ("US NFL Sample Hawks") is a backup feed of the team's
+// next game, shown around game time, never a 24/7 regular channel.
+func TestTeamChannelsFollowGames(t *testing.T) {
+	f := newFixture(t)
+	kick := time.Date(2026, 12, 20, 18, 0, 0, 0, time.UTC)
+	f.now = kick.Add(-2 * time.Hour)
+	nfl := f.league("espn", "NFL", "NFL", "football", "team")
+	haw := f.team(nfl, "Sample Hawks", "Hawks", "HAW", "Sample")
+	owl := f.team(nfl, "Other Owls", "Owls", "OWL", "Other")
+	f.team(nfl, "Idle Lions", "Lions", "LIO", "Idle")
+	game := f.event(nfl, "g1", "Other Owls at Sample Hawks", kick, "", sports.SessionNone, haw, owl)
+
+	f.stream(f.provA, "NFL", "NFL 01: Hawks vs Owls (12.20 1:00PM ET)")
+	f.stream(f.provA, "NFL Teams", "US NFL Sample Hawks")
+	f.stream(f.provA, "NFL Teams", "Other Owls HD")
+	f.stream(f.provA, "NFL Teams", "US NFL Idle Lions") // no game: no channel
+	f.stream(f.provA, "NFL Teams", "Hawks")             // one word: just a name
+	f.source(SourceInput{Name: ptr("NFL"), GroupInclude: ptr("^NFL")})
+	res := f.run()
+
+	got := f.channelsByKey()
+	c, ok := got["e:"+itoa(game)]
+	if !ok || len(c.streams) != 3 || c.streams[0] != "NFL 01: Hawks vs Owls (12.20 1:00PM ET)" {
+		t.Fatalf("game channel = %+v (all %v)", c, got)
+	}
+	if len(got) != 2 { // the game, and "Hawks" as a regular channel
+		t.Fatalf("channels = %v", got)
+	}
+	if res.EventFeeds != 4 {
+		t.Errorf("counts = %+v", res)
+	}
+	pv, err := f.svc.Preview(f.ctx, 1, string(KindTeam), 10)
+	if err != nil || pv.Total != 3 {
+		t.Fatalf("team preview = %+v %v", pv, err)
+	}
+}
+
+// Real sports groups also hold slates, local stations and unrelated channels.
+func TestSportsGroupOddities(t *testing.T) {
+	f := newFixture(t)
+	kick := time.Date(2026, 12, 20, 18, 0, 0, 0, time.UTC)
+	f.now = kick.Add(-time.Hour)
+	nfl := f.league("espn", "NFL", "NFL", "football", "team")
+	haw := f.team(nfl, "Sample Hawks", "Hawks", "HAW", "Sample")
+	owl := f.team(nfl, "Other Owls", "Owls", "OWL", "Other")
+	game := f.event(nfl, "g1", "Other Owls at Sample Hawks", kick, "", sports.SessionNone, haw, owl)
+	mlb := f.league("espn", "MLB", "MLB", "baseball", "team")
+	f.team(mlb, "Sample Hawks Baseball", "Hawks", "HWB", "Sample") // same nickname, other league
+	f.event(mlb, "b1", "Sample Hawks Baseball game", kick.Add(-30*time.Minute), "", sports.SessionNone, nil, nil)
+
+	for _, n := range []string{"Offline", "Offline ", "No Event Scheduled", "COMING SOON"} {
+		f.stream(f.provA, "NFL", n)
+	}
+	f.stream(f.provA, "NFL", "NFL Teams: CBS Hawks (WAAA) Sample City ST")
+	f.stream(f.provA, "NFL", "NFL Teams: FOX Owls Bears (KBBB) Other Town ST")
+	f.stream(f.provA, "NFL", "NFL Teams: CBS Comets (WCCC) Far City ST") // unknown team
+	f.source(SourceInput{Name: ptr("NFL"), GroupInclude: ptr("^NFL$")})
+	res := f.run()
+
+	if res.Placeholders != 4 {
+		t.Errorf("slates = %+v", res)
+	}
+	got := f.channelsByKey()
+	if c := got["e:"+itoa(game)]; len(c.streams) != 2 {
+		t.Fatalf("game channel = %+v (all %v)", c, got)
+	}
+	f.findByName("CBS Far City ST (WCCC)")
+	if len(got) != 2 {
+		t.Fatalf("channels = %v", got)
 	}
 }

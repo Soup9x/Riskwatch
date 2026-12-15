@@ -121,7 +121,11 @@ function APIKeysCard() {
   return (
     <Card title="API keys">
       <p className="mb-3 text-sm text-muted">
-        Keys act as you for scripts and integrations: send <code className="text-fg">Authorization: Bearer &lt;key&gt;</code>.
+        Keys act as you for scripts and integrations: send <code className="text-fg">Authorization: Bearer &lt;key&gt;</code>. Every endpoint is described on the{" "}
+        <Link className="text-accent-fg hover:underline" to="/api-docs">
+          API docs
+        </Link>{" "}
+        page.
       </p>
       <form onSubmit={submit} className="mb-3 flex gap-2">
         <Input placeholder="Key name, e.g. Home Assistant" value={name} onChange={(e) => setName(e.target.value)} className="flex-1" />

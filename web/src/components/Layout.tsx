@@ -57,6 +57,7 @@ const sections: Section[] = [
       { to: "/users", label: "Users" },
       { to: "/notifications", label: "Notifications" },
       { to: "/system", label: "System" },
+      { to: "/api-docs", label: "API docs" },
     ],
   },
 ];

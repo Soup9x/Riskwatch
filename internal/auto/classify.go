@@ -26,6 +26,10 @@ const (
 	KindCamera Kind = "camera"
 	// KindRegular is a linear channel.
 	KindRegular Kind = "regular"
+	// KindTeam is a team's own channel ("US NFL Sample Hawks"): it carries
+	// that team's games and a slate in between, so it is a backup feed of
+	// the team's next game, never a 24/7 channel.
+	KindTeam Kind = "team"
 )
 
 var (
@@ -43,12 +47,19 @@ var (
 	sdRe = regexp.MustCompile(`(?i)\bsd\b|\b(?:480|576)[pi]\b`)
 	// Driver info feeds: "Driver Name | Team | ABC" (name, team, the
 	// three-letter timing code). They are onboard feeds, never channels.
+	// Slate names providers give idle event slots: "Offline", "No Event
+	// Scheduled", "Off Air", "Coming Soon".
+	slateRe = regexp.MustCompile(`(?i)^\s*(?:offline|off[\s-]*air|no\s+(?:live\s+)?(?:events?|games?|stream|signal)(?:\s+(?:scheduled|today|on|now|available))*|coming\s+soon|tba|tbd|not\s+(?:live|started)|event\s+(?:not\s+started|ended)|stand\s*by|channel\s+(?:offline|unavailable))\s*$`)
+	// Local stations carrying a team's games:
+	// "NFL Teams: CBS Hawks Owls (WABC) Sample City ST" -> network, team
+	// nicknames, call sign, market.
+	affiliateRe  = regexp.MustCompile(`^(?:[^:|]*[:|]\s*)?(CBS|FOX|NBC|ABC|CW|MyNetwork|PBS)\s+(.*?)\s*\(([KW][A-Z]{2,3})\)\s*(.*?)\s*$`)
 	driverInfoRe = regexp.MustCompile(`^\s*([^|]*\p{L}[^|]*?)\s*\|\s*([^|]*\p{L}[^|]*?)\s*\|\s*(\p{Lu}{3})\s*$`)
 )
 
 // classify decides what a parsed stream name is.
 func classify(raw string, p sports.ParsedName) Kind {
-	if p.Placeholder {
+	if p.Placeholder || (p.Start == nil && slateRe.MatchString(displayName(orDefault(p.Title, raw)))) {
 		return KindPlaceholder
 	}
 	camera := cameraRe.MatchString(raw) || driverInfoRe.MatchString(raw)
@@ -101,4 +112,20 @@ func feedLabel(raw string, p sports.ParsedName) string {
 		return displayName(p.Title)
 	}
 	return displayName(raw)
+}
+
+// affiliate reads a local station name: the network, the nicknames of the
+// teams it carries, its call sign and market. ok is false for other names.
+func affiliate(raw string) (network string, nicknames []string, call, market string, ok bool) {
+	m := affiliateRe.FindStringSubmatch(sports.FixMojibake(raw))
+	if m == nil {
+		return "", nil, "", "", false
+	}
+	return m[1], strings.Fields(m[2]), m[3], m[4], true
+}
+
+// affiliateName is a clean channel name for a local station: "CBS Sample
+// City ST (WABC)".
+func affiliateName(network, call, market string) string {
+	return strings.TrimSpace(network+" "+market) + " (" + call + ")"
 }

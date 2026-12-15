@@ -38,6 +38,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/openapi.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * This API description, as JSON
+         * @description The OpenAPI 3.1 document the in-app API docs page shows. Any signed-in user or API key.
+         */
+        get: operations["getOpenAPI"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/openapi.yaml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * This API description, as YAML
+         * @description The same document as /openapi.json, as written in the repository (api/openapi.yaml).
+         */
+        get: operations["getOpenAPIYAML"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/providers": {
         parameters: {
             query?: never;
@@ -1398,6 +1438,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auto/issues/link-suggested": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link every open stream issue to its top suggestion
+         * @description For each open "no matching event" or "weak match" issue, links the stream to its best scheduled event when that suggestion's confidence reaches min_confidence (default 0.6), as if picked on the Fix screen, then runs automatic channels once. The rest are left for you.
+         */
+        post: operations["linkSuggestedAutoIssues"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auto/ignored": {
         parameters: {
             query?: never;
@@ -2559,7 +2619,7 @@ export interface components {
             reason: string;
         };
         /** @enum {string} */
-        AutoStreamKind: "placeholder" | "event" | "alternate" | "camera" | "regular" | "ignored";
+        AutoStreamKind: "placeholder" | "event" | "alternate" | "camera" | "regular" | "team" | "ignored";
         AutoPreviewItem: {
             /** Format: int64 */
             stream_id: number;
@@ -2772,6 +2832,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemInfo"];
+                };
+            };
+        };
+    };
+    getOpenAPI: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The OpenAPI document. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    getOpenAPIYAML: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The OpenAPI document. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/yaml": string;
                 };
             };
         };
@@ -5187,7 +5289,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Only streams of this kind. */
-                kind?: "placeholder" | "event" | "alternate" | "camera" | "regular" | "ignored";
+                kind?: "placeholder" | "event" | "alternate" | "camera" | "regular" | "team" | "ignored";
                 limit?: number;
             };
             header?: never;
@@ -5350,6 +5452,35 @@ export interface operations {
                 content?: never;
             };
             404: components["responses"]["NotFound"];
+        };
+    };
+    linkSuggestedAutoIssues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    min_confidence?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description How many were linked and left. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        linked: number;
+                        skipped: number;
+                    };
+                };
+            };
         };
     };
     listAutoIgnored: {

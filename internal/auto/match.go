@@ -15,6 +15,8 @@ import (
 // candidate is a scheduled event the matcher can link streams to.
 type candidate struct {
 	ID         int64
+	HomeID     int64
+	AwayID     int64
 	LeagueID   int64
 	Source     sports.Source
 	Kind       sports.Kind
@@ -130,7 +132,11 @@ type Match struct {
 
 // matcher indexes scheduled events near now.
 type matcher struct {
-	now       time.Time
+	now time.Time
+	// teams maps a team's normalized full name to its ids (one per league),
+	// for streams that are a team's own channel ("US NFL Sample Hawks").
+	teams     map[string][]int64
+	nicks     map[string][]int64 // normalized nickname ("hawks") -> team ids
 	bySeries  map[string][]*candidate
 	all       []*candidate
 	byID      map[int64]*candidate
@@ -144,7 +150,8 @@ const (
 )
 
 func loadMatcher(ctx context.Context, db *sql.DB, now time.Time) (*matcher, error) {
-	m := &matcher{now: now, bySeries: map[string][]*candidate{}, byID: map[int64]*candidate{}, scheduled: map[string]bool{}}
+	m := &matcher{now: now, bySeries: map[string][]*candidate{}, byID: map[int64]*candidate{}, scheduled: map[string]bool{},
+		teams: map[string][]int64{}, nicks: map[string][]int64{}}
 	rows, err := db.QueryContext(ctx, `SELECT e.id, e.league_id, l.source, l.kind, l.sport, l.name, l.abbreviation,
 		l.logo_url, e.name, e.short_name, e.start_at, e.end_at, e.status, e.meeting, e.session, e.venue, e.city,
 		h.id, COALESCE(h.name, ''), COALESCE(h.short_name, ''), COALESCE(h.abbreviation, ''), COALESCE(h.location, ''),
@@ -192,9 +199,11 @@ func loadMatcher(ctx context.Context, db *sql.DB, now time.Time) (*matcher, erro
 		}
 		if hID.Valid {
 			c.Home = newTeam(hn, hs, ha, hl, hlogo)
+			c.HomeID = hID.Int64
 		}
 		if aID.Valid {
 			c.Away = newTeam(an, as, aa, al, alogo)
+			c.AwayID = aID.Int64
 		}
 		cp := &c
 		m.all = append(m.all, cp)
@@ -204,7 +213,94 @@ func loadMatcher(ctx context.Context, db *sql.DB, now time.Time) (*matcher, erro
 			m.scheduled[c.Series] = true
 		}
 	}
-	return m, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	trows, err := db.QueryContext(ctx, `SELECT t.id, t.name, t.location, t.short_name FROM sports_teams t
+		JOIN sports_leagues l ON l.id = t.league_id WHERE l.enabled = ? AND l.kind = 'team'`, true)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = trows.Close() }()
+	for trows.Next() {
+		var (
+			id                    int64
+			name, location, short string
+		)
+		if err := trows.Scan(&id, &name, &location, &short); err != nil {
+			return nil, err
+		}
+		if n := sports.Normalize(short); n != "" {
+			m.nicks[n] = append(m.nicks[n], id)
+		}
+		keys := []string{sports.Normalize(name)}
+		if location != "" && short != "" {
+			keys = append(keys, sports.Normalize(location+" "+short))
+		}
+		for i, k := range keys {
+			// A one-word name ("Liverpool") is too often something else.
+			if strings.Contains(k, " ") && (i == 0 || k != keys[0]) {
+				m.teams[k] = append(m.teams[k], id)
+			}
+		}
+	}
+	return m, trows.Err()
+}
+
+// teamPrefixWords are dropped from the front of a team channel's name:
+// countries, leagues and the like ("US NFL Sample Hawks").
+var teamPrefixWords = map[string]bool{"us": true, "usa": true, "uk": true, "ca": true, "can": true, "nfl": true,
+	"nba": true, "nhl": true, "mlb": true, "mls": true, "wnba": true, "ncaa": true, "ncaaf": true, "ncaab": true,
+	"epl": true, "team": true, "live": true}
+
+// teamChannel returns the team ids a stream name is just the name of.
+func (m *matcher) teamChannel(name string) []int64 {
+	if m == nil || len(m.teams) == 0 {
+		return nil
+	}
+	w := strings.Fields(sports.Normalize(name))
+	for len(w) > 0 && teamPrefixWords[w[0]] {
+		w = w[1:]
+	}
+	return m.teams[strings.Join(w, " ")]
+}
+
+// teamsByNick returns the teams with these nicknames ("Bills Giants Jets"),
+// nil when none is known.
+func (m *matcher) teamsByNick(nicknames []string) []int64 {
+	if m == nil {
+		return nil
+	}
+	var out []int64
+	for _, n := range nicknames {
+		out = append(out, m.nicks[sports.Normalize(n)]...)
+	}
+	return out
+}
+
+// nextGameOf is the first game of these teams that hasn't ended: on now or
+// the next one scheduled.
+// A non-empty series keeps it to that series (Cardinals play NFL and MLB).
+func (m *matcher) nextGameOf(teamIDs []int64, series string) *candidate {
+	var best *candidate
+	for _, c := range m.all {
+		if (c.HomeID == 0 && c.AwayID == 0) || (series != "" && c.Series != series) {
+			continue
+		}
+		mine := false
+		for _, id := range teamIDs {
+			if c.HomeID == id || c.AwayID == id {
+				mine = true
+			}
+		}
+		if !mine || c.Status == sports.StatusFinal || !m.now.Before(c.Start.Add(duration(c))) {
+			continue
+		}
+		if best == nil || c.Start.Before(best.Start) {
+			best = c
+		}
+	}
+	return best
 }
 
 // typical lengths when a schedule has no end time.
