@@ -33,6 +33,11 @@ tags:
     description: User management (admins only).
   - name: dashboard
     description: Live streams, provider connections and recent events (admins only).
+  - name: sports
+    description: >
+      Sports schedules (M4): leagues followed from ESPN, TheSportsDB or your
+      own provider's event stream names, their teams and scheduled events.
+      Viewers can read events, teams and leagues; changes need an admin.
 security:
   - session: []
   - apiKey: []
@@ -1175,6 +1180,240 @@ paths:
       responses:
         "204": { description: Disconnected. }
         "404": { $ref: "#/components/responses/NotFound" }
+  /sports/events:
+    get:
+      operationId: listSportsEvents
+      tags: [sports]
+      summary: Scheduled events (games and motorsport sessions) in a time window
+      description: >
+        Events of every league ordered by start time. Viewers can read them.
+        Events of provider leagues list the provider streams they were read
+        from. Times are UTC; time_tbd means only the day is known.
+      parameters:
+        - name: from
+          in: query
+          description: RFC 3339 start of the window. Defaults to 12 hours ago.
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: RFC 3339 end of the window (at most 62 days after from). Defaults to 7 days ahead.
+          schema: { type: string, format: date-time }
+        - name: league_id
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: team_id
+          in: query
+          description: Events where this team plays, home or away.
+          schema: { type: integer, format: int64 }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/SportsEventStatus" }
+        - name: include_removed
+          in: query
+          description: Include events the source no longer lists.
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Query"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 200 }
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: A page of events.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SportsEventPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /sports/events/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getSportsEvent
+      tags: [sports]
+      summary: One event
+      responses:
+        "200":
+          description: The event.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SportsEvent" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /sports/teams:
+    get:
+      operationId: listSportsTeams
+      tags: [sports]
+      summary: Teams of the followed leagues
+      parameters:
+        - name: league_id
+          in: query
+          schema: { type: integer, format: int64 }
+        - $ref: "#/components/parameters/Query"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 1000 }
+      responses:
+        "200":
+          description: Teams by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SportsTeam" }
+  /sports/catalog:
+    get:
+      operationId: getSportsCatalog
+      tags: [sports]
+      summary: Well-known leagues that can be added in one click
+      description: Any other ESPN slug or TheSportsDB league id can be added too.
+      responses:
+        "200":
+          description: The catalog.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SportsCatalogItem" }
+  /sports/parse:
+    post:
+      operationId: parseStreamNames
+      tags: [sports]
+      summary: Show what Riskwatch reads from provider stream names
+      description: >
+        Parses the given names, or (with league_id) the streams a provider
+        league reads, up to 500. Nothing is stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                names: { type: array, maxItems: 500, items: { type: string } }
+                time_zone: { type: string, description: "Zone of times embedded in the names. Default America/New_York." }
+                league_id: { type: integer, format: int64, description: A provider league whose streams to parse. }
+      responses:
+        "200":
+          description: One result per name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/NamePreview" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /sports/leagues:
+    get:
+      operationId: listLeagues
+      tags: [sports]
+      summary: Leagues whose schedules Riskwatch keeps
+      responses:
+        "200":
+          description: Leagues by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/League" }
+    post:
+      operationId: createLeague
+      tags: [sports]
+      summary: Follow a league
+      description: >
+        ESPN leagues are "<sport>/<league>" slugs (e.g. basketball/nba,
+        racing/f1), TheSportsDB leagues are numeric ids (e.g. 4486 for F2).
+        Provider leagues read events from your own provider streams and need
+        a group_filter or name_filter. The first refresh starts right away.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LeagueInput" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/League" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /sports/leagues/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getLeague
+      tags: [sports]
+      summary: One league
+      responses:
+        "200":
+          description: The league.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/League" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateLeague
+      tags: [sports]
+      summary: Change a league's settings (source and source_key are fixed)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LeagueInput" }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/League" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteLeague
+      tags: [sports]
+      summary: Stop following a league and delete its teams and events
+      responses:
+        "204": { description: Deleted. }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /sports/leagues/{id}/refresh:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: refreshLeague
+      tags: [sports]
+      summary: Start a schedule refresh in the background
+      parameters:
+        - name: force
+          in: query
+          description: Accept an empty schedule that would remove the known events.
+          schema: { type: boolean }
+      responses:
+        "202":
+          description: Started. Poll the league's `refreshing` flag and refresh history.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [started] }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /sports/leagues/{id}/refreshes:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: listLeagueRefreshes
+      tags: [sports]
+      summary: The league's last 20 refreshes, newest first
+      responses:
+        "200":
+          description: Refresh history.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/LeagueRefresh" }
+        "404": { $ref: "#/components/responses/NotFound" }
 components:
   securitySchemes:
     session:
@@ -1842,7 +2081,7 @@ components:
           type: string
           description: >
             stream.started, stream.stopped, stream.failover, stream.failed,
-            limit.provider, limit.user, provider.refreshed, guide.refreshed,
+            limit.provider, limit.user, provider.refreshed, guide.refreshed, sports.refreshed,
             auth.login_failed, auth.rate_limited or user.created.
         level: { type: string, enum: [info, warn, error] }
         time: { type: string, format: date-time }
@@ -1878,3 +2117,191 @@ components:
               description: Stable machine-readable code, e.g. not_found.
             message:
               type: string
+    SportsSource:
+      type: string
+      enum: [espn, thesportsdb, provider]
+    SportsKind:
+      type: string
+      enum: [team, motorsport, other]
+      description: "team: home v away games. motorsport: sessions grouped by meeting. other: one named event (golf, fights)."
+    SportsSession:
+      type: string
+      enum: ["", practice, practice_1, practice_2, practice_3, sprint_qualifying, sprint, qualifying, race, pre_race, post_race]
+    SportsEventStatus:
+      type: string
+      enum: [scheduled, live, final, postponed, canceled]
+    League:
+      type: object
+      required: [id, source, source_key, name, abbreviation, sport, kind, enabled, provider_id, provider_name,
+        group_filter, name_filter, time_zone, days_back, days_ahead, refresh_interval_minutes, logo_url, team_count,
+        event_count, last_refresh_at, last_success_at, last_error, refreshing, created_at, updated_at]
+      properties:
+        id: { type: integer, format: int64 }
+        source: { $ref: "#/components/schemas/SportsSource" }
+        source_key: { type: string, description: "ESPN <sport>/<league> slug or TheSportsDB league id; empty for provider leagues." }
+        name: { type: string }
+        abbreviation: { type: string }
+        sport: { type: string }
+        kind: { $ref: "#/components/schemas/SportsKind" }
+        enabled: { type: boolean }
+        provider_id: { type: [integer, "null"], format: int64, description: "Provider leagues: one provider, or null for all." }
+        provider_name: { type: string }
+        group_filter: { type: string, description: Provider leagues - case-insensitive regex on the stream group. }
+        name_filter: { type: string, description: Provider leagues - case-insensitive regex on the stream name. }
+        time_zone: { type: string, description: Provider leagues - IANA zone of times embedded in stream names. }
+        days_back: { type: integer, minimum: 0, maximum: 14 }
+        days_ahead: { type: integer, minimum: 1, maximum: 30 }
+        refresh_interval_minutes: { type: integer, description: 0 means manual only. }
+        logo_url: { type: string }
+        team_count: { type: integer }
+        event_count: { type: integer }
+        last_refresh_at: { type: [string, "null"], format: date-time }
+        last_success_at: { type: [string, "null"], format: date-time }
+        last_error: { type: string }
+        refreshing: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    LeagueInput:
+      type: object
+      properties:
+        source: { $ref: "#/components/schemas/SportsSource" }
+        source_key: { type: string }
+        name: { type: string }
+        abbreviation: { type: string }
+        sport: { type: string }
+        kind: { $ref: "#/components/schemas/SportsKind" }
+        enabled: { type: boolean }
+        provider_id: { type: integer, format: int64, description: 0 means every provider. }
+        group_filter: { type: string }
+        name_filter: { type: string }
+        time_zone: { type: string }
+        days_back: { type: integer, minimum: 0, maximum: 14 }
+        days_ahead: { type: integer, minimum: 1, maximum: 30 }
+        refresh_interval_minutes: { type: integer, description: "0 (manual) or 15-10080." }
+    LeagueRefresh:
+      type: object
+      required: [id, league_id, started_at, finished_at, status, teams, events, added, changed, removed, message]
+      properties:
+        id: { type: integer, format: int64 }
+        league_id: { type: integer, format: int64 }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        status:
+          type: string
+          enum: [ok, kept, failed]
+          description: "ok: applied. kept: the source listed nothing, last good schedule kept. failed: fetch error."
+        teams: { type: integer }
+        events: { type: integer, description: Events in the refreshed window. }
+        added: { type: integer }
+        changed: { type: integer }
+        removed: { type: integer }
+        message: { type: string }
+    SportsCatalogItem:
+      type: object
+      required: [source, source_key, name, abbreviation, sport, kind]
+      properties:
+        source: { $ref: "#/components/schemas/SportsSource" }
+        source_key: { type: string }
+        name: { type: string }
+        abbreviation: { type: string }
+        sport: { type: string }
+        kind: { $ref: "#/components/schemas/SportsKind" }
+    SportsTeamRef:
+      type: object
+      required: [id, name, short_name, abbreviation, logo_url]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        short_name: { type: string }
+        abbreviation: { type: string }
+        logo_url: { type: string }
+    SportsTeam:
+      type: object
+      required: [id, league_id, league_name, name, short_name, abbreviation, location, logo_url, color]
+      properties:
+        id: { type: integer, format: int64 }
+        league_id: { type: integer, format: int64 }
+        league_name: { type: string }
+        name: { type: string }
+        short_name: { type: string }
+        abbreviation: { type: string }
+        location: { type: string }
+        logo_url: { type: string }
+        color: { type: string }
+    SportsEventStream:
+      type: object
+      required: [stream_id, name, provider_id, provider_name, feed]
+      properties:
+        stream_id: { type: integer, format: int64 }
+        name: { type: string, description: The provider's raw stream name. }
+        provider_id: { type: integer, format: int64 }
+        provider_name: { type: string }
+        feed: { type: string, description: "Bracketed feed label from the name, e.g. Main Broadcast." }
+    SportsEvent:
+      type: object
+      required: [id, league_id, league_name, league_abbreviation, sport, source, kind, name, short_name, start_at, end_at,
+        time_tbd, status, status_detail, home, away, meeting, session, session_label, venue, city, country, season, round,
+        removed, streams]
+      properties:
+        id: { type: integer, format: int64 }
+        league_id: { type: integer, format: int64 }
+        league_name: { type: string }
+        league_abbreviation: { type: string }
+        sport: { type: string }
+        source: { $ref: "#/components/schemas/SportsSource" }
+        kind: { $ref: "#/components/schemas/SportsKind" }
+        name: { type: string }
+        short_name: { type: string }
+        start_at: { type: string, format: date-time }
+        end_at: { type: [string, "null"], format: date-time }
+        time_tbd: { type: boolean, description: Only the day is known. }
+        status: { $ref: "#/components/schemas/SportsEventStatus" }
+        status_detail: { type: string }
+        home:
+          oneOf:
+            - $ref: "#/components/schemas/SportsTeamRef"
+            - type: "null"
+        away:
+          oneOf:
+            - $ref: "#/components/schemas/SportsTeamRef"
+            - type: "null"
+        meeting: { type: string, description: "Motorsport race weekend, e.g. Abu Dhabi Grand Prix." }
+        session: { $ref: "#/components/schemas/SportsSession" }
+        session_label: { type: string }
+        venue: { type: string }
+        city: { type: string }
+        country: { type: string }
+        season: { type: string }
+        round: { type: string }
+        removed: { type: boolean, description: The source no longer lists it. }
+        streams: { type: array, items: { $ref: "#/components/schemas/SportsEventStream" } }
+    SportsEventPage:
+      type: object
+      required: [items, total]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/SportsEvent" } }
+        total: { type: integer }
+    ParsedName:
+      type: object
+      required: [placeholder, series, motorsport, title, meeting, session, feed, home, away, start, date_only]
+      properties:
+        placeholder: { type: boolean, description: "An empty slot (e.g. a 2098 date or no title)." }
+        series: { type: string }
+        motorsport: { type: boolean }
+        title: { type: string }
+        meeting: { type: string }
+        session: { $ref: "#/components/schemas/SportsSession" }
+        feed: { type: string }
+        home: { type: string }
+        away: { type: string }
+        start: { type: [string, "null"], format: date-time }
+        date_only: { type: boolean }
+    NamePreview:
+      type: object
+      required: [name, parsed, event]
+      properties:
+        stream_id: { type: integer, format: int64 }
+        name: { type: string }
+        group: { type: string }
+        parsed: { $ref: "#/components/schemas/ParsedName" }
+        event: { type: string, description: The event the name groups under; empty when skipped. }

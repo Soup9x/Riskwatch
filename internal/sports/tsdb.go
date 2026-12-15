@@ -1,0 +1,199 @@
+package sports
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// TheSportsDBBaseURL is TheSportsDB's v1 JSON API.
+const TheSportsDBBaseURL = "https://www.thesportsdb.com/api/v1/json"
+
+// TheSportsDBFreeKey is the public test key. It returns few events per call
+// (about 15 per season and 1 next/previous), so a personal key from
+// thesportsdb.com is worth setting for serious use.
+const TheSportsDBFreeKey = "123"
+
+// TheSportsDB reads schedules from TheSportsDB's v1 API: the league's
+// details (current season), its season's events and its next and previous
+// events. Motorsport sessions are separate events there ("Bahrain Grand
+// Prix Qualifying"); the session is read from the name.
+type TheSportsDB struct {
+	BaseURL string
+	APIKey  string
+	HTTP    *http.Client
+}
+
+// flexString accepts a JSON string, number or null.
+type flexString string
+
+func (f *flexString) UnmarshalJSON(b []byte) error {
+	b = bytes.TrimSpace(b)
+	if bytes.Equal(b, []byte("null")) {
+		*f = ""
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(b, &s); err == nil {
+		*f = flexString(s)
+		return nil
+	}
+	*f = flexString(b)
+	return nil
+}
+
+type tsdbEvent struct {
+	ID         flexString `json:"idEvent"`
+	Event      flexString `json:"strEvent"`
+	EventAlt   flexString `json:"strEventAlternate"`
+	Season     flexString `json:"strSeason"`
+	Round      flexString `json:"intRound"`
+	Timestamp  flexString `json:"strTimestamp"`
+	Date       flexString `json:"dateEvent"`
+	Time       flexString `json:"strTime"`
+	HomeTeam   flexString `json:"strHomeTeam"`
+	AwayTeam   flexString `json:"strAwayTeam"`
+	HomeTeamID flexString `json:"idHomeTeam"`
+	AwayTeamID flexString `json:"idAwayTeam"`
+	HomeBadge  flexString `json:"strHomeTeamBadge"`
+	AwayBadge  flexString `json:"strAwayTeamBadge"`
+	Venue      flexString `json:"strVenue"`
+	City       flexString `json:"strCity"`
+	Country    flexString `json:"strCountry"`
+	Status     flexString `json:"strStatus"`
+	Postponed  flexString `json:"strPostponed"`
+	LeagueID   flexString `json:"idLeague"`
+	SportName  flexString `json:"strSport"`
+	LeagueName flexString `json:"strLeague"`
+}
+
+type tsdbLeague struct {
+	Leagues []struct {
+		Name          flexString `json:"strLeague"`
+		Sport         flexString `json:"strSport"`
+		CurrentSeason flexString `json:"strCurrentSeason"`
+		Badge         flexString `json:"strBadge"`
+	} `json:"leagues"`
+}
+
+// Fetch implements ScheduleProvider.
+func (t *TheSportsDB) Fetch(ctx context.Context, l League, from, to time.Time) (Schedule, error) {
+	sch := Schedule{From: from, To: to}
+	key := t.APIKey
+	if key == "" {
+		key = TheSportsDBFreeKey
+	}
+	base := strings.TrimRight(t.BaseURL, "/") + "/" + url.PathEscape(key) + "/"
+	id := url.QueryEscape(l.SourceKey)
+
+	var lg tsdbLeague
+	if err := getJSON(ctx, t.HTTP, base+"lookupleague.php?id="+id, &lg); err != nil {
+		return sch, fmt.Errorf("TheSportsDB league %s: %w", l.SourceKey, err)
+	}
+	if len(lg.Leagues) == 0 {
+		return sch, fmt.Errorf("TheSportsDB has no league %s", l.SourceKey)
+	}
+	info := lg.Leagues[0]
+	sch.LeagueName, sch.Sport, sch.LogoURL = string(info.Name), string(info.Sport), string(info.Badge)
+
+	urls := []string{base + "eventsnextleague.php?id=" + id, base + "eventspastleague.php?id=" + id}
+	if info.CurrentSeason != "" {
+		urls = append([]string{base + "eventsseason.php?id=" + id + "&s=" + url.QueryEscape(string(info.CurrentSeason))}, urls...)
+	}
+	seen := map[string]bool{}
+	for _, u := range urls {
+		// The lists come back as "events" or "results" depending on the call.
+		var body struct {
+			Events  []tsdbEvent `json:"events"`
+			Results []tsdbEvent `json:"results"`
+		}
+		if err := getJSON(ctx, t.HTTP, u, &body); err != nil {
+			return sch, fmt.Errorf("TheSportsDB league %s: %w", l.SourceKey, err)
+		}
+		for _, ev := range append(body.Events, body.Results...) {
+			if ev.ID == "" || seen[string(ev.ID)] {
+				continue
+			}
+			seen[string(ev.ID)] = true
+			if d, ok := tsdbEventData(l, ev); ok {
+				sch.Events = append(sch.Events, d)
+			} else {
+				sch.Skipped++
+			}
+		}
+	}
+	return sch, nil
+}
+
+func tsdbEventData(l League, ev tsdbEvent) (EventData, bool) {
+	start, ok := parseAPITime(string(ev.Timestamp))
+	if !ok {
+		clock := string(ev.Time)
+		if clock == "" {
+			clock = "00:00:00"
+		}
+		if start, ok = parseAPITime(string(ev.Date) + "T" + strings.TrimSuffix(clock, "Z")); !ok {
+			if start, ok = parseAPITime(string(ev.Date) + "T00:00:00"); !ok {
+				return EventData{}, false
+			}
+		}
+	}
+	d := EventData{ExtID: string(ev.ID), Name: strings.TrimSpace(string(ev.Event)), Start: start,
+		Venue: string(ev.Venue), City: string(ev.City), Country: string(ev.Country), Season: string(ev.Season),
+		Round: string(ev.Round)}
+	if d.Name == "" {
+		d.Name = string(ev.EventAlt)
+	}
+	// An unknown kick-off comes back as an empty time (or midnight for
+	// motorsport sessions that aren't timed yet).
+	d.TimeTBD = ev.Time == "" || (l.Kind == KindMotorsport && strings.HasPrefix(string(ev.Time), "00:00:00"))
+	d.Status, d.StatusDetail = tsdbStatus(string(ev.Status), string(ev.Postponed))
+
+	if l.Kind == KindMotorsport {
+		text := d.Name
+		if s, i, j := findSession(text); s != SessionNone {
+			d.Session = s
+			text = text[:i] + text[j:]
+		}
+		d.Meeting = strings.Trim(spaces.ReplaceAllString(text, " "), " -:")
+		if d.Meeting == "" {
+			d.Meeting = d.Name
+		}
+		d.MeetingExtID = "r:" + string(ev.Season) + ":" + string(ev.Round)
+		if ev.Round == "" {
+			d.MeetingExtID = "m:" + MeetingKey(d.Meeting)
+		}
+		if d.Session != SessionNone {
+			d.Name = d.Meeting + " - " + d.Session.Label()
+		}
+		return d, true
+	}
+	if ev.HomeTeamID != "" && ev.HomeTeam != "" {
+		d.Home = &TeamData{ExtID: string(ev.HomeTeamID), Name: string(ev.HomeTeam), LogoURL: string(ev.HomeBadge)}
+	}
+	if ev.AwayTeamID != "" && ev.AwayTeam != "" {
+		d.Away = &TeamData{ExtID: string(ev.AwayTeamID), Name: string(ev.AwayTeam), LogoURL: string(ev.AwayBadge)}
+	}
+	return d, true
+}
+
+func tsdbStatus(status, postponed string) (string, string) {
+	s := strings.ToLower(strings.TrimSpace(status))
+	switch {
+	case strings.EqualFold(postponed, "yes") || s == "postponed" || s == "pst":
+		return StatusPostponed, status
+	case strings.HasPrefix(s, "cancel") || s == "canc" || s == "abandoned" || s == "abd":
+		return StatusCanceled, status
+	case s == "" || s == "not started" || s == "ns" || s == "tbd" || s == "time to be defined":
+		return StatusScheduled, ""
+	case s == "match finished" || s == "ft" || s == "aet" || s == "pen" || s == "finished" || s == "aot" ||
+		s == "after over time" || strings.HasPrefix(s, "final"):
+		return StatusFinal, status
+	}
+	return StatusLive, status
+}

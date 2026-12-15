@@ -15,6 +15,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/epg"
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/secrets"
+	"github.com/Soup9x/Riskwatch/internal/sports"
 )
 
 // maxJSONBody bounds JSON request bodies.
@@ -68,6 +69,7 @@ func (s *server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 		cv *channels.ValidationError
 		ev *epg.ValidationError
 		av *auth.ValidationError
+		sv *sports.ValidationError
 	)
 	switch {
 	case errors.As(err, &pv):
@@ -78,6 +80,14 @@ func (s *server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 		writeError(w, http.StatusBadRequest, "invalid", ev.Msg)
 	case errors.As(err, &av):
 		writeError(w, http.StatusBadRequest, "invalid", av.Msg)
+	case errors.As(err, &sv):
+		writeError(w, http.StatusBadRequest, "invalid", sv.Msg)
+	case errors.Is(err, sports.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, sports.ErrConflict):
+		writeError(w, http.StatusConflict, "conflict", err.Error())
+	case errors.Is(err, sports.ErrAlreadyRefreshing):
+		writeError(w, http.StatusConflict, "refresh_running", err.Error())
 	case errors.Is(err, auth.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, auth.ErrConflict):

@@ -4,7 +4,7 @@
 
 It ships as one small Docker image: one port, one `/data` volume, no Postgres, Redis or worker containers.
 
-> **Status: early development (milestone M3).** You can add providers, build a channel list with a TV guide, sign in with local accounts, watch live in the browser, and watch through any IPTV app, Plex, Jellyfin or Emby via M3U, XMLTV, the Xtream Codes API or a virtual HDHomeRun tuner. The sports features land in the milestones below.
+> **Status: early development (milestone M4).** You can add providers, build a channel list with a TV guide, sign in with local accounts, watch live in the browser, and watch through any IPTV app, Plex, Jellyfin or Emby via M3U, XMLTV, the Xtream Codes API or a virtual HDHomeRun tuner. Riskwatch also keeps sports schedules (ESPN, TheSportsDB, or the event names in your own provider's streams); matching them to channels and the sports home page land in the milestones below.
 
 Riskwatch manages streams you are already entitled to. It does not include, link to or recommend any provider or playlist.
 
@@ -51,6 +51,7 @@ Everything is set by environment variables, and every one has a default.
 | `RISKWATCH_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `RISKWATCH_LOG_FORMAT` | `text` | `text` or `json` |
 | `RISKWATCH_SHUTDOWN_TIMEOUT` | `15s` | Grace period for open connections on shutdown |
+| `RISKWATCH_THESPORTSDB_API_KEY` | *(free test key)* | Your [TheSportsDB](https://www.thesportsdb.com) API key. The free key returns only a few events per call; a personal key gives full seasons. ESPN needs no key |
 | `RISKWATCH_TRUSTED_PROXIES` | loopback and private networks | Comma-separated IPs/CIDRs of reverse proxies or tunnels (cloudflared, Caddy) whose `CF-Connecting-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` headers are believed. Used for sign-in rate limits, the dashboard and secure cookies. `none` trusts nobody |
 
 ## Using it (M1)
@@ -91,6 +92,18 @@ Everything is set by environment variables, and every one has a default.
 | `/o/<token>/stream/<channel id>.ts` | One channel's stream |
 | `/player_api.php`, `/get.php`, `/xmltv.php`, `/live/<user>/<token>/<id>.ts` | Xtream Codes API (live TV only) |
 
+## Using it (M4: sports schedules)
+
+1. **Sports leagues** (admins) → *Add league*. Pick a source:
+   - **ESPN**: major US leagues, top soccer leagues, F1, IndyCar, NASCAR, PGA, UFC. Choose from the list or type any ESPN `<sport>/<league>` slug (e.g. `soccer/ned.1`). No key needed.
+   - **TheSportsDB**: thousands of leagues, including F2 and MotoGP, by numeric league id (e.g. `4486` for Formula 2). Set `RISKWATCH_THESPORTSDB_API_KEY` for full seasons; the free key returns only a handful of events.
+   - **My provider's event streams**: reads events from the names of your provider's event streams, such as `(F1TV 13) | 0001 Sample GP F1 Race (2026 12 06 08:00:00)` or `NBA 01: Hawks vs Owls 7:00 PM ET`. Pick the streams with a group or name filter (regex) and set the time zone their embedded times are in (US Eastern by default). Streams for the same session or game (main feed, driver trackers, other broadcasters) become one event with all its streams and their feed labels. Empty slots (`2098` dates, bare `F1 01:` names) and 24/7 channels without a time are skipped. *Check what Riskwatch reads* shows how any names, or the league's own streams, are parsed.
+2. Riskwatch keeps the window you choose (by default 1 day back to 7 days ahead) and refreshes every hour; provider leagues also refresh after each provider refresh. Motorsport is stored per session: practice 1–3, sprint qualifying, sprint, qualifying, race (and pre/post-race shows from provider names), grouped by race weekend. Team games keep home and away teams; ESPN leagues also load their full team list.
+3. Like playlists and guides, a source that suddenly lists nothing never wipes the known schedule (*Accept anyway* takes it). Events that drop out of a good refresh are marked removed and come back if the source lists them again. Each refresh is listed under *History* and shows on the dashboard.
+4. **Sports schedule** (everyone) lists upcoming games and sessions by day in your time zone, with search (teams, races, leagues) and a league filter. Provider-league events show the streams they came from.
+
+M5 will use these schedules to match provider streams to events, create and manage event and regular channels, and correct stale event names.
+
 ## API
 
 REST under `/api/v1`, described in [`api/openapi.yaml`](api/openapi.yaml) (OpenAPI 3.1). Everything except `/health` and the sign-in endpoints needs a session cookie or an API key; viewers can read channels, the guide and search, and everything else needs an admin. Main resources so far:
@@ -113,6 +126,8 @@ REST under `/api/v1`, described in [`api/openapi.yaml`](api/openapi.yaml) (OpenA
 | `/api/v1/me` (+ `/password`, `/outputs`, `/outputs/rotate`, `/api-keys`) | Your account, client URLs and API keys |
 | `/api/v1/users` (+ `/{id}/outputs/rotate`) | Users (admins) |
 | `GET /api/v1/dashboard`; `DELETE /dashboard/viewers/{id}` | Live streams, provider connections and recent events (admins) |
+| `GET /api/v1/sports/events` (+ `/{id}`), `/sports/teams` | Scheduled games and motorsport sessions, teams |
+| `/api/v1/sports/leagues` (+ `/{id}/refresh`, `/refreshes`); `GET /sports/catalog`; `POST /sports/parse` | Followed leagues, the built-in league list, and stream-name parsing previews (admins) |
 
 ## Development
 
@@ -140,7 +155,7 @@ See [`CLAUDE.md`](CLAUDE.md) for the code layout and conventions.
 | **M2** ✅ | EPG: streaming XMLTV import, auto-matching with confidence, overrides, dummy EPG, guide grid |
 | **M3** ✅ | Outputs (M3U, XMLTV, Xtream Codes API, HDHomeRun), shared-connection stream proxy with failover, users and API keys, dashboard |
 | **Player** ✅ | Built-in browser player (live only, no FFmpeg), Watch buttons across the UI |
-| M4 | Sports data: ESPN, TheSportsDB and provider-derived schedule sources |
+| **M4** ✅ | Sports data: ESPN, TheSportsDB and provider-derived schedules (teams, games, motorsport sessions) |
 | M5 | Event matcher and auto-created event channels |
 | M6 | Sports UI: Live Events, My Teams, Where to watch, spoiler-free scores, racing and golf sessions, calendar and iCal |
 | M7 | Alerts, transcoding presets, docs and the API docs page |
