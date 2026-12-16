@@ -485,6 +485,12 @@ func (pl *plan) unmatched(it *item) {
 	if it.p.Start != nil && !pl.matcher.scheduledNear(it.p.Series, *it.p.Start, staleDateWindow) {
 		recent = false
 	}
+	// A time-only listing left up after its game ("A @ B | 8:00 PM ET" the
+	// morning after) is stale too.
+	past := pl.matcher.pastGame(it.p)
+	if past != nil {
+		recent = false
+	}
 	if pl.matcher.scheduled[it.p.Series] && recent && !it.alternate && !show {
 		id := it.ID
 		msg := fmt.Sprintf("%s looks like a %s event, but no scheduled event matches it", quoteName(it.Name), it.p.Series)
@@ -496,6 +502,11 @@ func (pl *plan) unmatched(it *item) {
 	}
 	if it.p.Start == nil {
 		it.note = "no scheduled event matches and the name has no start time"
+		return
+	}
+	if past != nil {
+		it.note = fmt.Sprintf("listing of %s, which started %s; no channel", past.Name,
+			past.Start.In(it.loc).Format("Jan 2 3:04 PM"))
 		return
 	}
 	pl.addDerivedTarget(it)

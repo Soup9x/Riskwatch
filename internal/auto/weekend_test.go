@@ -818,3 +818,46 @@ func TestFootballListings(t *testing.T) {
 		t.Errorf("name-only channels = %d; have %v", n, chans)
 	}
 }
+
+// Time-only listings left up the morning after their games ("A @ B | Away
+// Stream | 8:00 PM ET") are stale, not missing from the schedule: no issue
+// and no channel for tonight.
+func TestStaleTimeOnlyListings(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 16, 13, 47, 0, 0, time.UTC) // 8:47 AM ET
+	nhl := f.league("espn", "NHL", "NHL", "hockey", "team")
+	leafs := f.team(nhl, "Sample Maple Leafs", "Maple Leafs", "SML", "Sample")
+	wild := f.team(nhl, "Other Wild", "Wild", "OWI", "Other")
+	jets := f.team(nhl, "Third Jets", "Jets", "TJT", "Third")
+	blues := f.team(nhl, "Fourth Blues", "Blues", "FBL", "Fourth")
+	f.event(nhl, "n1", "Sample Maple Leafs at Other Wild", time.Date(2026, 12, 16, 1, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, wild, leafs)
+	// Tonight's games at the same time, between other teams.
+	f.event(nhl, "n2", "Third Jets at Fourth Blues", time.Date(2026, 12, 17, 1, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, blues, jets)
+	mcb := f.league("espn", "NCAAM", "Men's College Basketball", "basketball", "team")
+	f.league("espn", "NCAAF", "College Football", "football", "team")
+	alb := f.team(mcb, "Ualbsample Great Danes", "Ualbsample", "UAS", "Ualbsample")
+	iowa := f.team(mcb, "Iowsample Hawkeyes", "Iowsample", "IOS", "Iowsample")
+	f.event(mcb, "b1", "Ualbsample Great Danes at Iowsample Hawkeyes", time.Date(2026, 12, 15, 23, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, iowa, alb)
+
+	f.stream(f.provA, "Sports", "NHL 18: Sample Maple Leafs @ Other Wild | Away Stream | 8:00 PM ET")
+	f.stream(f.provA, "Sports", "NHL 17: Sample Maple Leafs @ Other Wild | Home Stream | 8:00 PM ET")
+	f.stream(f.provA, "Sports", "NCAAF 34: Ualbsample at Iowsample 6pm")
+	// Tonight's listing still matches.
+	f.stream(f.provA, "Sports", "NHL 13: Third Jets @ Fourth Blues | Home Stream | 8:00 PM ET")
+	f.source(SourceInput{Name: ptr("Sports")})
+	res := f.run()
+	if res.Matched != 1 {
+		t.Errorf("result = %+v", res)
+	}
+	if issues, sum, _ := f.svc.Store.ListIssues(f.ctx, "", false); sum.Total != 0 {
+		t.Errorf("issues = %+v", issues)
+	}
+	for k, c := range f.channelsByKey() {
+		if strings.HasPrefix(k, "p:") {
+			t.Errorf("name-only channel for a finished game: %q %v", c.name, c.streams)
+		}
+	}
+}

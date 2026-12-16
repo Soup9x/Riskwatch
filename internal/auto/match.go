@@ -246,6 +246,36 @@ func (m *matcher) derivedLogo(p sports.ParsedName) string {
 	return m.seriesLogos[p.Series]
 }
 
+// pastGame finds a game the schedule had between these teams that has
+// already started more than the time-only match window ago, at the same
+// time of day: a listing like "A @ B | 8:00 PM ET" left up after the game.
+// The sibling series counts too (mislabelled college games).
+func (m *matcher) pastGame(p sports.ParsedName) *candidate {
+	if m == nil || !p.TimeOnly || p.Start == nil || p.Home == "" || p.Away == "" {
+		return nil
+	}
+	series := append([]string{p.Series}, siblingSeries[p.Series]...)
+	for _, sr := range series {
+		for _, c := range m.bySeries[sr] {
+			if c.Home == nil || c.Away == nil || !c.Start.Before(m.now) {
+				continue
+			}
+			d := absDur(p.Start.Sub(c.Start)) % (24 * time.Hour)
+			if min(d, 24*time.Hour-d) > time.Hour {
+				continue
+			}
+			hs, as := c.Home.score(p.Home), c.Away.score(p.Away)
+			if h2, a2 := c.Home.score(p.Away), c.Away.score(p.Home); math.Min(h2, a2) > math.Min(hs, as) {
+				hs, as = h2, a2
+			}
+			if hs >= 0.6 && as >= 0.6 {
+				return c
+			}
+		}
+	}
+	return nil
+}
+
 // scheduledNear says whether the schedule (ESPN/TheSportsDB, not provider
 // names) has an event of series within d of t.
 func (m *matcher) scheduledNear(series string, t time.Time, d time.Duration) bool {
