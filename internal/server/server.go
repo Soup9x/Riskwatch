@@ -222,6 +222,7 @@ func (s *server) routesV1(r chi.Router) {
 				r.Group(func(r chi.Router) {
 					r.Use(requireAdmin)
 					r.Get("/sports/catalog", s.handleSportsCatalog)
+					r.Get("/sports/thesportsdb/leagues", s.handleSearchTSDBLeagues)
 					r.Post("/sports/parse", s.handleParseNames)
 					r.Post("/sports/leagues", s.handleCreateLeague)
 					r.Get("/sports/leagues/{id}", s.handleGetLeague)

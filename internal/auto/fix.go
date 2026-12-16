@@ -227,6 +227,16 @@ func (st *Store) ListIgnored(ctx context.Context) ([]Ignored, error) {
 	return out, rows.Err()
 }
 
+// RestoreAllIgnored lets automatic management create every deleted channel
+// again. It returns how many there were.
+func (st *Store) RestoreAllIgnored(ctx context.Context) (int64, error) {
+	res, err := st.db.ExecContext(ctx, `DELETE FROM auto_ignores`)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // RestoreIgnored lets automatic management create a deleted channel again.
 func (st *Store) RestoreIgnored(ctx context.Context, key string) error {
 	res, err := st.db.ExecContext(ctx, `DELETE FROM auto_ignores WHERE auto_key = ?`, key)

@@ -124,6 +124,10 @@ func (s *server) handleSportsCatalog(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, sports.Catalog)
 }
 
+func (s *server) handleSearchTSDBLeagues(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.sports.SearchTheSportsDBLeagues(r.Context(), r.URL.Query().Get("q")))
+}
+
 // queryTime parses an RFC 3339 query parameter, or returns def.
 func queryTime(r *http.Request, key string, def time.Time) (time.Time, bool) {
 	v := r.URL.Query().Get(key)

@@ -1,0 +1,4 @@
+{"teams": [
+ {"idTeam": "501", "strTeam": "Sample Eagles", "strTeamShort": "SEA", "strBadge": "https://example.test/eagles.png", "strLocation": "Sampleton", "strColour1": "#112233"},
+ {"idTeam": "502", "strTeam": "Other Moose", "strTeamShort": null, "strBadge": null, "strTeamBadge": "https://example.test/moose.png", "strLocation": "Otherville", "strColour1": ""}
+]}

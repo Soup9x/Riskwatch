@@ -216,17 +216,19 @@ export function EventRow({
 }
 
 /** FollowButton follows or unfollows a team or a whole league. */
-export function FollowButton({ kind, id, label }: { kind: "team" | "league"; id: number; label?: string }) {
+export function FollowButton({ kind, id, ids, label }: { kind: "team" | "league"; id: number; ids?: number[]; label?: string }) {
   const mine = useMySports();
   const update = useUpdateMySports();
   if (!mine.data) return null;
+  // ids: several leagues shown as one (the same league from two sources) follow together.
+  const group = ids && ids.length > 0 ? ids : [id];
   const list = kind === "team" ? mine.data.teams : mine.data.leagues;
-  const on = list.some((x) => x.id === id);
+  const on = list.some((x) => group.includes(x.id));
   const toggle = (ev: MouseEvent) => {
     ev.stopPropagation();
-    const ids = list.map((x) => x.id).filter((x) => x !== id);
-    if (!on) ids.push(id);
-    update.mutate(kind === "team" ? { team_ids: ids } : { league_ids: ids });
+    const next = list.map((x) => x.id).filter((x) => !group.includes(x));
+    if (!on) next.push(...group);
+    update.mutate(kind === "team" ? { team_ids: next } : { league_ids: next });
   };
   return (
     <button

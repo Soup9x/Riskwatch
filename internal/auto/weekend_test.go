@@ -451,3 +451,227 @@ func TestListingShapes(t *testing.T) {
 		t.Fatalf("res = %+v channels = %v", res, got)
 	}
 }
+
+// "NHL | 09 8pm A @ B" seen hours after an 8 PM start: the time-only name
+// still matches tonight's game (it used to be unmatched, and alerted, once
+// the game was past its usual length).
+func TestTimeOnlyLateNight(t *testing.T) {
+	start := time.Date(2026, 12, 16, 1, 0, 0, 0, time.UTC) // Dec 15, 8 PM ET
+	for _, now := range []time.Time{
+		time.Date(2026, 12, 16, 3, 1, 0, 0, time.UTC), // 10:01 PM ET
+		time.Date(2026, 12, 16, 5, 1, 0, 0, time.UTC), // 12:01 AM ET
+	} {
+		f := newFixture(t)
+		f.now = now
+		nhl := f.league("espn", "NHL", "NHL", "hockey", "team")
+		leafs := f.team(nhl, "Sample Maple Leafs", "Maple Leafs", "SML", "Sample")
+		wild := f.team(nhl, "Other Wild", "Wild", "OWL", "Other")
+		f.event(nhl, "h1", "Sample Maple Leafs at Other Wild", start, "", sports.SessionNone, wild, leafs)
+		f.stream(f.provA, "NHL", "NHL | 09 8pm Maple Leafs @ Wild")
+		f.source(SourceInput{Name: ptr("NHL")})
+		res := f.run()
+		if res.Matched != 1 {
+			t.Errorf("%s: result = %+v", now, res)
+		}
+		if _, sum, _ := f.svc.Store.ListIssues(f.ctx, "", false); sum.Total != 0 {
+			t.Errorf("%s: issues = %+v", now, sum)
+		}
+	}
+}
+
+// Every listing shape one provider uses for a single NBA game ends up on
+// that game's channel: name timestamps with an "(X In Arena)" feed tag,
+// "[Team Feed]", "| Home Stream |" and "@ Mon DD" slots, plus the teams'
+// own channels.
+func TestOneGameManyShapes(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 16, 5, 31, 0, 0, time.UTC) // 12:31 AM ET
+	nba := f.league("espn", "NBA", "NBA", "basketball", "team")
+	nug := f.team(nba, "Sample Nuggets", "Nuggets", "SNU", "Sample")
+	tb := f.team(nba, "Other Trail Blazers", "Trail Blazers", "OTB", "Other")
+	start := time.Date(2026, 12, 16, 4, 0, 0, 0, time.UTC) // Dec 15, 11 PM ET
+	game := f.event(nba, "n1", "Sample Nuggets at Other Trail Blazers", start, "", sports.SessionNone, tb, nug)
+	names := []string{
+		"(NBA 03) | Trail Blazers vs Nuggets (Nuggets In Arena) (2026 12 15 23:00:00)",
+		"(NBA 04) | Trail Blazers vs Nuggets (Nuggets In Arena) (2026 12 15 23:00:05)",
+		"NBA 03: Sample Nuggets @ Other Trail Blazers [NBC Feed] (12.15 11:00PM ET)",
+		"NBA 03: Sample Nuggets @ Other Trail Blazers | Home Stream | 11:00 PM ET",
+		"NBA 04: Sample Nuggets @ Other Trail Blazers [Nuggets Feed] (12.15 11:00PM ET)",
+		"NBA 04: Sample Nuggets @ Other Trail Blazers | Away Stream | 11:00 PM ET",
+		"Other Trail Blazers vs Sample Nuggets @ Dec 15 11:00 PM :NBA 02",
+		"NBALP: Sample Nuggets",
+		"US NBA (SNU) Sample Nuggets (A)",
+		"US NBA Sample Nuggets (HD) (S)",
+	}
+	for _, n := range names {
+		f.stream(f.provA, "NBA", n)
+	}
+	f.source(SourceInput{Name: ptr("NBA"), GroupInclude: ptr("^NBA$")})
+	f.run()
+	got := f.channelsByKey()
+	if c := got["e:"+itoa(game)]; len(c.streams) != len(names) || len(got) != 1 {
+		t.Fatalf("channels = %v", got)
+	}
+}
+
+// A deleted channel's entry stays while something still produces it, and
+// leaves the list by itself an hour after nothing does.
+func TestIgnoredEntriesPrune(t *testing.T) {
+	f := newFixture(t)
+	f.stream(f.provA, "Live", "Sample Sports 1")
+	f.stream(f.provA, "Live", "Sample Sports 2")
+	src := f.source(SourceInput{Name: ptr("Live")})
+	f.run()
+	_, one := f.findByName("Sample Sports 1")
+	_, two := f.findByName("Sample Sports 2")
+	for _, id := range []int64{one.id, two.id} {
+		if err := f.chans.Delete(f.ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func() int {
+		l, err := f.svc.Store.ListIgnored(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(l)
+	}
+	// Deleted two hours ago (on the fixture's clock).
+	f.exec(`UPDATE auto_ignores SET created_at = ?`, f.now.Add(-2*time.Hour))
+	f.run()
+	if n := count(); n != 2 {
+		t.Fatalf("still produced, entries = %d", n)
+	}
+	// The source stops producing Sample Sports 1: its entry goes.
+	if _, err := f.svc.Store.UpdateSource(f.ctx, src.ID, SourceInput{NameExclude: ptr(`sports 1$`)}); err != nil {
+		t.Fatal(err)
+	}
+	f.run()
+	if n := count(); n != 1 {
+		t.Fatalf("after source change, entries = %d", n)
+	}
+	if len(f.channelsByKey()) != 0 {
+		t.Fatalf("deleted channel came back: %v", f.channelsByKey())
+	}
+	// Restore all.
+	if _, err := f.svc.Store.RestoreAllIgnored(f.ctx); err != nil || count() != 0 {
+		t.Fatalf("restore all: %v %d", err, count())
+	}
+	f.run()
+	f.findByName("Sample Sports 2")
+}
+
+func TestSourceNameInclude(t *testing.T) {
+	f := newFixture(t)
+	f.stream(f.provA, "PPV Events", "Sample Fight Night 1")
+	f.stream(f.provA, "PPV Events", "Sample Boxing Card")
+	f.stream(f.provA, "PPV Events", "Sample Wrestling Show")
+	src := f.source(SourceInput{Name: ptr("PPV"), GroupInclude: ptr("^PPV Events$"), NameInclude: ptr(`fight night`)})
+	f.run()
+	for _, c := range f.channelsByKey() {
+		if c.name != "Sample Fight Night 1" {
+			t.Fatalf("a stream outside the name pattern got a channel: %v", f.channelsByKey())
+		}
+	}
+	f.findByName("Sample Fight Night 1")
+	// A bad pattern is refused.
+	if _, err := f.svc.Store.UpdateSource(f.ctx, src.ID, SourceInput{NameInclude: ptr("(")}); err == nil {
+		t.Fatal("bad pattern accepted")
+	}
+	// Clearing it keeps every name again.
+	if _, err := f.svc.Store.UpdateSource(f.ctx, src.ID, SourceInput{NameInclude: ptr("")}); err != nil {
+		t.Fatal(err)
+	}
+	f.run()
+	f.findByName("Sample Boxing Card")
+}
+
+// Per-market NFL listings name one team in full and the other by its code,
+// then the network and local station: they are main feeds of the game.
+// College games under the wrong sport's label, and TBD finals, don't raise
+// issues.
+func TestMarketFeedsMislabelsAndTBD(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 18, 15, 0, 0, 0, time.UTC)
+	nfl := f.league("espn", "NFL", "NFL", "american football", "team")
+	hawks := f.team(nfl, "Sample Hawks", "Hawks", "SHK", "Sample")
+	bears := f.team(nfl, "Other Bears", "Bears", "OBR", "Other")
+	start := time.Date(2026, 12, 20, 18, 0, 0, 0, time.UTC) // Sun 1 PM ET
+	game := f.event(nfl, "g1", "Sample Hawks at Other Bears", start, "", sports.SessionNone, bears, hawks)
+	f.league("espn", "NCAAF", "College Football", "american football", "team")
+	mcb := f.league("espn", "NCAAM", "Men's College Basketball", "basketball", "team")
+	north := f.team(mcb, "North Sample Owls", "Owls", "NSO", "North Sample")
+	city := f.team(mcb, "Sample City Foxes", "Foxes", "SCF", "Sample City")
+	hoops := f.event(mcb, "b1", "North Sample Owls at Sample City Foxes", time.Date(2026, 12, 18, 23, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, city, north)
+	f.league("espn", "MLS", "MLS", "soccer", "team")
+
+	names := []string{
+		"NFL: Sample Hawks @ OBR CBS WAAA (Sun 12.20 1:00PM ET)",
+		"NFL: Other Bears vs SHK FOX KBBB (Sun 12.20 1:00PM ET)",
+		"NFL: Sample Hawks @ OBR Prime Video (Sun 12.20 1:00PM ET)",
+	}
+	for _, n := range names {
+		f.stream(f.provA, "NFL", n)
+	}
+	f.stream(f.provA, "College", "NCAAF 58: 6PM North Sample at Sample City")
+	f.stream(f.provA, "MLS", "MLS 03: MLS Cup TBD vs TBD Dec 19 12:00 PM")
+	f.source(SourceInput{Name: ptr("Sports"), GroupInclude: ptr("^(NFL|College|MLS)$")})
+	f.run()
+	got := f.channelsByKey()
+	if c := got["e:"+itoa(game)]; len(c.streams) != len(names) {
+		t.Fatalf("NFL channel = %+v (all channels %v)", c, got)
+	}
+	if _, ok := got["e:"+itoa(hoops)]; !ok {
+		t.Fatalf("mislabelled college game not found: %v", got)
+	}
+	if issues, sum, _ := f.svc.Store.ListIssues(f.ctx, "", false); sum.Unmatched != 0 {
+		t.Fatalf("issues = %+v", issues)
+	}
+}
+
+// Different providers' labels for one college game ("CFB: A @ B • ESPN •",
+// "NCAAF: Full A @ Full B") land on one channel; a game with no schedule
+// takes its league's logo; poll rankings don't stop a match.
+func TestCollegeLabelsAndDerivedLogos(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 18, 15, 0, 0, 0, time.UTC)
+	cfb := f.league("espn", "NCAAF", "College Football", "american football", "team")
+	bulls := f.team(cfb, "Sample Bulls", "Bulls", "SBU", "Sample")
+	green := f.team(cfb, "North Sample Mean Green", "Mean Green", "NSM", "North Sample")
+	start := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC)
+	game := f.event(cfb, "c1", "Sample Bulls at North Sample Mean Green", start, "", sports.SessionNone, green, bulls)
+	mcb := f.league("espn", "NCAAM", "Men's College Basketball", "basketball", "team")
+	owls := f.team(mcb, "Sample State Owls", "Owls", "SSO", "Sample State")
+	foxes := f.team(mcb, "Miami (OH) Foxes", "Foxes", "MOF", "Miami (OH)")
+	hoops := f.event(mcb, "b1", "Miami (OH) Foxes at Sample State Owls", start, "", sports.SessionNone, owls, foxes)
+	g := f.league("thesportsdb", "G League", "NBA G League", "basketball", "team")
+	f.exec(`UPDATE sports_leagues SET logo_url = 'https://example.test/g.png' WHERE id = ?`, g)
+
+	f.stream(f.provA, "CFB", "CFB: SAMPLE @ NORTH SAMPLE • ESPN • (12.18 3:00PM ET)")
+	f.stream(f.provA, "NCAAF", "NCAAF: Sample Bulls @ North Sample Mean Green (12.18 3:00PM ET)")
+	f.stream(f.provA, "Big Plus", "Miami (OH) @ #19 Sample State 3:00 PM ET")
+	f.stream(f.provA, "NBAG", "NBAG: Sample Stars @ Other Skyforce (12.18 3:00PM ET)")
+	f.source(SourceInput{Name: ptr("College"), GroupInclude: ptr("^(CFB|NCAAF|Big Plus|NBAG)$")})
+	f.run()
+	got := f.channelsByKey()
+	if c := got["e:"+itoa(game)]; len(c.streams) != 2 {
+		t.Fatalf("football channel = %+v (all %v)", c, got)
+	}
+	if _, ok := got["e:"+itoa(hoops)]; !ok {
+		t.Fatalf("ranked game not matched: %v", got)
+	}
+	var gl chanRow
+	for k, c := range got {
+		if strings.HasPrefix(k, "p:") {
+			gl = c
+		}
+	}
+	if len(got) != 3 || gl.name != "G League: Sample Stars @ Other Skyforce" {
+		t.Fatalf("channels = %v", got)
+	}
+	var logo string
+	if err := f.db.QueryRow(`SELECT logo_url FROM channels WHERE id = ?`, gl.id).Scan(&logo); err != nil || logo != "https://example.test/g.png" {
+		t.Fatalf("logo = %q, %v", logo, err)
+	}
+}

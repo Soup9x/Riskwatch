@@ -25,6 +25,16 @@ export default function TeamsPage() {
   const win = useMemo(() => ({ from: new Date(hour - 6 * 3_600_000).toISOString(), to: new Date(hour + 21 * DAY).toISOString() }), [hour]);
   const hasFollows = !!mine.data && mine.data.teams.length + mine.data.leagues.length > 0;
   const upcoming = useSportsEvents({ ...win, followed: true, limit: 40 });
+  const leagueChips = useMemo(() => groupLeagues(leagues.data ?? []), [leagues.data]);
+  const followedLeagues = useMemo(() => {
+    const seen = new Set<string>();
+    return (mine.data?.leagues ?? []).flatMap((l) => {
+      const key = leagueLabel(l).toLowerCase();
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [{ l, ids: leagueChips.find((g) => g.label.toLowerCase() === key)?.ids ?? [l.id] }];
+    });
+  }, [mine.data, leagueChips]);
   const teamLeagues = (leagues.data ?? []).filter((l) => l.kind === "team" && l.team_count > 0);
 
   return (
@@ -39,12 +49,12 @@ export default function TeamsPage() {
             {mine.data && !hasFollows && <p className="text-sm text-muted">Nothing yet. Pick teams or series on the right.</p>}
             {mine.data && hasFollows && (
               <ul className="flex flex-col gap-1.5">
-                {mine.data.leagues.map((l) => (
+                {followedLeagues.map(({ l, ids }) => (
                   <li key={`l${l.id}`} className="flex items-center gap-3 rounded-xl border border-border bg-field px-3 py-2">
                     <Logo src={l.logo_url} name={l.abbreviation || l.name} />
                     <span className="min-w-0 flex-1 truncate text-sm font-medium text-strong">{l.name}</span>
                     <span className="text-xs text-muted">whole {l.kind === "motorsport" ? "series" : "league"}</span>
-                    <FollowButton kind="league" id={l.id} />
+                    <FollowButton kind="league" id={l.id} ids={ids} />
                   </li>
                 ))}
                 {mine.data.teams.map((t) => (
@@ -93,10 +103,10 @@ export default function TeamsPage() {
         <Card title="Find teams and series">
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Whole leagues and series</h3>
           <div className="mb-5 flex flex-wrap gap-1.5">
-            {leagues.data?.map((l) => (
-              <span key={l.id} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-field py-0.5 pr-0.5 pl-3 text-sm">
-                {l.abbreviation || l.name}
-                <FollowButton kind="league" id={l.id} label="" />
+            {leagueChips.map((g) => (
+              <span key={g.label} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-field py-0.5 pr-0.5 pl-3 text-sm">
+                {g.label}
+                <FollowButton kind="league" id={g.first} ids={g.ids} label="" />
               </span>
             ))}
           </div>
@@ -133,4 +143,28 @@ export default function TeamsPage() {
       </div>
     </section>
   );
+}
+
+type LeagueLike = { id: number; name: string; abbreviation?: string | null };
+
+function leagueLabel(l: LeagueLike): string {
+  return l.abbreviation || l.name;
+}
+
+/** One chip per league name: the same league added from two sources (ESPN and the provider's listings) follows together. */
+function groupLeagues(list: LeagueLike[]): { label: string; first: number; ids: number[] }[] {
+  const out: { label: string; first: number; ids: number[] }[] = [];
+  const byKey = new Map<string, { label: string; first: number; ids: number[] }>();
+  for (const l of list) {
+    const label = leagueLabel(l);
+    const key = label.toLowerCase();
+    const g = byKey.get(key);
+    if (g) g.ids.push(l.id);
+    else {
+      const ng = { label, first: l.id, ids: [l.id] };
+      byKey.set(key, ng);
+      out.push(ng);
+    }
+  }
+  return out;
 }

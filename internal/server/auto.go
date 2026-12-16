@@ -234,8 +234,17 @@ func (s *server) handleListAutoIgnored(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleRestoreAutoIgnored(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimSpace(r.URL.Query().Get("key"))
+	if r.URL.Query().Get("all") == "true" {
+		if _, err := s.auto.Store.RestoreAllIgnored(r.Context()); err != nil {
+			s.writeDomainError(w, r, err)
+			return
+		}
+		s.auto.MarkDirty()
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if key == "" {
-		writeError(w, http.StatusBadRequest, "invalid", "key is required")
+		writeError(w, http.StatusBadRequest, "invalid", "key (or all=true) is required")
 		return
 	}
 	if err := s.auto.Store.RestoreIgnored(r.Context(), key); err != nil {

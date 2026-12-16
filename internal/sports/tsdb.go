@@ -27,6 +27,8 @@ type TheSportsDB struct {
 	BaseURL string
 	APIKey  string
 	HTTP    *http.Client
+
+	cache tsdbLeagueCache // all_leagues.php, for the league search
 }
 
 // flexString accepts a JSON string, number or null.
@@ -129,7 +131,56 @@ func (t *TheSportsDB) Fetch(ctx context.Context, l League, from, to time.Time) (
 			}
 		}
 	}
+	if l.Kind == KindTeam && !strings.EqualFold(string(info.Sport), "Motorsport") {
+		// The whole team list, so every team can be followed even when the
+		// event lists (short on the free key) name only a few. Optional: a
+		// failure here doesn't fail the refresh.
+		sch.Teams = t.teams(ctx, base, id, string(info.Name))
+	}
 	return sch, nil
+}
+
+type tsdbTeams struct {
+	Teams []struct {
+		ID        flexString `json:"idTeam"`
+		Name      flexString `json:"strTeam"`
+		Short     flexString `json:"strTeamShort"`
+		Badge     flexString `json:"strBadge"`
+		TeamBadge flexString `json:"strTeamBadge"`
+		Location  flexString `json:"strLocation"`
+		Colour    flexString `json:"strColour1"`
+	} `json:"teams"`
+}
+
+// teams reads the league's teams by id and, because the free key cuts
+// that list short, also by league name; the results are merged.
+func (t *TheSportsDB) teams(ctx context.Context, base, id, leagueName string) []TeamData {
+	urls := []string{base + "lookup_all_teams.php?id=" + id}
+	if leagueName != "" {
+		urls = append(urls, base+"search_all_teams.php?l="+url.QueryEscape(leagueName))
+	}
+	var out []TeamData
+	seen := map[string]bool{}
+	for _, u := range urls {
+		var body tsdbTeams
+		if err := getJSON(ctx, t.HTTP, u, &body); err != nil {
+			continue
+		}
+		for _, tm := range body.Teams {
+			if tm.ID == "" || tm.Name == "" || seen[string(tm.ID)] {
+				continue
+			}
+			seen[string(tm.ID)] = true
+			logo := string(tm.Badge)
+			if logo == "" {
+				logo = string(tm.TeamBadge)
+			}
+			color := strings.TrimPrefix(string(tm.Colour), "#")
+			out = append(out, TeamData{ExtID: string(tm.ID), Name: string(tm.Name), Abbreviation: string(tm.Short),
+				Location: string(tm.Location), LogoURL: logo, Color: color})
+		}
+	}
+	return out
 }
 
 func tsdbEventData(l League, ev tsdbEvent) (EventData, bool) {

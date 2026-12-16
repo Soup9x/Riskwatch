@@ -720,6 +720,17 @@ export function useLeagues() {
   });
 }
 
+/** TheSportsDB leagues by name (catalog first, then TheSportsDB's full list). */
+export function useSearchTSDBLeagues(q: string, enabled = true) {
+  return useQuery({
+    queryKey: ["sports", "tsdb-leagues", q],
+    enabled,
+    staleTime: 5 * 60_000,
+    placeholderData: (prev) => prev,
+    queryFn: async () => unwrap(await api.GET("/sports/thesportsdb/leagues", { params: { query: { q } } })),
+  });
+}
+
 export function useSportsCatalog(enabled = true) {
   return useQuery({
     queryKey: ["sports", "catalog"],
@@ -914,7 +925,8 @@ export function useAutoIgnored() {
 export function useRestoreIgnored() {
   const invalidate = useInvalidateAuto();
   return useMutation({
-    mutationFn: async (key: string) => unwrap(await api.DELETE("/auto/ignored", { params: { query: { key } } })),
+    mutationFn: async (key: string | "all") =>
+      unwrap(await api.DELETE("/auto/ignored", { params: { query: key === "all" ? { all: true } : { key } } })),
     onSuccess: invalidate,
   });
 }
