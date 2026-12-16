@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { logoSrc } from "../lib/logo";
 import { highlightParts } from "../lib/order";
 
 type Variant = "primary" | "default" | "danger" | "ghost";
@@ -179,7 +180,8 @@ export function Highlight({ text, query }: { text: string; query: string }) {
   );
 }
 
-export function Logo({ src, name }: { src: string; name: string }) {
+export function Logo({ src: raw, name }: { src: string; name: string }) {
+  const src = logoSrc(raw);
   if (!src) {
     return (
       <span className="flex h-7 w-10 shrink-0 items-center justify-center rounded-md bg-panel-hover text-[10px] font-bold text-fg/80">

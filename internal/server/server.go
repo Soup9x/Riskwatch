@@ -20,6 +20,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/epg"
 	"github.com/Soup9x/Riskwatch/internal/events"
 	"github.com/Soup9x/Riskwatch/internal/health"
+	"github.com/Soup9x/Riskwatch/internal/logos"
 	"github.com/Soup9x/Riskwatch/internal/notify"
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/sports"
@@ -63,6 +64,9 @@ type Options struct {
 	// Updater reaches the host updater for updates from the web UI. Nil
 	// makes /system/update report that updates are unavailable.
 	Updater *updater.Service
+	// Logos fetches and caches images for clients. Nil uses a default
+	// cache.
+	Logos *logos.Cache
 	// BaseURL overrides the scheme and host used in output URLs.
 	BaseURL string
 	// CastURL overrides the scheme and host of cast URLs (what TVs on the
@@ -90,6 +94,7 @@ type server struct {
 	sports         *sports.Service
 	auto           *auto.Service
 	updater        *updater.Service
+	logos          *logos.Cache
 	baseURL        string
 	castURL        string
 	cast           *cast.Manager
@@ -117,6 +122,10 @@ func New(opts Options) http.Handler {
 		auth: opts.Auth, streams: opts.Streams, health: opts.Health, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, auto: opts.Auto, updater: opts.Updater, baseURL: opts.BaseURL, castURL: opts.CastURL, trustedProxies: opts.TrustedProxies,
 		started: now(), now: now}
 	s.loginLimit, s.tokenLimit = newLimiters(now)
+	s.logos = opts.Logos
+	if s.logos == nil {
+		s.logos = logos.New(logos.Options{})
+	}
 	if s.streams != nil {
 		s.cast = cast.NewManager(cast.Options{})
 	}
@@ -163,6 +172,7 @@ func (s *server) routesV1(r chi.Router) {
 			r.Get("/openapi.yaml", s.handleOpenAPI)
 			r.Post("/auth/logout", s.handleLogout)
 			r.Get("/me", s.handleMe)
+			r.Get("/logo", s.handleLogo)
 			r.Put("/me/password", s.handleChangePassword)
 			r.With(adminWrites, s.requireTranscode).Get("/transcode", s.handleGetTranscode)
 			r.With(adminWrites, s.requireTranscode).Patch("/transcode", s.handleUpdateTranscode)

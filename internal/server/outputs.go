@@ -42,6 +42,7 @@ func (s *server) routesOutputs(r chi.Router) {
 		r.Get("/guide.xml", s.handleXMLTV)
 		r.Get("/guide.xml.gz", s.handleXMLTV)
 		r.Get("/sports.ics", s.handleSportsICal)
+		r.Get("/logo", s.handleLogo)
 		r.Get("/channel/{id}.m3u", s.handleChannelM3U)
 		r.Get("/stream/{id}", s.handleTokenStream)
 		r.Head("/stream/{id}", s.handleTokenStream)
@@ -131,7 +132,7 @@ func (s *server) handleM3U(w http.ResponseWriter, r *http.Request) {
 	base := s.tokenBase(r)
 	w.Header().Set("Content-Type", "audio/x-mpegurl; charset=utf-8")
 	w.Header().Set("Content-Disposition", `inline; filename="riskwatch.m3u"`)
-	_ = outputs.WriteM3U(w, chans, base+"/guide.xml", func(c outputs.Channel) string {
+	_ = outputs.WriteM3U(w, proxiedLogos(chans, base), base+"/guide.xml", func(c outputs.Channel) string {
 		return withPreset(base+"/stream/"+strconv.FormatInt(c.ID, 10)+".ts", preset)
 	})
 }
@@ -157,7 +158,7 @@ func (s *server) handleChannelM3U(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "audio/x-mpegurl; charset=utf-8")
 			w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="channel-%d.m3u"`, id))
 			base := s.tokenBase(r)
-			_ = outputs.WriteM3U(w, []outputs.Channel{c}, "", func(c outputs.Channel) string {
+			_ = outputs.WriteM3U(w, proxiedLogos([]outputs.Channel{c}, base), "", func(c outputs.Channel) string {
 				return withPreset(base+"/stream/"+strconv.FormatInt(c.ID, 10)+".ts", preset)
 			})
 			return
@@ -166,7 +167,8 @@ func (s *server) handleChannelM3U(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 
-func (s *server) writeGuide(w http.ResponseWriter, r *http.Request, gz bool) {
+// writeGuide writes the XMLTV guide; images are served under logoBase.
+func (s *server) writeGuide(w http.ResponseWriter, r *http.Request, gz bool, logoBase string) {
 	if s.epg == nil {
 		http.Error(w, "the guide is not configured", http.StatusServiceUnavailable)
 		return
@@ -184,14 +186,15 @@ func (s *server) writeGuide(w http.ResponseWriter, r *http.Request, gz bool) {
 		defer func() { _ = zw.Close() }()
 		out = zw
 	}
-	if err := outputs.WriteXMLTV(r.Context(), out, chans, now.Add(-guidePast), now.Add(guideFuture), s.epg.Store.Export); err != nil &&
+	icon := func(raw string) string { return logoURL(logoBase, raw) }
+	if err := outputs.WriteXMLTV(r.Context(), out, proxiedLogos(chans, logoBase), now.Add(-guidePast), now.Add(guideFuture), s.epg.Store.Export, icon); err != nil &&
 		r.Context().Err() == nil {
 		s.log.Warn("writing XMLTV failed", "err", err)
 	}
 }
 
 func (s *server) handleXMLTV(w http.ResponseWriter, r *http.Request) {
-	s.writeGuide(w, r, strings.HasSuffix(r.URL.Path, ".gz"))
+	s.writeGuide(w, r, strings.HasSuffix(r.URL.Path, ".gz"), s.tokenBase(r))
 }
 
 // ---- Streams ----
@@ -526,7 +529,7 @@ func (s *server) handleXtreamAPI(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			out = append(out, map[string]any{
-				"num": c.Number, "name": c.Name, "stream_type": "live", "stream_id": c.ID, "stream_icon": c.Logo,
+				"num": c.Number, "name": c.Name, "stream_type": "live", "stream_id": c.ID, "stream_icon": logoURL(s.publicBase(r)+"/o/"+pass, c.Logo),
 				"epg_channel_id": c.XMLTVID(), "added": "0", "is_adult": "0", "category_id": categoryID(c),
 				"category_ids": []int64{c.GroupID}, "custom_sid": "", "tv_archive": 0, "direct_source": "", "tv_archive_duration": 0,
 			})
@@ -656,7 +659,7 @@ func (s *server) handleXtreamPlaylist(w http.ResponseWriter, r *http.Request) {
 	guide := s.publicBase(r) + "/o/" + pass + "/guide.xml"
 	w.Header().Set("Content-Type", "audio/x-mpegurl; charset=utf-8")
 	w.Header().Set("Content-Disposition", `inline; filename="riskwatch.m3u"`)
-	_ = outputs.WriteM3U(w, chans, guide, func(c outputs.Channel) string {
+	_ = outputs.WriteM3U(w, proxiedLogos(chans, s.publicBase(r)+"/o/"+pass), guide, func(c outputs.Channel) string {
 		return withPreset(base+strconv.FormatInt(c.ID, 10)+".ts", preset)
 	})
 }
@@ -666,7 +669,7 @@ func (s *server) handleXtreamGuide(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.xtreamUser(w, r, user, pass); !ok {
 		return
 	}
-	s.writeGuide(w, r, false)
+	s.writeGuide(w, r, false, s.publicBase(r)+"/o/"+pass)
 }
 
 func (s *server) handleXtreamStream(w http.ResponseWriter, r *http.Request) {

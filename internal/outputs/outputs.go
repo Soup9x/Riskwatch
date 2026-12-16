@@ -136,8 +136,10 @@ type GuideExporter func(ctx context.Context, ids []int64, from, to time.Time, fn
 
 // WriteXMLTV streams an XMLTV document of the lineup and its programmes
 // between from and to. Memory stays flat: programmes are written as each
-// batch of channels is read.
-func WriteXMLTV(ctx context.Context, w io.Writer, chans []Channel, from, to time.Time, export GuideExporter) error {
+// batch of channels is read. icon (may be nil) rewrites programme image
+// URLs; an empty result leaves the icon out. Channel icons are c.Logo as
+// given.
+func WriteXMLTV(ctx context.Context, w io.Writer, chans []Channel, from, to time.Time, export GuideExporter, icon func(string) string) error {
 	bw := bufio.NewWriterSize(w, 64*1024)
 	_, _ = bw.WriteString(xml.Header + `<!DOCTYPE tv SYSTEM "xmltv.dtd">` + "\n" + `<tv generator-info-name="Riskwatch">` + "\n")
 	enc := xml.NewEncoder(bw)
@@ -171,8 +173,12 @@ func WriteXMLTV(ctx context.Context, w io.Writer, chans []Channel, from, to time
 			if p.Episode != "" {
 				xp.Episode = &xEpisode{System: "onscreen", Value: p.Episode}
 			}
-			if p.IconURL != "" {
-				xp.Icon = &xIcon{Src: p.IconURL}
+			src := p.IconURL
+			if icon != nil && src != "" {
+				src = icon(src)
+			}
+			if src != "" {
+				xp.Icon = &xIcon{Src: src}
 			}
 			if p.New {
 				xp.New = &struct{}{}
