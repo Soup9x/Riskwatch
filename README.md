@@ -165,7 +165,8 @@ Each destination picks what it gets: streams started (who, which channel, which 
 3. **My teams**: follow teams or whole series (F1, a golf tour). They come first, filter the schedule, calendar and search, and make up your calendar feed. Each user has their own.
 4. **Spoiler-free** is on by default: ended games say only "Ended", live games only "Live", and scores stay hidden until you click *Show score* on one game. Turn it off on Live Events, My teams or your account page.
 5. **Calendar**: a month of games and sessions with a day agenda. *Add to my calendar* gives a private iCal address for Google, Apple or Outlook calendar (it follows your teams and your spoiler-free setting).
-6. **Search** (sidebar box, `/` or Ctrl+K) now finds games and sessions too, live and upcoming first: `lions bears`, `f1 quali`, `fp2`, `abu dhabi gp`.
+6. **Game reminders** (My teams → *Game reminders*): a ping a few minutes before your teams play, e.g. "Lions kick off in 15 minutes", with a link that opens the game in the player once its automatic event channel exists. Each user picks how early (default 15 minutes), teams and/or whole leagues, and quiet hours, and sends them to their own Discord webhook, ntfy topic, Gotify app or webhook, or to a shared destination an admin opened to the *Game reminders* topic. Each game is reminded once (restarts, small time changes and the same game from two sources don't repeat it; a game postponed by hours is reminded again), and reminders never contain scores. Set `RISKWATCH_BASE_URL` so links use your public address; otherwise the address you saved the settings from is used.
+7. **Search** (sidebar box, `/` or Ctrl+K) now finds games and sessions too, live and upcoming first: `lions bears`, `f1 quali`, `fp2`, `abu dhabi gp`.
 
 ## API
 

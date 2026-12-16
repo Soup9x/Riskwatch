@@ -61,6 +61,7 @@ export type SportsEventStream = S["SportsEventStream"];
 export type WatchChannel = S["WatchChannel"];
 export type MySports = S["MySports"];
 export type MySportsInput = S["MySportsInput"];
+export type GameReminders = S["GameReminders"];
 export type SportsLeagueRef = S["SportsLeagueRef"];
 export type SportsCatalogItem = S["SportsCatalogItem"];
 export type NamePreview = S["NamePreview"];

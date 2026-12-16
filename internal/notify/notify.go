@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -273,7 +274,7 @@ func (s *Service) route(e events.Event) {
 	defer s.mu.Unlock()
 	for _, d := range s.dests {
 		for _, t := range ts {
-			if !slices.Contains(d.Topics, t.Key) {
+			if !wants(d.Destination, t, e) {
 				continue
 			}
 			if d.DedupMinutes > 0 {
@@ -291,8 +292,32 @@ func (s *Service) route(e events.Event) {
 	}
 }
 
+// wants reports whether destination d takes event e of topic t. A user's own
+// destination takes only personal topics for that user; a shared one takes
+// its topics, and a personal topic only when the user chose it.
+func wants(d Destination, t Topic, e events.Event) bool {
+	if t.Personal {
+		user, _ := e.Data["user_id"].(int64)
+		if d.UserID != nil {
+			return *d.UserID == user
+		}
+		chosen, _ := e.Data["destinations"].([]int64)
+		return slices.Contains(d.Topics, t.Key) && slices.Contains(chosen, d.ID)
+	}
+	return d.UserID == nil && slices.Contains(d.Topics, t.Key)
+}
+
+// newMessage builds a message. An event may set its own title (Data
+// "notify_title") and a link (Data "url", an absolute http(s) URL).
 func newMessage(t Topic, e events.Event) Message {
-	return Message{Topic: t.Key, Title: t.Label, Text: e.Message, Level: e.Level, Time: e.Time, Fields: buildFields(e.Data), Event: e}
+	m := Message{Topic: t.Key, Title: t.Label, Text: e.Message, Level: e.Level, Time: e.Time, Fields: buildFields(e.Data), Event: e}
+	if title, _ := e.Data["notify_title"].(string); title != "" {
+		m.Title = title
+	}
+	if u, _ := e.Data["url"].(string); strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") {
+		m.URL = u
+	}
+	return m
 }
 
 // enqueueLocked applies the destination's rate limit (a token bucket of
@@ -358,13 +383,21 @@ func (s *Service) housekeep() {
 // Test sends a test notification to a destination right away, ignoring its
 // topics, dedup and rate limit, and records the outcome.
 func (s *Service) Test(ctx context.Context, id int64, by string) error {
-	d, err := s.Store.loadOne(ctx, id)
+	return s.TestIn(ctx, s.Store, id, by)
+}
+
+// TestIn is Test for a destination of st (a user's own store, Owned).
+func (s *Service) TestIn(ctx context.Context, st *Store, id int64, by string) error {
+	d, err := st.loadOne(ctx, id)
 	if err != nil {
 		return err
 	}
 	now := s.now().UTC()
-	m := Message{Topic: "test", Title: "Test notification", Level: events.Info, Time: now,
-		Text:   fmt.Sprintf("Riskwatch can reach %q. Notifications for the selected topics will arrive here.", d.Name),
+	text := fmt.Sprintf("Riskwatch can reach %q. Notifications for the selected topics will arrive here.", d.Name)
+	if d.UserID != nil {
+		text = fmt.Sprintf("Riskwatch can reach %q. Your game reminders will arrive here.", d.Name)
+	}
+	m := Message{Topic: "test", Title: "Test notification", Level: events.Info, Time: now, Text: text,
 		Fields: []Field{{Name: "Sent by", Value: by}}}
 	m.Event = events.Event{Type: "notify.test", Level: events.Info, Time: now, Message: m.Text, Data: map[string]any{"username": by}}
 	ctx, cancel := context.WithTimeout(ctx, sendTimout)

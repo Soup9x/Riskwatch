@@ -151,6 +151,7 @@ func (s *server) routesV1(r chi.Router) {
 			r.Get("/me/api-keys", s.handleListAPIKeys)
 			r.Post("/me/api-keys", s.handleCreateAPIKey)
 			r.Delete("/me/api-keys/{id}", s.handleDeleteAPIKey)
+			r.With(s.requireNotify).Group(s.routesMyNotify)
 
 			r.Group(func(r chi.Router) {
 				r.Use(requireAdmin)

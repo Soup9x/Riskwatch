@@ -194,6 +194,10 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	if err := runner.Add(jobs.Job{Name: "sports.alerts", Interval: time.Minute, Run: alerter.Tick}); err != nil {
 		return err
 	}
+	reminder := &sports.Reminder{Store: sportsSvc.Store, Bus: bus, BaseURL: cfg.BaseURL}
+	if err := runner.Add(jobs.Job{Name: "sports.reminders", Interval: time.Minute, Run: reminder.Tick}); err != nil {
+		return err
+	}
 	if err := runner.Add(jobs.Job{Name: "auth.purge_sessions", Interval: time.Hour, RunOnStart: true, Run: users.PurgeExpired}); err != nil {
 		return err
 	}
