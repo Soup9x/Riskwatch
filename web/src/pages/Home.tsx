@@ -1,10 +1,10 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useLeagues, useMySports, useSportsEvents, useUpdateMySports } from "../api/queries";
 import type { SportsEvent } from "../api/types";
 import { EventCard, EventRow, NoLeagues } from "../components/sports";
 import { useOpenEvent, useSpoilerFree } from "../lib/sportsHooks";
-import { Empty, ErrorText, PageHeader, Toggle } from "../components/ui";
+import { Chip, Empty, ErrorText, PageHeader, Toggle } from "../components/ui";
 import { dayLabel, groupByDay, groupByLeague, homeSections, hourBuckets, isFollowed, isWatchable, leagueCounts, leagueLabel } from "../lib/sports";
 import { useMinute } from "../lib/useMinute";
 
@@ -305,22 +305,6 @@ function Stat({ label, value, live }: { label: string; value: number; live?: boo
       <span className={`font-display text-2xl font-bold tabular-nums ${live && value > 0 ? "text-live" : "text-strong"}`}>{value}</span>
       <span className="text-xs uppercase tracking-wide text-muted">{label}</span>
     </div>
-  );
-}
-
-function Chip({ on, onClick, title, children }: { on: boolean; onClick: () => void; title?: string; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={on}
-      title={title}
-      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium transition-colors ${
-        on ? "border-accent-line bg-accent-soft text-accent-fg" : "border-border text-fg hover:border-accent-line"
-      }`}
-    >
-      {children}
-    </button>
   );
 }
 

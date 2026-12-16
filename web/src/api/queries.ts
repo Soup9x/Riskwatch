@@ -188,7 +188,16 @@ export function useSearch(q: string) {
 
 // ---- Channels and groups ----
 
-export type ChannelQuery = { group_id?: number; ungrouped?: boolean; q?: string; limit?: number; offset?: number };
+export type ChannelState = "live" | "upcoming" | "ended" | "regular";
+export type ChannelQuery = {
+  group_id?: number;
+  ungrouped?: boolean;
+  q?: string;
+  state?: ChannelState[];
+  counts?: boolean;
+  limit?: number;
+  offset?: number;
+};
 
 export function useChannels(query: ChannelQuery) {
   return useQuery({
@@ -898,6 +907,29 @@ export function useDismissIssue() {
     mutationFn: async ({ id, dismissed }: { id: number; dismissed: boolean }) =>
       unwrap(await api.POST("/auto/issues/{id}/dismiss", { params: { path: { id } }, body: { dismissed } })),
     onSuccess: invalidate,
+  });
+}
+
+/** useBulkIssues dismisses, restores or marks "not an event" a group of Fix issues at once. */
+export function useBulkIssues() {
+  const invalidate = useInvalidateAuto();
+  return useMutation({
+    mutationFn: async ({ ids, action }: { ids: number[]; action: "dismiss" | "restore" | "not_event" }) =>
+      unwrap(await api.POST("/auto/issues/bulk", { body: { ids, action } })),
+    onSuccess: invalidate,
+  });
+}
+
+/** useAutoDraftPreview dry-runs unsaved source settings (the Add/Edit form), on demand. */
+export function useAutoDraftPreview() {
+  return useMutation({
+    mutationFn: async ({ sourceId, input }: { sourceId?: number; input: AutoSourceInput }) =>
+      unwrap(
+        await api.POST("/auto/sources/preview", {
+          params: { query: sourceId ? { source_id: sourceId } : {} },
+          body: input,
+        }),
+      ),
   });
 }
 

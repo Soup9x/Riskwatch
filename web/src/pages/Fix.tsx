@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import { useAutoIssues, useDismissIssue, useLinkSuggested, useRunAuto, useSetEventLink, useSportsEvents } from "../api/queries";
+import { useAutoIssues, useBulkIssues, useDismissIssue, useLinkSuggested, useRunAuto, useSetEventLink, useSportsEvents } from "../api/queries";
 import type { AutoIssue, AutoIssueKind, AutoMatch } from "../api/types";
-import { Badge, Button, Empty, ErrorText, Input, PageHeader } from "../components/ui";
-import { confidenceTone, issueLabel } from "../lib/auto";
+import { Badge, Button, Empty, ErrorText, Input, PageHeader, SectionToggle, Toggle } from "../components/ui";
+import { confidenceTone, groupIssues, issueLabel, type IssueGroup } from "../lib/auto";
+import { toggled, useStoredView } from "../lib/useStored";
 import { useDebounced } from "../lib/useDebounced";
 import { formatDateTime, relativeTime } from "../lib/time";
 
@@ -51,17 +52,24 @@ function BulkActions() {
   );
 }
 
-/** FixPage lists what automatic channels could not sort out on their own. */
+/** The page's layout choices, remembered between visits. */
+type FixView = { byLeague: boolean; collapsed: string[] };
+
+/** FixPage lists what automatic channels could not sort out on their own, grouped by league. */
 export default function FixPage() {
   const [kind, setKind] = useState<"" | AutoIssueKind>("");
   const [dismissed, setDismissed] = useState(false);
+  const [view, setView] = useStoredView<FixView>("riskwatch.fix.view", { byLeague: true, collapsed: [] });
   const issues = useAutoIssues(kind, dismissed);
+  const items = useMemo(() => issues.data?.items ?? [], [issues.data]);
+  const groups = useMemo(() => groupIssues(items), [items]);
   const sum = issues.data?.summary;
   const count = (k: "" | AutoIssueKind) => {
     if (!sum) return "";
     const n = k === "" ? sum.total : sum[k];
     return n ? ` (${n})` : "";
   };
+  const allShut = groups.length > 0 && groups.every((g) => view.collapsed.includes(g.label));
   return (
     <section>
       <PageHeader
@@ -84,19 +92,123 @@ export default function FixPage() {
             {count(t.v)}
           </Button>
         ))}
-        <label className="ml-auto flex items-center gap-1.5 text-xs text-muted">
-          <input type="checkbox" checked={dismissed} onChange={(e) => setDismissed(e.target.checked)} />
-          Show dismissed{sum?.dismissed ? ` (${sum.dismissed})` : ""}
-        </label>
+        <div className="ml-auto flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-1.5 text-xs text-muted">
+            <input type="checkbox" checked={dismissed} onChange={(e) => setDismissed(e.target.checked)} />
+            Show dismissed{sum?.dismissed ? ` (${sum.dismissed})` : ""}
+          </label>
+          {view.byLeague && groups.length > 1 && (
+            <Button variant="ghost" onClick={() => setView({ collapsed: allShut ? [] : groups.map((g) => g.label) })}>
+              {allShut ? "Expand all" : "Collapse all"}
+            </Button>
+          )}
+          <Toggle
+            options={[
+              { v: true, label: "By league" },
+              { v: false, label: "One list" },
+            ]}
+            value={view.byLeague}
+            onChange={(v) => setView({ byLeague: v })}
+          />
+        </div>
       </div>
       <ErrorText error={issues.error} />
       {issues.data?.items.length === 0 && <Empty>Nothing to fix.</Empty>}
-      <div className="flex flex-col gap-2">
-        {issues.data?.items.map((is) => (
-          <IssueRow key={is.id} is={is} />
-        ))}
-      </div>
+      {view.byLeague ? (
+        <div className="flex flex-col gap-4">
+          {groups.map((g) => (
+            <LeagueGroup
+              key={g.label}
+              g={g}
+              open={!view.collapsed.includes(g.label)}
+              onToggle={() => setView({ collapsed: toggled(view.collapsed, g.label) })}
+            />
+          ))}
+        </div>
+      ) : (
+        <IssueList issues={items} />
+      )}
     </section>
+  );
+}
+
+/** IssueList lays issues out in one column, two on wide screens. */
+function IssueList({ issues }: { issues: AutoIssue[] }) {
+  return (
+    <div className="grid items-start gap-2 min-[1800px]:grid-cols-2">
+      {issues.map((is) => (
+        <IssueRow key={is.id} is={is} />
+      ))}
+    </div>
+  );
+}
+
+/** LeagueGroup is one league's collapsible section with its bulk actions. */
+function LeagueGroup({ g, open, onToggle }: { g: IssueGroup; open: boolean; onToggle: () => void }) {
+  const bulk = useBulkIssues();
+  const [confirm, setConfirm] = useState(false);
+  const open_ = g.issues.filter((is) => !is.dismissed);
+  const hidden = g.issues.filter((is) => is.dismissed);
+  // "Not an event" applies to stream issues only (no-guide issues are channels).
+  const notEvent = g.issues.filter((is) => is.stream_id !== null && is.kind !== "no_guide");
+  const run = (ids: number[], action: "dismiss" | "restore" | "not_event") =>
+    bulk.mutate({ ids, action }, { onSuccess: () => setConfirm(false) });
+  return (
+    <div className="rounded-2xl border border-border bg-panel/40 p-2">
+      <SectionToggle
+        open={open}
+        onToggle={onToggle}
+        label={g.label}
+        count={g.issues.length}
+        actions={
+          <>
+            {notEvent.length > 0 &&
+              (confirm ? (
+                <>
+                  <Button variant="danger" disabled={bulk.isPending} onClick={() => run(notEvent.map((is) => is.id), "not_event")}>
+                    {bulk.isPending ? "Marking…" : `Mark ${notEvent.length} as not an event?`}
+                  </Button>
+                  <Button variant="ghost" onClick={() => setConfirm(false)}>
+                    Cancel
+                  </Button>
+                </>
+              ) : (
+                <Button variant="ghost" onClick={() => setConfirm(true)} title={`None of these ${g.label} streams is a game: stop matching them`}>
+                  Not an event ({notEvent.length})
+                </Button>
+              ))}
+            {open_.length > 0 && (
+              <Button variant="ghost" disabled={bulk.isPending} onClick={() => run(open_.map((is) => is.id), "dismiss")} title="Hide these until they go away">
+                Dismiss {open_.length === g.issues.length ? "all" : open_.length}
+              </Button>
+            )}
+            {hidden.length > 0 && (
+              <Button variant="ghost" disabled={bulk.isPending} onClick={() => run(hidden.map((is) => is.id), "restore")}>
+                Show {hidden.length} again
+              </Button>
+            )}
+          </>
+        }
+      >
+        {(Object.keys(g.kinds) as AutoIssueKind[]).map((k) => (
+          <Badge key={k} tone={k === "unmatched_event" ? "bad" : "warn"}>
+            {issueLabel[k]} {g.kinds[k]}
+          </Badge>
+        ))}
+      </SectionToggle>
+      {bulk.data && (
+        <p className="px-2 text-xs text-muted">
+          Done: {bulk.data.updated}
+          {bulk.data.skipped > 0 ? `, ${bulk.data.skipped} skipped` : ""}.
+        </p>
+      )}
+      <ErrorText error={bulk.error} />
+      {open && (
+        <div className="mt-2">
+          <IssueList issues={g.issues} />
+        </div>
+      )}
+    </div>
   );
 }
 
