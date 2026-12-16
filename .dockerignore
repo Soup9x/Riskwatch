@@ -8,3 +8,4 @@ web/dist/index.html
 *.db
 *.db-*
 .env
+.updater

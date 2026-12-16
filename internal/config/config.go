@@ -47,6 +47,10 @@ type Config struct {
 	// TheSportsDBKey is the TheSportsDB API key for sports schedules. Empty
 	// uses the free test key, which returns few events per call.
 	TheSportsDBKey string
+	// UpdateDir is where the host updater's inbox/ and state/ folders are
+	// mounted (deploy/install.sh sets it up). Empty disables updating from
+	// the web UI.
+	UpdateDir string
 }
 
 // DefaultTrustedProxies covers loopback and private networks, where a reverse
@@ -77,6 +81,7 @@ func Load(getenv func(string) string) (Config, error) {
 		SecretKey:      getenv(EnvPrefix + "SECRET_KEY"),
 		TheSportsDBKey: strings.TrimSpace(getenv(EnvPrefix + "THESPORTSDB_API_KEY")),
 		FFmpeg:         get("FFMPEG_PATH", "ffmpeg"),
+		UpdateDir:      get("UPDATE_DIR", ""),
 	}
 	cfg.DBPath = get("DB_PATH", filepath.Join(cfg.DataDir, "riskwatch.db"))
 
