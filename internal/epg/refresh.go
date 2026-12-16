@@ -34,6 +34,12 @@ const (
 	// batchSize rows are written per transaction so a large import never
 	// holds SQLite's write lock for long.
 	batchSize = 5000
+	// holdMax bounds how long an import keeps a write transaction open while
+	// it parses, and stallWait how long it waits for more of a slow download
+	// before committing, so other writers (provider refreshes, automatic
+	// channels) are never kept waiting behind a guide download.
+	holdMax   = time.Second
+	stallWait = 100 * time.Millisecond
 	// defaultLength is used for a programme with no stop time and no later
 	// programme on its channel.
 	defaultLength = time.Hour
@@ -288,7 +294,9 @@ func (s *Service) importGuide(ctx context.Context, id int64, r io.Reader, force 
 		from:   now.Add(-PastWindow), to: now.Add(FutureWindow),
 		chanIDs: map[string]int64{}, counts: map[int64]int{}, pending: map[int64]xmltv.Programme{},
 	}
-	stats, err := xmltv.Parse(r, xmltv.Handler{Channel: imp.channel, Programme: imp.programme})
+	sr := newStallReader(r, stallWait, imp.commit)
+	defer sr.close()
+	stats, err := xmltv.Parse(sr, xmltv.Handler{Channel: imp.channel, Programme: imp.programme})
 	if err == nil {
 		err = imp.flush()
 	}
@@ -350,6 +358,7 @@ type importer struct {
 	upsChan     *sql.Stmt
 	insProg     *sql.Stmt
 	inTx        int
+	began       time.Time
 	chanIDs     map[string]int64
 	counts      map[int64]int
 	pending     map[int64]xmltv.Programme
@@ -383,14 +392,23 @@ func (im *importer) begin() error {
 		_ = tx.Rollback()
 		return err
 	}
-	im.tx, im.upsChan, im.insProg, im.inTx = tx, ups, ins, 0
+	im.tx, im.upsChan, im.insProg, im.inTx, im.began = tx, ups, ins, 0, time.Now()
 	return nil
 }
 
-// step commits the current batch once it is full.
+// step commits the current batch once it is full or has been open holdMax.
 func (im *importer) step() error {
 	im.inTx++
-	if im.inTx < batchSize {
+	if im.inTx < batchSize && time.Since(im.began) < holdMax {
+		return nil
+	}
+	return im.commit()
+}
+
+// expire commits an open batch that has been open holdMax, even when the
+// rows parsed since then were all skipped (outside the stored window).
+func (im *importer) expire() error {
+	if im.tx == nil || time.Since(im.began) < holdMax {
 		return nil
 	}
 	return im.commit()
@@ -444,6 +462,9 @@ func (im *importer) channel(c xmltv.Channel) error {
 
 func (im *importer) programme(p xmltv.Programme) error {
 	if err := im.ctx.Err(); err != nil {
+		return err
+	}
+	if err := im.expire(); err != nil {
 		return err
 	}
 	id, ok := im.chanIDs[p.Channel]
