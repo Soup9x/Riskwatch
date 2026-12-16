@@ -92,6 +92,92 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SystemInfo"
+  /system/update:
+    get:
+      operationId: getUpdateStatus
+      tags: [system]
+      summary: Version, available updates and the current or last update
+      description: >
+        Admins only. Updates are run by a host-side updater that deploy/install.sh
+        installs (a systemd unit); Riskwatch only drops a request into a shared
+        folder and reads the updater's progress. `available` is false, with a
+        `problem`, when no updater is installed.
+      responses:
+        "200":
+          description: Update status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpdateStatus" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      operationId: startUpdate
+      tags: [system]
+      summary: Update Riskwatch now
+      description: >
+        Queues an update of the branch configured on the host (install.sh backs up
+        the database, rebuilds, restarts and rolls back if the health check fails).
+        Riskwatch restarts during the update.
+      responses:
+        "202":
+          description: Queued.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: { type: string }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: An update is already queued or running (code update_running).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: No host updater is installed (code updater_unavailable).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /system/update/check:
+    post:
+      operationId: checkForUpdates
+      tags: [system]
+      summary: Look for new code now
+      description: The host updater also checks every 6 hours by itself.
+      responses:
+        "202":
+          description: Check queued; the status as it is now.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpdateStatus" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503":
+          description: No host updater is installed (code updater_unavailable).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /system/update/log:
+    get:
+      operationId: getUpdateLog
+      tags: [system]
+      summary: The current or last update's log, from an offset
+      parameters:
+        - name: offset
+          in: query
+          description: Byte offset to read from (the previous call's `next`).
+          schema: { type: integer, format: int64, minimum: 0 }
+      responses:
+        "200":
+          description: Part of the log (at most 64 KiB).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpdateLog" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503":
+          description: Updates from the web UI are not set up.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /openapi.json:
     get:
       operationId: getOpenAPI
@@ -2198,6 +2284,87 @@ components:
           description: Result per dependency, e.g. {"database":"ok"}.
           additionalProperties:
             type: string
+    UpdateStatus:
+      type: object
+      required: [available, changelog, running]
+      properties:
+        available:
+          type: boolean
+          description: A host updater is installed and its inbox is writable.
+        problem:
+          type: string
+          description: Why updates are unavailable, with what to do about it.
+        running:
+          $ref: "#/components/schemas/BuildInfo"
+        host:
+          type: object
+          required: [ref, ffmpeg, dir]
+          properties:
+            ref: { type: string, description: The branch or tag install.sh deploys. }
+            repo_url: { type: string, description: Web address of the repository (GitHub only). }
+            ffmpeg: { type: boolean, description: The FFmpeg image is built (kept across updates). }
+            dir: { type: string }
+            installed_at: { type: string, format: date-time }
+        check:
+          type: object
+          required: [current_commit, remote_commit, behind, new_tags, pending]
+          properties:
+            checked_at: { type: string, format: date-time }
+            current_commit: { type: string, description: Commit checked out on the host. }
+            remote_commit: { type: string }
+            behind: { type: integer, description: Commits on the branch that are not deployed. }
+            latest_tag: { type: string }
+            new_tags: { type: array, items: { type: string } }
+            error: { type: string }
+            pending: { type: boolean, description: A check was asked for and has not run yet. }
+        changelog:
+          type: array
+          description: What an update would bring, newest first (merged PRs and direct commits).
+          items: { $ref: "#/components/schemas/UpdateChange" }
+        update:
+          $ref: "#/components/schemas/UpdateRun"
+    BuildInfo:
+      type: object
+      required: [version, commit, build_date, go_version]
+      properties:
+        version: { type: string }
+        commit: { type: string }
+        build_date: { type: string }
+        go_version: { type: string }
+    UpdateChange:
+      type: object
+      required: [sha, title, author, date]
+      properties:
+        sha: { type: string }
+        pr: { type: integer }
+        title: { type: string }
+        author: { type: string }
+        date: { type: string, format: date-time }
+        url: { type: string }
+    UpdateRun:
+      type: object
+      required: [id, state]
+      properties:
+        id: { type: string }
+        state:
+          type: string
+          enum: [queued, running, succeeded, failed, rolled_back]
+        phase: { type: string, description: The step install.sh is on. }
+        requested_by: { type: string }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        from_commit: { type: string }
+        to_commit: { type: string }
+        backup: { type: string, description: Database backup taken before the update (path inside the container). }
+        message: { type: string }
+    UpdateLog:
+      type: object
+      required: [text, offset, next, reset]
+      properties:
+        text: { type: string }
+        offset: { type: integer, format: int64 }
+        next: { type: integer, format: int64 }
+        reset: { type: boolean, description: The log belongs to a newer run; drop what you have. }
     SystemInfo:
       type: object
       required: [version, commit, build_date, go_version, started_at, uptime_seconds]

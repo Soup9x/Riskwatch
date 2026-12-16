@@ -1,0 +1,12 @@
+# Installed by deploy/install.sh. Looks for new Riskwatch code every 6 hours
+# (it only checks; updating is always started by an admin).
+[Unit]
+Description=Check for Riskwatch updates every 6 hours
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=6h
+RandomizedDelaySec=20min
+
+[Install]
+WantedBy=timers.target

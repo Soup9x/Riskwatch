@@ -29,11 +29,12 @@ The script:
 1. Installs Docker, the compose plugin and git if they're missing.
 2. Clones Riskwatch into `/opt/riskwatch`.
 3. Writes `/opt/riskwatch/.env` with a freshly generated `RISKWATCH_SECRET_KEY`. This file is never overwritten, so back it up.
-4. Builds the image, starts the container, waits until it's healthy and prints the URL.
+4. Installs a small host updater (systemd units) so admins can update from the web UI.
+5. Builds the image, backs up the database, starts the container, waits until it's healthy and prints the URL. If an update doesn't come up healthy within 2 minutes, it restores the previous image and the database backup.
 
 Open that URL and create the admin account: the first visit to a new server asks for it. Until an admin exists anyone who can reach the server could claim it, so finish this step straight away.
 
-To update, run it again (`sudo /opt/riskwatch/deploy/install.sh`). Your data and key are kept. You can change the defaults with environment variables, for example `RISKWATCH_PORT=8080`, `RISKWATCH_DIR=/srv/riskwatch` or `RISKWATCH_REF=v0.1.0`, passed as `curl … | sudo RISKWATCH_PORT=8080 bash`.
+To update, open **Admin → Updates** in the web UI (it shows what's new, with the merged pull requests, and has an *Update now* button with a live log), or run the script again (`sudo /opt/riskwatch/deploy/install.sh`). Your data, key, port, branch and FFmpeg choice are kept. You can change the defaults with environment variables, for example `RISKWATCH_PORT=8080`, `RISKWATCH_DIR=/srv/riskwatch` or `RISKWATCH_REF=v0.1.0`, passed as `curl … | sudo RISKWATCH_PORT=8080 bash`.
 
 For backups, running behind a domain or Cloudflare Access, and troubleshooting, see the [setup guide](docs/setup.md).
 

@@ -38,6 +38,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Version, available updates and the current or last update
+         * @description Admins only. Updates are run by a host-side updater that deploy/install.sh installs (a systemd unit); Riskwatch only drops a request into a shared folder and reads the updater's progress. `available` is false, with a `problem`, when no updater is installed.
+         */
+        get: operations["getUpdateStatus"];
+        put?: never;
+        /**
+         * Update Riskwatch now
+         * @description Queues an update of the branch configured on the host (install.sh backs up the database, rebuilds, restarts and rolls back if the health check fails). Riskwatch restarts during the update.
+         */
+        post: operations["startUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/update/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look for new code now
+         * @description The host updater also checks every 6 hours by itself.
+         */
+        post: operations["checkForUpdates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/update/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The current or last update's log, from an offset */
+        get: operations["getUpdateLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/openapi.json": {
         parameters: {
             query?: never;
@@ -1636,6 +1697,82 @@ export interface components {
                 [key: string]: string;
             };
         };
+        UpdateStatus: {
+            /** @description A host updater is installed and its inbox is writable. */
+            available: boolean;
+            /** @description Why updates are unavailable, with what to do about it. */
+            problem?: string;
+            running: components["schemas"]["BuildInfo"];
+            host?: {
+                /** @description The branch or tag install.sh deploys. */
+                ref: string;
+                /** @description Web address of the repository (GitHub only). */
+                repo_url?: string;
+                /** @description The FFmpeg image is built (kept across updates). */
+                ffmpeg: boolean;
+                dir: string;
+                /** Format: date-time */
+                installed_at?: string;
+            };
+            check?: {
+                /** Format: date-time */
+                checked_at?: string;
+                /** @description Commit checked out on the host. */
+                current_commit: string;
+                remote_commit: string;
+                /** @description Commits on the branch that are not deployed. */
+                behind: number;
+                latest_tag?: string;
+                new_tags: string[];
+                error?: string;
+                /** @description A check was asked for and has not run yet. */
+                pending: boolean;
+            };
+            /** @description What an update would bring, newest first (merged PRs and direct commits). */
+            changelog: components["schemas"]["UpdateChange"][];
+            update?: components["schemas"]["UpdateRun"];
+        };
+        BuildInfo: {
+            version: string;
+            commit: string;
+            build_date: string;
+            go_version: string;
+        };
+        UpdateChange: {
+            sha: string;
+            pr?: number;
+            title: string;
+            author: string;
+            /** Format: date-time */
+            date: string;
+            url?: string;
+        };
+        UpdateRun: {
+            id: string;
+            /** @enum {string} */
+            state: "queued" | "running" | "succeeded" | "failed" | "rolled_back";
+            /** @description The step install.sh is on. */
+            phase?: string;
+            requested_by?: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+            from_commit?: string;
+            to_commit?: string;
+            /** @description Database backup taken before the update (path inside the container). */
+            backup?: string;
+            message?: string;
+        };
+        UpdateLog: {
+            text: string;
+            /** Format: int64 */
+            offset: number;
+            /** Format: int64 */
+            next: number;
+            /** @description The log belongs to a newer run; drop what you have. */
+            reset: boolean;
+        };
         SystemInfo: {
             /** @example 0.1.0 */
             version: string;
@@ -2995,6 +3132,131 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemInfo"];
+                };
+            };
+        };
+    };
+    getUpdateStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Update status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatus"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    startUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queued. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                    };
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description An update is already queued or running (code update_running). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No host updater is installed (code updater_unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    checkForUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Check queued; the status as it is now. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatus"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description No host updater is installed (code updater_unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getUpdateLog: {
+        parameters: {
+            query?: {
+                /** @description Byte offset to read from (the previous call's `next`). */
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Part of the log (at most 64 KiB). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateLog"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description Updates from the web UI are not set up. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };
