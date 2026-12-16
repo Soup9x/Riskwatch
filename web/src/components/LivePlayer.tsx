@@ -190,9 +190,16 @@ function PlayerView({
           enableWorker: true,
           enableStashBuffer: true,
           stashInitialSize: 384 * 1024,
-          liveBufferLatencyChasing: true,
-          liveBufferLatencyMaxLatency: 4,
-          liveBufferLatencyMinRemain: 1.5,
+          // Provider streams (HLS relayed as TS) arrive a segment at a
+          // time, so the buffer swings by several seconds. Jumping to the
+          // live edge whenever it passed 4 s emptied it before the next
+          // segment came: a stall every few seconds. Instead, play slightly
+          // faster when far behind and never jump.
+          liveBufferLatencyChasing: false,
+          liveSync: true,
+          liveSyncMaxLatency: 20,
+          liveSyncTargetLatency: 12,
+          liveSyncPlaybackRate: 1.1,
           autoCleanupSourceBuffer: true,
           lazyLoad: false,
         },
