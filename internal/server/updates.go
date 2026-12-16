@@ -42,12 +42,21 @@ func (s *server) handleStartUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]string{"id": id})
 }
 
+// handleCheckUpdate asks GitHub now (and nudges the host updater to fetch,
+// when it is installed), then answers with the new status.
 func (s *server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
-	p, _ := principalFrom(r.Context())
-	if !s.updateRequestError(w, s.updaterOrDisabled().RequestCheck(p.User.Username)) {
-		return
+	u := s.updaterOrDisabled()
+	if _, err := u.CheckNow(r.Context()); err != nil {
+		if !u.Status().Available {
+			writeError(w, http.StatusServiceUnavailable, "updater_unavailable", err.Error())
+			return
+		}
 	}
-	writeJSON(w, http.StatusAccepted, updateStatusResponse{Status: s.updaterOrDisabled().Status(), Running: version.Get()})
+	writeJSON(w, http.StatusOK, updateStatusResponse{Status: u.Status(), Running: version.Get()})
+}
+
+func (s *server) handleUpdateHistory(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.updaterOrDisabled().History(r.Context()))
 }
 
 // updateRequestError writes the error response for err and reports whether

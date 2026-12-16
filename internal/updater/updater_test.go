@@ -34,7 +34,7 @@ func TestStatusUnavailable(t *testing.T) {
 	if st := New("", nil).Status(); st.Available || st.Problem == "" {
 		t.Fatalf("no dir: %+v", st)
 	}
-	if st := New(t.TempDir(), nil).Status(); st.Available || !strings.Contains(st.Problem, "install.sh") {
+	if st := New(t.TempDir(), nil).Status(); st.Available || !strings.Contains(st.Problem, "one-time setup") {
 		t.Fatalf("no updater: %+v", st)
 	}
 	dir, svc := newHost(t)

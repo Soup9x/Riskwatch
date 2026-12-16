@@ -116,6 +116,19 @@ do_update() {
   esac
   write_kv status.env id "$id" state "$state" requested_by "$by" started_at "$started" finished_at "$(now)" \
     from_commit "$from" to_commit "$to" backup "$backup" message "$msg"
+  add_history "$state" web "$by" "$from" "$to" "$msg"
+}
+
+# add_history STATE VIA BY FROM TO MESSAGE: one tab-separated line per run in
+# state/history.log (the newest 100 are kept) for the History tab.
+add_history() {
+  local tmp line
+  line="$(now)"
+  for f in "$@"; do line+=$'\t'"$(printf '%s' "$f" | tr -d '\000-\037' | cut -c1-300)"; done
+  tmp=$(mktemp "$STATE/.tmp.XXXXXX")
+  { tail -n 99 "$STATE/history.log" 2>/dev/null || true; printf '%s\n' "$line"; } >"$tmp"
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$STATE/history.log"
 }
 
 mkdir -p "$WORK"

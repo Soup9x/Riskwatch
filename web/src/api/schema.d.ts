@@ -72,10 +72,27 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Look for new code now
-         * @description The host updater also checks every 6 hours by itself.
+         * Check for updates now
+         * @description Riskwatch asks GitHub (repository and branch from the host updater, else RISKWATCH_UPDATE_REPO / RISKWATCH_UPDATE_BRANCH) what is new since the running build, and asks the host updater to fetch too when it is installed. Works without the host updater. Riskwatch also checks by itself every 6 hours; it never updates on its own.
          */
         post: operations["checkForUpdates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/update/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Builds this server ran and update runs, newest first */
+        get: operations["getUpdateHistory"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1797,6 +1814,13 @@ export interface components {
             };
         };
         UpdateStatus: {
+            /** @description GitHub repository followed ("owner/name"). */
+            repo: string;
+            branch: string;
+            repo_url?: string;
+            /** @description GitHub or the host updater saw newer commits on the branch. */
+            update_available: boolean;
+            remote?: components["schemas"]["UpdateRemoteCheck"];
             /** @description A host updater is installed and its inbox is writable. */
             available: boolean;
             /** @description Why updates are unavailable, with what to do about it. */
@@ -1836,6 +1860,47 @@ export interface components {
             commit: string;
             build_date: string;
             go_version: string;
+        };
+        /** @description The last check against GitHub, made by Riskwatch itself. */
+        UpdateRemoteCheck: {
+            /** Format: date-time */
+            checked_at: string;
+            repo: string;
+            branch: string;
+            running: components["schemas"]["UpdateCommit"];
+            latest: components["schemas"]["UpdateCommit"];
+            /** @description Changes (merged PRs and direct commits) on the branch since this build. */
+            behind: number;
+            /** @description All commits since this build */
+            commits: number;
+            /** @description The full comparison on GitHub. */
+            compare_url?: string;
+            changelog: components["schemas"]["UpdateChange"][];
+            error?: string;
+        };
+        UpdateCommit: {
+            sha: string;
+            /** Format: date-time */
+            date?: string;
+        };
+        UpdateHistoryEntry: {
+            /** Format: date-time */
+            at: string;
+            /**
+             * @description started = this build began running; update = an update run.
+             * @enum {string}
+             */
+            kind: "started" | "update";
+            commit?: string;
+            version?: string;
+            from_commit?: string;
+            to_commit?: string;
+            /** @description succeeded, failed or rolled_back */
+            state?: string;
+            requested_by?: string;
+            /** @description web or shell */
+            via?: string;
+            message?: string;
         };
         UpdateChange: {
             sha: string;
@@ -3419,8 +3484,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Check queued; the status as it is now. */
-            202: {
+            /** @description The status after the check (a failed check has `remote.error`). */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3429,7 +3494,7 @@ export interface operations {
                 };
             };
             403: components["responses"]["Forbidden"];
-            /** @description No host updater is installed (code updater_unavailable). */
+            /** @description Checking is turned off and no host updater is installed (code updater_unavailable). */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3438,6 +3503,27 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    getUpdateHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to 100 entries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateHistoryEntry"][];
+                };
+            };
+            403: components["responses"]["Forbidden"];
         };
     };
     getUpdateLog: {

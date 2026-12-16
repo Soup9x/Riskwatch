@@ -18,7 +18,9 @@ package updater
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -50,8 +52,14 @@ type Service struct {
 	dir string
 	now func() time.Time
 
+	db                            *sql.DB
+	gh                            *GitHub
+	repo, branch, commit, version string
+	checking                      sync.Mutex
+
 	mu           sync.Mutex
 	checkAskedAt time.Time
+	remote       *RemoteCheck
 }
 
 // New returns a Service for dir (the folder holding inbox/ and state/). An
@@ -60,7 +68,7 @@ func New(dir string, now func() time.Time) *Service {
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{dir: dir, now: now}
+	return &Service{dir: dir, now: now, repo: DefaultRepo, branch: DefaultBranch}
 }
 
 // Host describes the host updater, as install.sh last recorded it.
@@ -120,7 +128,18 @@ type Run struct {
 
 // Status is everything the Updates page shows.
 type Status struct {
-	// Available is true when a host updater is installed and reachable.
+	// Repo ("owner/name"), Branch and RepoURL are what this server follows.
+	Repo    string `json:"repo"`
+	Branch  string `json:"branch"`
+	RepoURL string `json:"repo_url,omitempty"`
+	// Remote is the last check against GitHub, made by Riskwatch itself
+	// (works without the host updater).
+	Remote *RemoteCheck `json:"remote,omitempty"`
+	// UpdateAvailable is true when GitHub or the host updater saw newer
+	// commits on the branch.
+	UpdateAvailable bool `json:"update_available"`
+	// Available is true when a host updater is installed and reachable, so
+	// an update can be started from here.
 	Available bool `json:"available"`
 	// Problem explains why it is not.
 	Problem   string   `json:"problem,omitempty"`
@@ -133,16 +152,34 @@ type Status struct {
 func (s *Service) inbox() string         { return filepath.Join(s.dir, "inbox") }
 func (s *Service) state(n string) string { return filepath.Join(s.dir, "state", n) }
 
-// Status reads the updater's files.
+// Status reads the last GitHub check and the host updater's files.
 func (s *Service) Status() Status {
+	st := s.hostStatus()
+	st.Repo, st.Branch = s.Source()
+	if repoRe.MatchString(st.Repo) {
+		st.RepoURL = "https://github.com/" + st.Repo
+	}
+	st.Remote = s.Remote(context.Background())
+	if r := st.Remote; r != nil && r.Error == "" {
+		st.Changelog = r.Changelog
+		st.UpdateAvailable = r.Behind > 0
+	}
+	if st.Check != nil && st.Check.Behind > 0 {
+		st.UpdateAvailable = true
+	}
+	return st
+}
+
+// hostStatus reads the host updater's files.
+func (s *Service) hostStatus() Status {
 	st := Status{Changelog: []Change{}}
 	if s.dir == "" {
-		st.Problem = "RISKWATCH_UPDATE_DIR is not set, so this server cannot reach a host updater. Run deploy/install.sh on the host to set it up."
+		st.Problem = "This server wasn't started by install.sh with the update folder (RISKWATCH_UPDATE_DIR), so it can't install updates itself. Checking for updates still works."
 		return st
 	}
 	hostEnv, err := readEnv(s.state("updater.env"))
 	if err != nil {
-		st.Problem = "No host updater found. Run `sudo /opt/riskwatch/deploy/install.sh` on the server once to install it; after that, updates can be started here."
+		st.Problem = "The one-time setup on the server hasn't been done yet, so updates can't be installed from here. Checking for updates works already."
 		return st
 	}
 	if hostEnv["enabled"] == "0" {
@@ -150,7 +187,7 @@ func (s *Service) Status() Status {
 		return st
 	}
 	if !s.inboxWritable() {
-		st.Problem = "The update inbox is not writable by Riskwatch. Re-run `sudo /opt/riskwatch/deploy/install.sh` on the server to fix its permissions."
+		st.Problem = "Riskwatch can't write to the update folder. Running the install script again on the server fixes its permissions."
 		return st
 	}
 	st.Available = true

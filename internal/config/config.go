@@ -51,6 +51,13 @@ type Config struct {
 	// mounted (deploy/install.sh sets it up). Empty disables updating from
 	// the web UI.
 	UpdateDir string
+	// UpdateRepo ("owner/name" on GitHub) and UpdateBranch are what the
+	// Updates page compares the running build with. "off" stops Riskwatch
+	// from asking GitHub. The host updater's own repo and branch win.
+	UpdateRepo   string
+	UpdateBranch string
+	// GitHubToken is optional: for a private repository or higher rate limits.
+	GitHubToken string
 }
 
 // DefaultTrustedProxies covers loopback and private networks, where a reverse
@@ -82,6 +89,9 @@ func Load(getenv func(string) string) (Config, error) {
 		TheSportsDBKey: strings.TrimSpace(getenv(EnvPrefix + "THESPORTSDB_API_KEY")),
 		FFmpeg:         get("FFMPEG_PATH", "ffmpeg"),
 		UpdateDir:      get("UPDATE_DIR", ""),
+		UpdateRepo:     get("UPDATE_REPO", "Soup9x/Riskwatch"),
+		UpdateBranch:   get("UPDATE_BRANCH", "main"),
+		GitHubToken:    strings.TrimSpace(getenv(EnvPrefix + "GITHUB_TOKEN")),
 	}
 	cfg.DBPath = get("DB_PATH", filepath.Join(cfg.DataDir, "riskwatch.db"))
 

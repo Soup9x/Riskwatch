@@ -1,6 +1,8 @@
 package server
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,7 +46,7 @@ func TestUpdateRoutes(t *testing.T) {
 	if !st.Available || st.Host == nil || st.Host.Ref != "main" {
 		t.Fatalf("status = %+v", st)
 	}
-	call(t, admin, "POST", "/api/v1/system/update/check", "", 202, &st)
+	call(t, admin, "POST", "/api/v1/system/update/check", "", 200, &st)
 	if !st.Check.Pending {
 		t.Fatalf("check not pending: %+v", st.Check)
 	}
@@ -61,4 +63,23 @@ func TestUpdateRoutes(t *testing.T) {
 	if chunk.Text != "==> Building image\n" || chunk.Next != 19 {
 		t.Fatalf("log = %+v", chunk)
 	}
+}
+
+func TestUpdateCheckWithoutHostUpdater(t *testing.T) {
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"ahead","ahead_by":1,"html_url":"https://github.com/x/y/compare/a...main",
+			"base_commit":{"sha":"aaaaaaa","commit":{"committer":{"date":"2026-12-15T19:12:00Z"}}},
+			"commits":[{"sha":"bbbbbbb","commit":{"message":"Fix logos (#191)","author":{"name":"N"},"committer":{"date":"2026-12-15T22:26:00Z"}},"parents":[{"sha":"aaaaaaa"}]}]}`))
+	}))
+	defer gh.Close()
+	svc := updater.NewService(updater.Options{Repo: "x/y", Branch: "main", Commit: "aaaaaaa",
+		GitHub: &updater.GitHub{Client: gh.Client(), BaseURL: gh.URL}})
+	env := newEnvWith(t, "", func(o *Options) { o.Updater = svc })
+	var st updateStatusResponse
+	call(t, env.asAdmin(), "POST", "/api/v1/system/update/check", "", 200, &st)
+	if st.Available || !st.UpdateAvailable || st.Remote == nil || st.Remote.Latest.SHA != "bbbbbbb" || len(st.Changelog) != 1 || st.Changelog[0].PR != 191 {
+		t.Fatalf("status = %+v remote %+v", st, st.Remote)
+	}
+	var hist []updater.HistoryEntry
+	call(t, env.asAdmin(), "GET", "/api/v1/system/update/history", "", 200, &hist)
 }

@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -245,6 +247,10 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	if err := runner.Add(jobs.Job{Name: "auth.purge_sessions", Interval: time.Hour, RunOnStart: true, Run: users.PurgeExpired}); err != nil {
 		return err
 	}
+	updates := newUpdates(ctx, cfg, conn, v, log)
+	if err := runner.Add(jobs.Job{Name: "updates.check", Interval: time.Hour, RunOnStart: true, Run: updates.Tick}); err != nil {
+		return err
+	}
 	runner.Start(ctx)
 	defer runner.Stop()
 
@@ -252,7 +258,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		Addr: cfg.Addr(),
 		Handler: server.New(server.Options{Logger: log, DB: conn, UI: web.Dist(), Providers: provs, Channels: chans, EPG: guide,
 			Auth: users, Streams: streams, Events: bus, Notify: alerts, Sports: sportsSvc, Auto: autoSvc,
-			Health: healthStore, FFmpeg: ffmpeg, Transcode: tcSettings, Updater: updater.New(cfg.UpdateDir, nil), BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies}),
+			Health: healthStore, FFmpeg: ffmpeg, Transcode: tcSettings, Updater: updates, BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		// No WriteTimeout: stream responses are long-lived by design.
@@ -288,6 +294,23 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 	log.Info("stopped")
 	return nil
+}
+
+// newUpdates wires the Updates page: GitHub checks (unless
+// RISKWATCH_UPDATE_REPO=off), the host updater folder and build history.
+func newUpdates(ctx context.Context, cfg config.Config, conn *sql.DB, v version.Info, log *slog.Logger) *updater.Service {
+	opts := updater.Options{Dir: cfg.UpdateDir, DB: conn, Repo: cfg.UpdateRepo, Branch: cfg.UpdateBranch,
+		Commit: v.Commit, Version: v.Version}
+	if !strings.EqualFold(cfg.UpdateRepo, "off") {
+		opts.GitHub = &updater.GitHub{Client: &http.Client{Timeout: 30 * time.Second}, Token: cfg.GitHubToken}
+	} else {
+		opts.Repo = updater.DefaultRepo
+	}
+	u := updater.NewService(opts)
+	if err := u.RecordBuild(ctx); err != nil {
+		log.Warn("could not record the running build", "err", err)
+	}
+	return u
 }
 
 func healthcheck(cfg config.Config) error {
