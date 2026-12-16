@@ -1,16 +1,34 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useLeagues, useMySports, useSportsEvents, useUpdateMySports } from "../api/queries";
 import type { SportsEvent } from "../api/types";
 import { EventCard, EventRow, GameLayout, NoLeagues } from "../components/sports";
 import { useDetailsPane, useOpenGame, useSpoilerFree } from "../lib/sportsHooks";
 import { useWide } from "../lib/useWide";
-import { Chip, Empty, ErrorText, PageHeader, Toggle } from "../components/ui";
-import { dayLabel, groupByDay, groupByLeague, homeSections, hourBuckets, isFollowed, isWatchable, leagueCounts, leagueLabel } from "../lib/sports";
+import { Chip, Empty, ErrorText, PageHeader, Popover, Toggle } from "../components/ui";
+import { GearIcon } from "../components/icons";
+import {
+  cropBuckets,
+  dayLabel,
+  groupByDay,
+  groupByLeague,
+  homeSections,
+  hourBuckets,
+  isFollowed,
+  isWatchable,
+  leagueCounts,
+  leagueLabel,
+  timeSlots,
+} from "../lib/sports";
 import { useMinute } from "../lib/useMinute";
 
 const ONLY_MINE_KEY = "riskwatch.home.mine";
 const VIEW_KEY = "riskwatch.home.view";
+const EXPANDED_KEY = "riskwatch.home.expanded";
+/** Up next covers games starting within this many hours. */
+const SOON_HOURS = 1;
+/** Empty runs of at least this many hours shrink to a gap marker in the timeline. */
+const GAP_HOURS = 3;
 const HOUR = 3_600_000;
 
 function savedMine(): boolean {
@@ -33,6 +51,15 @@ function savedView(): View {
   }
 }
 
+/** Leagues whose time slots show every game rather than the first few. */
+function savedExpanded(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(EXPANDED_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Live Events is the home page: what is on now, what starts soon, the rest
@@ -69,6 +96,17 @@ function LiveEvents() {
       }
       return next;
     });
+  const [expanded, setExpanded] = useState(savedExpanded);
+  const toggleExpanded = (label: string) =>
+    setExpanded((cur) => {
+      const next = cur.includes(label) ? cur.filter((x) => x !== label) : [...cur, label];
+      try {
+        localStorage.setItem(EXPANDED_KEY, JSON.stringify(next));
+      } catch {
+        // not remembered
+      }
+      return next;
+    });
   const now = useMinute();
   // The window moves by the hour so the query key (and cache) stays stable.
   const hour = Math.floor(now.getTime() / HOUR) * HOUR;
@@ -85,17 +123,16 @@ function LiveEvents() {
     return all;
   }, [events.data, onlyMine, hasFollows, follows, view.watchable]);
   const upcoming = useMemo(() => {
-    const s = homeSections(base, now);
+    const s = homeSections(base, now, SOON_HOURS);
     return [...s.live, ...s.soon, ...s.today, ...s.next];
   }, [base, now]);
   const chips = useMemo(() => leagueCounts(upcoming), [upcoming]);
   // A remembered league that has nothing now doesn't hide everything else.
   const picked = view.leagues.filter((l) => chips.some((c) => c.label === l));
   const filtered = useMemo(() => (picked.length > 0 ? base.filter((e) => picked.includes(leagueLabel(e))) : base), [base, picked]);
-  const s = useMemo(() => homeSections(filtered, now), [filtered, now]);
-  const withinHour = s.soon.filter((e) => new Date(e.start_at).getTime() - now.getTime() <= HOUR).length;
+  const s = useMemo(() => homeSections(filtered, now, SOON_HOURS), [filtered, now]);
   const buckets = useMemo(() => hourBuckets(filtered, now, 24), [filtered, now]);
-  const followedFn = (e: SportsEvent) => isFollowed(e, follows);
+  const followedFn = useCallback((e: SportsEvent) => isFollowed(e, follows), [follows]);
   const toggleLeague = (l: string) => setView({ leagues: picked.includes(l) ? picked.filter((x) => x !== l) : [...picked, l] });
   const toggleCollapsed = (key: string) =>
     setView({ collapsed: view.collapsed.includes(key) ? view.collapsed.filter((x) => x !== key) : [...view.collapsed, key] });
@@ -119,6 +156,68 @@ function LiveEvents() {
     }
   };
 
+  const settings = (
+    <Popover label="Page settings" icon={<GearIcon size={16} />}>
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[13px] font-semibold text-fg/90">Spoiler-free</span>
+          <Toggle
+            options={[
+              { v: true, label: "On" },
+              { v: false, label: "Off" },
+            ]}
+            value={spoilerFree}
+            onChange={(v) => {
+              if (v !== spoilerFree && !update.isPending && mine.data) update.mutate({ spoiler_free: v });
+            }}
+          />
+          <span className="text-xs text-muted">Hides scores and results until you reveal one.</span>
+        </div>
+        {wide && (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-semibold text-fg/90">Game details</span>
+            <Toggle
+              options={[
+                { v: true, label: "Details beside" },
+                { v: false, label: "In a window" },
+              ]}
+              value={pane}
+              onChange={setPane}
+            />
+          </div>
+        )}
+      </div>
+    </Popover>
+  );
+
+  const section = (key: string, title: string, list: SportsEvent[], empty?: string) => {
+    if (list.length === 0) {
+      if (!empty) return null;
+      return (
+        <div key={key}>
+          <SectionTitle title={title} count={0} />
+          <p className="text-sm text-muted">{empty}</p>
+        </div>
+      );
+    }
+    return view.byLeague ? (
+      <List key={key} id={key} title={title} events={list} {...listProps} />
+    ) : (
+      <SlotList
+        key={key}
+        title={title}
+        events={list}
+        now={now}
+        spoilerFree={spoilerFree}
+        onOpen={open}
+        followed={followedFn}
+        expanded={expanded}
+        onExpand={toggleExpanded}
+        selected={selected}
+      />
+    );
+  };
+
   return (
     <section className="@container flex flex-col gap-8">
       <PageHeader
@@ -136,28 +235,7 @@ function LiveEvents() {
                 onChange={setMine}
               />
             )}
-            {wide && (
-              <Toggle
-                options={[
-                  { v: true, label: "Details beside" },
-                  { v: false, label: "In a window" },
-                ]}
-                value={pane}
-                onChange={setPane}
-              />
-            )}
-            <button
-              type="button"
-              onClick={() => update.mutate({ spoiler_free: !spoilerFree })}
-              disabled={update.isPending || !mine.data}
-              aria-pressed={spoilerFree}
-              title="Spoiler-free mode hides scores and results"
-              className={`rounded-full border px-3 py-1 text-sm font-medium transition-colors ${
-                spoilerFree ? "border-accent-line bg-accent-soft text-accent-fg" : "border-border text-muted hover:text-fg"
-              }`}
-            >
-              Spoiler-free {spoilerFree ? "on" : "off"}
-            </button>
+            {settings}
           </>
         }
       />
@@ -177,8 +255,8 @@ function LiveEvents() {
           <div className="flex flex-col gap-4 rounded-2xl border border-border bg-panel p-4">
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
               <Stat label="Live now" value={s.live.length} live />
-              <Stat label="Within the hour" value={withinHour} />
-              <Stat label="Later today" value={s.soon.length - withinHour + s.today.length} />
+              <Stat label="Up next" value={s.soon.length} />
+              <Stat label="Later today" value={s.today.length} />
               <Stat label="Next days" value={s.next.length} />
               <div className="ml-auto flex flex-wrap items-center gap-2">
                 <Chip on={view.watchable} onClick={() => setView({ watchable: !view.watchable })} title="Hide games no channel or feed carries">
@@ -206,14 +284,12 @@ function LiveEvents() {
                 ))}
               </div>
             )}
-            <Timeline buckets={buckets} />
+            <Timeline buckets={buckets} now={now} live={s.live.length > 0} />
           </div>
-          <Cards title="Live now" events={s.live} spoilerFree={spoilerFree} onOpen={open} selected={selected} live empty="Nothing is on right now." />
-          <Cards title="Starting soon" events={s.soon} spoilerFree={spoilerFree} onOpen={open} selected={selected} empty="Nothing starts in the next 3 hours." />
-          {s.today.length > 0 && <List id="today" title="Later today" events={s.today} {...listProps} />}
-          {nextDays.map((g) => (
-            <List key={g.day} id={g.day} title={dayLabel(g.day, now)} events={g.events} {...listProps} />
-          ))}
+          <Cards events={s.live} spoilerFree={spoilerFree} onOpen={open} selected={selected} />
+          {section("soon", "Up next", s.soon, "Nothing starts in the next hour.")}
+          {section("today", "Later today", s.today)}
+          {nextDays.map((g) => section(g.day, dayLabel(g.day, now), g.events))}
           {s.live.length + s.soon.length + s.today.length + s.next.length === 0 && (
             <Empty>
               Nothing scheduled in the next two days{onlyMine && hasFollows ? " for your teams" : ""}
@@ -229,41 +305,145 @@ function LiveEvents() {
   );
 }
 
+function SectionTitle({ title, count, live }: { title: string; count: number; live?: boolean }) {
+  return (
+    <h2 className="mb-3 flex items-center gap-2 font-display text-lg font-bold text-strong">
+      {live && count > 0 && <span className="h-2 w-2 animate-pulse rounded-full bg-live" aria-hidden="true" />}
+      {title}
+      {count > 0 && <span className="text-sm font-normal text-muted">{count}</span>}
+    </h2>
+  );
+}
+
+/** Cards are the large tiles, used only for games on now. */
 function Cards({
-  title,
   events,
   spoilerFree,
   onOpen,
   selected,
-  live,
-  empty,
 }: {
-  title: string;
   events: SportsEvent[];
   spoilerFree: boolean;
   onOpen: (id: number) => void;
   selected: number | null;
-  live?: boolean;
-  empty: string;
 }) {
   return (
-    <div>
-      <h2 className="mb-3 flex items-center gap-2 font-display text-lg font-bold text-strong">
-        {live && events.length > 0 && <span className="h-2 w-2 animate-pulse rounded-full bg-live" />}
-        {title}
-        {events.length > 0 && <span className="text-sm font-normal text-muted">{events.length}</span>}
-      </h2>
+    <div id="live-now" className="scroll-mt-4">
+      <SectionTitle title="Live now" count={events.length} live />
       {events.length === 0 ? (
-        <p className="text-sm text-muted">{empty}</p>
+        <p className="text-sm text-muted">Nothing is on right now.</p>
       ) : (
         <div className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3 @[96rem]:grid-cols-4 @[128rem]:grid-cols-5 @[160rem]:grid-cols-6">
           {events.map((e) => (
-            <div key={e.id} id={`ev-${e.id}`} className={`scroll-mt-4 ${e.id === selected ? "rounded-2xl ring-2 ring-accent-line" : ""}`}>
+            <div key={e.id} id={`ev-${e.id}`} className={`scroll-mt-4 ${e.id === selected ? "rounded-2xl ring-2 ring-raised-line" : ""}`}>
               <EventCard e={e} spoilerFree={spoilerFree} onOpen={onOpen} />
             </div>
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** PER_LEAGUE is how many games of one league a time slot shows before "+N more". */
+const PER_LEAGUE = 4;
+
+/** untilLabel is "in 25m" / "in 2h 53m" for a slot within the next 12 hours, else "". */
+function untilLabel(start: Date, now: Date): string {
+  const m = Math.round((start.getTime() - now.getTime()) / 60_000);
+  if (m <= 0 || m >= 12 * 60) return "";
+  if (m < 60) return `in ${m}m`;
+  return `in ${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`;
+}
+
+/**
+ * SlotList shows a section as time slots: one header per start time
+ * ("7:00 PM · in 2h 53m") over compact rows without their own time. Big
+ * leagues are cut to PER_LEAGUE games per slot with a "+N more" expander.
+ */
+function SlotList({
+  title,
+  events,
+  now,
+  spoilerFree,
+  onOpen,
+  followed,
+  expanded,
+  onExpand,
+  selected,
+}: {
+  title: string;
+  events: SportsEvent[];
+  now: Date;
+  spoilerFree: boolean;
+  onOpen: (id: number) => void;
+  followed: (e: SportsEvent) => boolean;
+  expanded: string[];
+  onExpand: (label: string) => void;
+  selected: number | null;
+}) {
+  const slots = useMemo(() => timeSlots(events, followed), [events, followed]);
+  return (
+    <div>
+      <SectionTitle title={title} count={events.length} />
+      <div className="flex flex-col gap-4">
+        {slots.map((slot) => {
+          const until = slot.tbd ? "" : untilLabel(slot.start, now);
+          const blocks = slot.leagues.map((g) => {
+            const open = expanded.includes(g.label);
+            // The selected game stays visible even inside a collapsed league.
+            const cut = open || g.events.length <= PER_LEAGUE ? g.events.length : PER_LEAGUE;
+            const sel = g.events.findIndex((e) => e.id === selected);
+            const shown = sel >= cut ? [...g.events.slice(0, cut), g.events[sel]!] : g.events.slice(0, cut);
+            return { g, open, shown, more: g.events.length - PER_LEAGUE };
+          });
+          const rows = blocks.reduce((n, b) => n + b.shown.length + (b.more > 0 ? 1 : 0), 0);
+          return (
+            <div key={slot.key} id={`slot-${slot.key}`} data-slot-start={slot.tbd ? undefined : slot.start.getTime()} className="scroll-mt-4">
+              <h3 className="mb-1.5 flex items-baseline gap-2 px-1 text-sm">
+                <span className="font-semibold tabular-nums text-strong">
+                  {slot.tbd ? "Time TBD" : slot.start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+                </span>
+                {until && <span className="tabular-nums text-muted">· {until}</span>}
+                <span className="text-xs text-muted/80">
+                  · {slot.count} game{slot.count === 1 ? "" : "s"}
+                </span>
+              </h3>
+              <div className="overflow-hidden rounded-2xl border border-border bg-panel">
+                {/* -mb-px hides the last row's divider under the panel's own border. */}
+                <div
+                  className={`-mb-px ${rows > 6 ? "gap-0 @[90rem]:columns-2 @[140rem]:columns-3 [column-rule:1px_solid_var(--color-border)]" : ""}`}
+                >
+                {blocks.map(({ g, open, shown, more }) => (
+                  <div key={g.label} className="break-inside-avoid">
+                    {shown.map((e) => (
+                      <div
+                        key={e.id}
+                        id={`ev-${e.id}`}
+                        className={`scroll-mt-4 border-b border-border ${e.id === selected ? "bg-panel-hover" : ""}`}
+                      >
+                        <EventRow e={e} spoilerFree={spoilerFree} onOpen={onOpen} hideTime />
+                      </div>
+                    ))}
+                    {more > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onExpand(g.label)}
+                        aria-expanded={open}
+                        className="flex w-full items-center gap-2 border-b border-border px-3 py-1.5 text-left text-xs font-medium text-muted transition-colors hover:bg-panel-hover hover:text-fg"
+                      >
+                        <span className={`inline-block w-3 transition-transform ${open ? "-rotate-90" : "rotate-90"}`}>›</span>
+                        {open ? `Show fewer ${g.label}` : `+${more} more ${g.label}`}
+                      </button>
+                    )}
+                  </div>
+                ))}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -303,7 +483,7 @@ function List({
         <div
           key={e.id}
           id={`ev-${e.id}`}
-          className={`scroll-mt-4 break-inside-avoid border-b border-border last:border-b-0 ${e.id === selected ? "bg-accent-soft" : ""}`}
+          className={`scroll-mt-4 break-inside-avoid border-b border-border last:border-b-0 ${e.id === selected ? "bg-panel-hover" : ""}`}
         >
           <EventRow e={e} spoilerFree={spoilerFree} onOpen={onOpen} />
         </div>
@@ -312,9 +492,7 @@ function List({
   );
   return (
     <div>
-      <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
-        {title} <span className="font-normal normal-case">· {events.length}</span>
-      </h2>
+      <SectionTitle title={title} count={events.length} />
       {!byLeague ? (
         rows(events, true)
       ) : (
@@ -333,7 +511,7 @@ function List({
                   <span className={`inline-block w-3 text-muted transition-transform ${shut ? "" : "rotate-90"}`}>›</span>
                   {g.label}
                   <span className="text-xs font-normal text-muted">{g.events.length}</span>
-                  {g.followed && <span className="text-xs text-accent-fg">★ your teams</span>}
+                  {g.followed && <span className="text-xs text-fg/80">★ your teams</span>}
                 </button>
                 {!shut && rows(g.events, false)}
               </div>
@@ -348,34 +526,85 @@ function List({
 function Stat({ label, value, live }: { label: string; value: number; live?: boolean }) {
   return (
     <div className="flex items-baseline gap-2">
-      <span className={`font-display text-2xl font-bold tabular-nums ${live && value > 0 ? "text-live" : "text-strong"}`}>{value}</span>
+      {live && value > 0 && <span className="h-2 w-2 animate-pulse self-center rounded-full bg-live" aria-hidden="true" />}
+      <span className="font-display text-2xl font-bold tabular-nums text-strong">{value}</span>
       <span className="text-xs uppercase tracking-wide text-muted">{label}</span>
     </div>
   );
 }
 
-/** Timeline: games starting in each of the next 24 hours; a bar jumps to that hour's first game. */
-function Timeline({ buckets }: { buckets: { start: Date; count: number; firstId: number | null }[] }) {
+/**
+ * Timeline: games starting per hour over the next 24 hours, cropped to the
+ * busy hours. A bar scrolls to that hour's first time slot (or to Live now
+ * for games already on).
+ */
+function Timeline({ buckets: all, now, live }: { buckets: { start: Date; count: number; firstId: number | null }[]; now: Date; live: boolean }) {
+  const buckets = cropBuckets(all);
+  if (buckets.length === 0) return null;
   const max = Math.max(1, ...buckets.map((b) => b.count));
-  if (buckets.every((b) => b.count === 0)) return null;
+  const jump = (b: (typeof buckets)[number]) => {
+    const from = b.start.getTime();
+    const slot = [...document.querySelectorAll<HTMLElement>("[data-slot-start]")].find((el) => {
+      const t = Number(el.dataset.slotStart);
+      return t >= from && t < from + HOUR;
+    });
+    const isNow = from <= now.getTime() && now.getTime() < from + HOUR;
+    const target = slot ?? (isNow && live ? document.getElementById("live-now") : null) ?? (b.firstId !== null ? document.getElementById(`ev-${b.firstId}`) : null);
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  // Long empty stretches (overnight) shrink to one narrow gap marker.
+  type Item = { kind: "bar"; b: (typeof buckets)[number]; i: number } | { kind: "gap"; from: Date; to: Date };
+  const items: Item[] = [];
+  for (let i = 0; i < buckets.length; ) {
+    let j = i;
+    while (j < buckets.length && buckets[j]!.count === 0) j++;
+    if (j - i >= GAP_HOURS) {
+      items.push({ kind: "gap", from: buckets[i]!.start, to: new Date(buckets[j - 1]!.start.getTime() + HOUR) });
+      i = j;
+    } else {
+      items.push({ kind: "bar", b: buckets[i]!, i });
+      i++;
+    }
+  }
+  const bars = items.filter((x) => x.kind === "bar").length;
+  const every = Math.max(1, Math.ceil(bars / 8));
+  let n = 0;
+  const hourLabel = (d: Date) => d.toLocaleTimeString(undefined, { hour: "numeric" });
   return (
-    <div className="flex h-16 items-end gap-0.5" aria-label="Games starting per hour, next 24 hours">
-      {buckets.map((b, i) => {
-        const label = b.start.toLocaleTimeString(undefined, { hour: "numeric" });
+    <div className="flex h-14 items-end gap-0.5" aria-label="Games starting per hour">
+      {items.map((it) => {
+        if (it.kind === "gap") {
+          return (
+            <div
+              key={`gap-${it.from.getTime()}`}
+              title={`No games ${hourLabel(it.from)} – ${hourLabel(it.to)}`}
+              className="flex h-full w-8 shrink-0 flex-col items-center justify-end gap-1"
+            >
+              <span className="mb-1 text-xs leading-none tracking-widest text-muted/60">⋯</span>
+              <span className="text-[10px] text-transparent">.</span>
+            </div>
+          );
+        }
+        const { b } = it;
+        const label = hourLabel(b.start);
+        const isNow = b.start.getTime() <= now.getTime() && now.getTime() < b.start.getTime() + HOUR;
+        const showLabel = n++ % every === 0;
         return (
           <button
             key={b.start.getTime()}
             type="button"
-            disabled={b.firstId === null}
-            onClick={() => b.firstId !== null && document.getElementById(`ev-${b.firstId}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+            disabled={b.count === 0}
+            onClick={() => jump(b)}
             title={`${label}: ${b.count} game${b.count === 1 ? "" : "s"}`}
             className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1 disabled:cursor-default"
           >
             <span
-              className={`w-full rounded-t ${b.count > 0 ? (i === 0 ? "bg-live/70" : "bg-accent/70 group-hover:bg-accent") : "bg-border/40"}`}
+              className={`w-full rounded-t transition-colors ${
+                b.count === 0 ? "bg-border/40" : isNow && live ? "bg-live/70 group-hover:bg-live" : "bg-muted/30 group-hover:bg-muted/70"
+              }`}
               style={{ height: `${b.count > 0 ? Math.max(12, (b.count / max) * 100) : 4}%` }}
             />
-            <span className={`text-[10px] tabular-nums text-muted ${i % 3 === 0 ? "" : "invisible"}`}>{label}</span>
+            <span className={`whitespace-nowrap text-[10px] tabular-nums text-muted ${showLabel ? "" : "invisible"}`}>{label}</span>
           </button>
         );
       })}

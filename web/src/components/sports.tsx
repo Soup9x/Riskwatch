@@ -20,6 +20,8 @@ import { formatDateTime } from "../lib/time";
 import { useUser } from "../lib/user";
 import { Badge, Empty, ErrorText, LiveBadge, Logo, Modal } from "./ui";
 import { AddToMultiview, WatchButton, WatchLink } from "./WatchButton";
+import { watchClass } from "../lib/watchStyle";
+import { PlayIcon } from "./icons";
 
 
 
@@ -86,12 +88,16 @@ export function Matchup({ e, large = false }: { e: SportsEvent; large?: boolean 
     return (
       <div className={`flex min-w-0 flex-col ${large ? "gap-2" : "gap-1"}`}>
         {[e.away, e.home].map((t, i) => (
-          <div key={t.id} className="flex min-w-0 items-center gap-2">
+          // Away first, home second; a quiet "@" marks the home team.
+          <div key={t.id} className="flex min-w-0 items-center gap-2" title={i === 1 ? `Home: ${t.name}` : `Away: ${t.name}`}>
+            <span className="w-3 shrink-0 text-center text-xs text-muted/70" aria-hidden="true">
+              {i === 1 ? "@" : ""}
+            </span>
             <Logo src={t.logo_url} name={t.abbreviation || t.name} />
-            <span className={`truncate ${large ? "text-base" : "text-sm"} font-semibold text-strong`} title={t.name}>
+            <span className={`truncate ${large ? "text-base" : "text-sm"} font-semibold text-strong`}>
+              <span className="sr-only">{i === 1 ? "at " : ""}</span>
               {large ? t.name : teamName(t)}
             </span>
-            {i === 1 && <span className="text-xs text-muted">home</span>}
           </div>
         ))}
       </div>
@@ -109,7 +115,9 @@ export function Matchup({ e, large = false }: { e: SportsEvent; large?: boolean 
 /** QuickWatch is the event's main Watch button, or nothing when there is nothing to play. */
 export function QuickWatch({ e }: { e: SportsEvent }) {
   const w = firstWatch(e);
-  if (w.channel) return <WatchButton channelId={w.channel.channel_id} compact />;
+  // Red is for what is on now; games that haven't started get an outline.
+  const ghost = !isLive(e);
+  if (w.channel) return <WatchButton channelId={w.channel.channel_id} compact ghost={ghost} />;
   if (w.stream) {
     const target = { kind: "stream" as const, id: w.stream.stream_id, title: w.stream.feed ? `${eventTitle(e)} · ${w.stream.feed}` : eventTitle(e) };
     return (
@@ -117,11 +125,12 @@ export function QuickWatch({ e }: { e: SportsEvent }) {
         <WatchLink
           target={target}
           title="Watch this feed in the browser"
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-accent px-2.5 py-0.5 text-xs font-semibold text-white hover:bg-accent-hover"
+          className={watchClass(true, ghost)}
         >
-          ▶ Watch
+          <PlayIcon size={10} />
+          Watch
         </WatchLink>
-        <AddToMultiview target={target} />
+        <AddToMultiview target={target} ghost={ghost} />
       </span>
     );
   }
@@ -168,11 +177,14 @@ export function EventRow({
   onOpen,
   showDay,
   compact,
+  hideTime,
 }: {
   e: SportsEvent;
   spoilerFree: boolean;
   onOpen: (id: number) => void;
   showDay?: boolean;
+  /** hideTime leaves the start time out, for rows under a time-slot header. */
+  hideTime?: boolean;
   /** compact leaves out logos and counts, for narrow columns. */
   compact?: boolean;
 }) {
@@ -188,7 +200,7 @@ export function EventRow({
       onKeyDown={(ev) => ev.key === "Enter" && onOpen(e.id)}
       className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-panel-hover"
     >
-      <span className={`${showDay ? "w-36" : "w-20"} shrink-0 text-sm tabular-nums text-muted`}>{when}</span>
+      {!hideTime && <span className={`${showDay ? "w-36" : "w-20"} shrink-0 text-sm tabular-nums text-muted`}>{when}</span>}
       {!compact && e.home && e.away && e.source !== "provider" ? (
         <span className="flex shrink-0 gap-1">
           <Logo src={e.away.logo_url} name={e.away.abbreviation || e.away.name} />

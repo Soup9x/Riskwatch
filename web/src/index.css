@@ -10,6 +10,9 @@
   --color-panel-hover: #1b1b20;
   --color-field: #16161a;
   --color-border: #24242a;
+  /* Neutral "selected" surface for active toggles and chips (red is kept for live). */
+  --color-raised: #2e2e35;
+  --color-raised-line: #45454e;
   --color-fg: #e4e4e7;
   --color-strong: #fafafa;
   --color-muted: #a1a1aa;
