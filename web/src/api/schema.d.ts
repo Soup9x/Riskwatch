@@ -280,6 +280,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/stream-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reliability of streams that have played
+         * @description The proxy records every upstream connection: time to the first byte, failures to start, stalls, drops and reconnects. Counts decay with a 3-day half-life, so they describe recent behaviour. Only streams with a history are listed, worst first unless sort=best.
+         */
+        get: operations["listStreamHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stream-health/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Forget a stream's history (it starts again unrated) */
+        delete: operations["resetStreamHealth"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/search": {
         parameters: {
             query?: never;
@@ -1893,8 +1932,49 @@ export interface components {
             total: number;
         };
         ChannelStream: components["schemas"]["Stream"] & {
-            /** @description 0 is tried first. */
+            /** @description Listed position; 0 is first. */
             priority: number;
+            /** @description Tried before every unpinned stream. */
+            pinned: boolean;
+            /** @description 1-based position the proxy tries this stream in (0 when scores are unavailable). */
+            failover_rank: number;
+            health: components["schemas"]["HealthSummary"] | null;
+        };
+        /** @description A stream's recent reliability. Counts are decayed (3-day half-life). score is 0-100; a stream with no history is unrated at 75. */
+        HealthSummary: {
+            score: number;
+            rated: boolean;
+            attempts: number;
+            /** @description Attempts that never delivered data. */
+            failures: number;
+            stalls: number;
+            drops: number;
+            reconnects: number;
+            play_hours: number;
+            avg_startup_seconds: number | null;
+            /** @enum {string} */
+            last_problem: "" | "failed" | "stall" | "drop";
+            /** Format: date-time */
+            last_problem_at: string | null;
+            /** Format: date-time */
+            last_played_at: string | null;
+        };
+        StreamHealth: {
+            /** Format: int64 */
+            stream_id: number;
+            stream_name: string;
+            group_title: string;
+            /** Format: int64 */
+            provider_id: number;
+            provider_name: string;
+            removed: boolean;
+            /** @description Channels that list the stream. */
+            channels: number;
+            health: components["schemas"]["HealthSummary"];
+        };
+        StreamHealthPage: {
+            items: components["schemas"]["StreamHealth"][];
+            total: number;
         };
         Channel: {
             /** Format: int64 */
@@ -1915,6 +1995,11 @@ export interface components {
             stream_count: number;
             /** @description Streams the provider still lists. */
             active_stream_count: number;
+            /**
+             * @description Failover order: health tries pinned streams, then the most reliable (streams within 10 points keep their listed order); manual tries pinned streams, then as listed.
+             * @enum {string}
+             */
+            stream_order: "health" | "manual";
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -1942,6 +2027,10 @@ export interface components {
             enabled?: boolean;
             /** @description Streams in priority order (replaces the current list). */
             stream_ids?: number[];
+            /** @enum {string} */
+            stream_order?: "health" | "manual";
+            /** @description Replaces the pinned streams; each must be linked to the channel. Pins and stream_order don't lock an automatic channel's streams. */
+            pinned_stream_ids?: number[];
             /** @description Automatic channels only: hand these fields back to automatic management. Editing a field locks it. */
             unlock?: ("name" | "number" | "group" | "logo" | "streams" | "tvg_id")[];
         };
@@ -3561,6 +3650,52 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["StreamPage"];
                 };
+            };
+        };
+    };
+    listStreamHealth: {
+        parameters: {
+            query?: {
+                provider_id?: number;
+                sort?: "worst" | "best";
+                limit?: components["parameters"]["Limit"];
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of rated streams. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreamHealthPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    resetStreamHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reset. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

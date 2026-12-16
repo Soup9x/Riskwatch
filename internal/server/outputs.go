@@ -20,6 +20,7 @@ import (
 
 	"github.com/Soup9x/Riskwatch/internal/auth"
 	"github.com/Soup9x/Riskwatch/internal/epg"
+	"github.com/Soup9x/Riskwatch/internal/health"
 	"github.com/Soup9x/Riskwatch/internal/outputs"
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/stream"
@@ -279,16 +280,21 @@ func (d *deadlineWriter) Write(p []byte) (int, error) {
 	return d.w.Write(p)
 }
 
-// StreamResolver adapts the provider store to the stream proxy.
-func StreamResolver(st *providers.Store) stream.Resolver { return resolver{st} }
+// StreamResolver adapts the provider store to the stream proxy. With a
+// health store, a channel's streams come in failover order (pinned first,
+// then most reliable; see package health); nil keeps the listed order.
+func StreamResolver(st *providers.Store, h *health.Store) stream.Resolver { return resolver{st, h} }
 
-type resolver struct{ st *providers.Store }
+type resolver struct {
+	st *providers.Store
+	h  *health.Store
+}
 
 // ChannelSources resolves a channel. A negative id is a single stream (the
 // browser player's "watch this feed"), relayed like a one-stream channel.
 func (r resolver) ChannelSources(ctx context.Context, id int64) (string, []stream.Source, error) {
-	get := r.st.ChannelSources
-	if id < 0 {
+	get, single := r.st.ChannelSources, id < 0
+	if single {
 		id, get = -id, r.st.StreamSource
 	}
 	name, list, err := get(ctx, id)
@@ -301,6 +307,20 @@ func (r resolver) ChannelSources(ctx context.Context, id int64) (string, []strea
 	out := make([]stream.Source, len(list))
 	for i, c := range list {
 		out[i] = stream.Source(c)
+	}
+	if r.h != nil && !single && len(out) > 1 {
+		ids := make([]int64, len(out))
+		for i, c := range out {
+			ids[i] = c.StreamID
+		}
+		// A ranking failure keeps the listed order rather than failing playback.
+		if rank, err := r.h.Rank(ctx, id, ids); err == nil {
+			ordered := make([]stream.Source, len(out))
+			for i, j := range rank.Order {
+				ordered[i] = out[j]
+			}
+			out = ordered
+		}
 	}
 	return name, out, nil
 }

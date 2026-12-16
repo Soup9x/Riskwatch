@@ -301,6 +301,28 @@ export function useStreams(query: StreamQuery, enabled = true) {
   });
 }
 
+export type StreamHealthQuery = { provider_id?: number; sort?: "worst" | "best"; limit?: number; offset?: number };
+
+export function useStreamHealth(query: StreamHealthQuery) {
+  return useQuery({
+    queryKey: ["stream-health", query],
+    placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
+    queryFn: async () => unwrap(await api.GET("/stream-health", { params: { query } })),
+  });
+}
+
+export function useResetStreamHealth() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: number) => unwrap(await api.DELETE("/stream-health/{id}", { params: { path: { id } } })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["stream-health"] });
+      void qc.invalidateQueries({ queryKey: ["channels"] });
+    },
+  });
+}
+
 export function useSearch(q: string) {
   return useQuery({
     queryKey: ["search", q],
