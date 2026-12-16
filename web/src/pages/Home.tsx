@@ -39,6 +39,15 @@ function savedView(): View {
  * of today and the next days, with where to watch each.
  */
 export default function HomePage() {
+  // The details pane lives around the page so the page's links open it.
+  return (
+    <GameLayout>
+      <LiveEvents />
+    </GameLayout>
+  );
+}
+
+function LiveEvents() {
   const leagues = useLeagues();
   const mine = useMySports();
   const spoilerFree = useSpoilerFree();
@@ -111,114 +120,112 @@ export default function HomePage() {
   };
 
   return (
-    <GameLayout>
-      <section className="@container flex flex-col gap-8">
-        <PageHeader
-          title="Live Events"
-          subtitle="What's on now and next, and where to watch it. Times are in your time zone."
-          actions={
-            <>
-              {hasFollows && (
-                <Toggle
-                  options={[
-                    { v: false, label: "All sports" },
-                    { v: true, label: "My teams" },
-                  ]}
-                  value={onlyMine && hasFollows}
-                  onChange={setMine}
-                />
-              )}
-              {wide && (
-                <Toggle
-                  options={[
-                    { v: true, label: "Details beside" },
-                    { v: false, label: "In a window" },
-                  ]}
-                  value={pane}
-                  onChange={setPane}
-                />
-              )}
-              <button
-                type="button"
-                onClick={() => update.mutate({ spoiler_free: !spoilerFree })}
-                disabled={update.isPending || !mine.data}
-                aria-pressed={spoilerFree}
-                title="Spoiler-free mode hides scores and results"
-                className={`rounded-full border px-3 py-1 text-sm font-medium transition-colors ${
-                  spoilerFree ? "border-accent-line bg-accent-soft text-accent-fg" : "border-border text-muted hover:text-fg"
-                }`}
-              >
-                Spoiler-free {spoilerFree ? "on" : "off"}
-              </button>
-            </>
-          }
-        />
-        <ErrorText error={events.error ?? leagues.error} />
-        {leagues.data?.length === 0 && <NoLeagues />}
-        {mine.data && !hasFollows && leagues.data && leagues.data.length > 0 && (
-          <p className="rounded-xl border border-border bg-panel px-4 py-3 text-sm text-muted">
-            Follow your teams to see them first and get a calendar of their games.{" "}
-            <Link to="/teams" className="font-medium text-accent-fg hover:underline">
-              Choose my teams
-            </Link>
-          </p>
-        )}
-
-        {events.data && leagues.data?.length !== 0 && (
+    <section className="@container flex flex-col gap-8">
+      <PageHeader
+        title="Live Events"
+        subtitle="What's on now and next, and where to watch it. Times are in your time zone."
+        actions={
           <>
-            <div className="flex flex-col gap-4 rounded-2xl border border-border bg-panel p-4">
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-                <Stat label="Live now" value={s.live.length} live />
-                <Stat label="Within the hour" value={withinHour} />
-                <Stat label="Later today" value={s.soon.length - withinHour + s.today.length} />
-                <Stat label="Next days" value={s.next.length} />
-                <div className="ml-auto flex flex-wrap items-center gap-2">
-                  <Chip on={view.watchable} onClick={() => setView({ watchable: !view.watchable })} title="Hide games no channel or feed carries">
-                    Watchable only
-                  </Chip>
-                  <Toggle
-                    options={[
-                      { v: false, label: "By time" },
-                      { v: true, label: "By league" },
-                    ]}
-                    value={view.byLeague}
-                    onChange={(v) => setView({ byLeague: v })}
-                  />
-                </div>
-              </div>
-              {chips.length > 1 && (
-                <div className="flex flex-wrap gap-1.5">
-                  <Chip on={picked.length === 0} onClick={() => setView({ leagues: [] })}>
-                    All <span className="text-muted">{upcoming.length}</span>
-                  </Chip>
-                  {chips.map((c) => (
-                    <Chip key={c.label} on={picked.includes(c.label)} onClick={() => toggleLeague(c.label)}>
-                      {c.label} <span className="text-muted">{c.count}</span>
-                    </Chip>
-                  ))}
-                </div>
-              )}
-              <Timeline buckets={buckets} />
-            </div>
-            <Cards title="Live now" events={s.live} spoilerFree={spoilerFree} onOpen={open} selected={selected} live empty="Nothing is on right now." />
-            <Cards title="Starting soon" events={s.soon} spoilerFree={spoilerFree} onOpen={open} selected={selected} empty="Nothing starts in the next 3 hours." />
-            {s.today.length > 0 && <List id="today" title="Later today" events={s.today} {...listProps} />}
-            {nextDays.map((g) => (
-              <List key={g.day} id={g.day} title={dayLabel(g.day, now)} events={g.events} {...listProps} />
-            ))}
-            {s.live.length + s.soon.length + s.today.length + s.next.length === 0 && (
-              <Empty>
-                Nothing scheduled in the next two days{onlyMine && hasFollows ? " for your teams" : ""}
-                {view.watchable || picked.length > 0 ? " with these filters" : ""}.{" "}
-                <Link to="/calendar" className="underline">
-                  Open the calendar
-                </Link>
-              </Empty>
+            {hasFollows && (
+              <Toggle
+                options={[
+                  { v: false, label: "All sports" },
+                  { v: true, label: "My teams" },
+                ]}
+                value={onlyMine && hasFollows}
+                onChange={setMine}
+              />
             )}
+            {wide && (
+              <Toggle
+                options={[
+                  { v: true, label: "Details beside" },
+                  { v: false, label: "In a window" },
+                ]}
+                value={pane}
+                onChange={setPane}
+              />
+            )}
+            <button
+              type="button"
+              onClick={() => update.mutate({ spoiler_free: !spoilerFree })}
+              disabled={update.isPending || !mine.data}
+              aria-pressed={spoilerFree}
+              title="Spoiler-free mode hides scores and results"
+              className={`rounded-full border px-3 py-1 text-sm font-medium transition-colors ${
+                spoilerFree ? "border-accent-line bg-accent-soft text-accent-fg" : "border-border text-muted hover:text-fg"
+              }`}
+            >
+              Spoiler-free {spoilerFree ? "on" : "off"}
+            </button>
           </>
-        )}
-      </section>
-    </GameLayout>
+        }
+      />
+      <ErrorText error={events.error ?? leagues.error} />
+      {leagues.data?.length === 0 && <NoLeagues />}
+      {mine.data && !hasFollows && leagues.data && leagues.data.length > 0 && (
+        <p className="rounded-xl border border-border bg-panel px-4 py-3 text-sm text-muted">
+          Follow your teams to see them first and get a calendar of their games.{" "}
+          <Link to="/teams" className="font-medium text-accent-fg hover:underline">
+            Choose my teams
+          </Link>
+        </p>
+      )}
+
+      {events.data && leagues.data?.length !== 0 && (
+        <>
+          <div className="flex flex-col gap-4 rounded-2xl border border-border bg-panel p-4">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              <Stat label="Live now" value={s.live.length} live />
+              <Stat label="Within the hour" value={withinHour} />
+              <Stat label="Later today" value={s.soon.length - withinHour + s.today.length} />
+              <Stat label="Next days" value={s.next.length} />
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                <Chip on={view.watchable} onClick={() => setView({ watchable: !view.watchable })} title="Hide games no channel or feed carries">
+                  Watchable only
+                </Chip>
+                <Toggle
+                  options={[
+                    { v: false, label: "By time" },
+                    { v: true, label: "By league" },
+                  ]}
+                  value={view.byLeague}
+                  onChange={(v) => setView({ byLeague: v })}
+                />
+              </div>
+            </div>
+            {chips.length > 1 && (
+              <div className="flex flex-wrap gap-1.5">
+                <Chip on={picked.length === 0} onClick={() => setView({ leagues: [] })}>
+                  All <span className="text-muted">{upcoming.length}</span>
+                </Chip>
+                {chips.map((c) => (
+                  <Chip key={c.label} on={picked.includes(c.label)} onClick={() => toggleLeague(c.label)}>
+                    {c.label} <span className="text-muted">{c.count}</span>
+                  </Chip>
+                ))}
+              </div>
+            )}
+            <Timeline buckets={buckets} />
+          </div>
+          <Cards title="Live now" events={s.live} spoilerFree={spoilerFree} onOpen={open} selected={selected} live empty="Nothing is on right now." />
+          <Cards title="Starting soon" events={s.soon} spoilerFree={spoilerFree} onOpen={open} selected={selected} empty="Nothing starts in the next 3 hours." />
+          {s.today.length > 0 && <List id="today" title="Later today" events={s.today} {...listProps} />}
+          {nextDays.map((g) => (
+            <List key={g.day} id={g.day} title={dayLabel(g.day, now)} events={g.events} {...listProps} />
+          ))}
+          {s.live.length + s.soon.length + s.today.length + s.next.length === 0 && (
+            <Empty>
+              Nothing scheduled in the next two days{onlyMine && hasFollows ? " for your teams" : ""}
+              {view.watchable || picked.length > 0 ? " with these filters" : ""}.{" "}
+              <Link to="/calendar" className="underline">
+                Open the calendar
+              </Link>
+            </Empty>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -862,7 +863,7 @@ func (s *Service) PreviewDraft(ctx context.Context, sourceID int64, in SourceInp
 			break
 		}
 	}
-	list := append(rest[:pos:pos], append([]Source{draft}, rest[pos:]...)...)
+	list := slices.Insert(rest, pos, draft)
 	s.mu.Lock()
 	pl, err := s.buildPlanFor(ctx, list)
 	s.mu.Unlock()

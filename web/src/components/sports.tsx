@@ -415,7 +415,7 @@ function EventDetails({ e, spoilerFree, onClose, compact }: { e: SportsEvent; sp
     : formatDateTime(e.start_at);
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-start gap-6">
+      <div className={compact ? "flex flex-col gap-3" : "flex flex-wrap items-start gap-6"}>
         <div className="min-w-0 flex-1">
           <Matchup e={e} large />
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
@@ -426,10 +426,10 @@ function EventDetails({ e, spoilerFree, onClose, compact }: { e: SportsEvent; sp
             {e.kind === "motorsport" && e.round && <span>Round {e.round}</span>}
           </div>
         </div>
-        <div className="flex flex-col items-end gap-2">
+        <div className={compact ? "flex flex-wrap items-center gap-2" : "flex flex-col items-end gap-2"}>
           <StatusBadge e={e} spoilerFree={spoilerFree} />
           <Score e={e} spoilerFree={spoilerFree} />
-          <div className="flex flex-wrap justify-end gap-1.5">
+          <div className={`flex flex-wrap gap-1.5 ${compact ? "" : "justify-end"}`}>
             {e.home && e.away && e.source !== "provider" && (
               <>
                 <FollowButton kind="team" id={e.away.id} label={teamName(e.away)} />
