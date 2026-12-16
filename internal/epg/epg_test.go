@@ -480,3 +480,61 @@ func TestThinMatch(t *testing.T) {
 		}
 	}
 }
+
+// A guide download that stalls mid-file must not hold SQLite's write lock:
+// other writers (a provider refresh saving its streams) go ahead meanwhile.
+func TestImportReleasesLockWhileDownloadStalls(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	src, err := f.svc.Store.CreateSource(ctx, SourceInput{Name: ptr("File"), Kind: ptr(KindUpload)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := guide([]string{"a.tv=A", "b.tv=B"}, []prog{
+		{"a.tv", 0, time.Hour, "One"}, {"a.tv", time.Hour, 2 * time.Hour, "Two"},
+		{"b.tv", 0, time.Hour, "Three"}, {"b.tv", time.Hour, 2 * time.Hour, "Four"},
+	})
+	half := strings.Index(doc, `<programme channel="b.tv"`)
+	pr, pw := io.Pipe()
+	type result struct {
+		rec Refresh
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		rec, err := f.svc.Upload(ctx, src.ID, pr, false)
+		done <- result{rec, err}
+	}()
+	if _, err := io.WriteString(pw, doc[:half]); err != nil {
+		t.Fatal(err)
+	}
+	// The importer has written the first channels and programmes and now
+	// waits for more of the file. Another writer must not wait for it.
+	time.Sleep(300 * time.Millisecond)
+	wrote := make(chan error, 1)
+	go func() {
+		_, err := f.db.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at) VALUES ('t.lock', 'x', ?)`, t0)
+		wrote <- err
+	}()
+	select {
+	case err := <-wrote:
+		if err != nil {
+			t.Fatalf("write during a stalled import: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Error("a write waited behind a stalled guide import")
+	}
+	if _, err := io.WriteString(pw, doc[half:]); err != nil {
+		t.Fatal(err)
+	}
+	_ = pw.Close()
+	r := <-done
+	if r.err != nil || r.rec.Status != StatusOK || r.rec.Programmes != 4 {
+		t.Fatalf("import: %+v %v", r.rec, r.err)
+	}
+	if t.Failed() {
+		if err := <-wrote; err != nil {
+			t.Log(err)
+		}
+	}
+}

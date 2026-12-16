@@ -26,7 +26,10 @@ var migrationsFS embed.FS
 // sqlitePragmas are applied to every new connection.
 var sqlitePragmas = []string{
 	"journal_mode(WAL)",
-	"busy_timeout(5000)",
+	// Writers queue for SQLite's single write lock; wait up to 30 s rather
+	// than fail a provider refresh with SQLITE_BUSY while a guide import,
+	// automatic-channel run or health flush commits.
+	"busy_timeout(30000)",
 	"foreign_keys(1)",
 	"synchronous(NORMAL)",
 }
