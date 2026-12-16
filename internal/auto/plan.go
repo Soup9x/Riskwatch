@@ -624,6 +624,9 @@ func (pl *plan) addEventTarget(it *item, c *candidate) {
 	it.target = t
 }
 
+// derivedAhead: name-only events further ahead get no channel yet.
+const derivedAhead = 7 * 24 * time.Hour
+
 // addDerivedTarget makes an event channel from a stream name alone.
 func (pl *plan) addDerivedTarget(it *item) {
 	ev, dkey := sports.DeriveEvent(it.p, it.loc)
@@ -634,6 +637,12 @@ func (pl *plan) addDerivedTarget(it *item) {
 		return
 	case !it.src.EventChannels:
 		it.note = "no scheduled event; event channels are off for this source"
+		return
+	case it.p.Start != nil && !it.p.TimeOnly && it.p.Start.After(pl.now.Add(derivedAhead)):
+		// A listing for months ahead is usually a stale slot; a schedule
+		// match would still make a channel.
+		it.note = fmt.Sprintf("no scheduled event; listed for %s, more than %d days ahead, so no channel yet",
+			it.p.Start.In(it.loc).Format("Jan 2, 2006"), int(derivedAhead.Hours()/24))
 		return
 	}
 	key := "p:" + dkey

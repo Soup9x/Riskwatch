@@ -64,6 +64,13 @@ var (
 	leadClockRe = regexp.MustCompile(`(?i)^(?:([a-z]{2,4})\s+)?(\d{1,2}:\d{2}\s*(?:am|pm)?(?:\s*(?:et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest))?|\d{1,2}\s*(?:am|pm)(?:\s*(?:et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest))?)\s+`)
 	// A slot number without a separator: "UEFA 04 Home Vs Away 5:45 PM".
 	bareSlotRe = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+&']{1,11}(?:\s[A-Za-z]{2,3})?)\s+\d{2,3}\s+`)
+	// A written date with a year, maybe a weekday and a 24-hour or am/pm
+	// clock: "Sunday, 13 December 2026 14:00", "December 13, 2026 2:00 PM".
+	longDateRe = regexp.MustCompile(`(?i)(?:\b(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+)?(?:\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?),?\s+(\d{4})\b(?:,?\s+(?:at\s+)?(\d{1,2}):(\d{2})\s*(am|pm)?)?`)
+	// "Title // UK Fri 11 Sep 7:50pm // ET Fri 11 Sep 2:50pm": one
+	// segment per zone.
+	zoneSegRe = regexp.MustCompile(`(?i)^(et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest)\s+(.*)$`)
+	weekdayRe = regexp.MustCompile(`(?i)\b(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day|nesday|sday|rsday|urday)?\b\.?,?`)
 	// A title that is only a date: "Sunday, 20 December 2026", "12/20/2026".
 	dateWordsRe = regexp.MustCompile(`(?i)\b(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day|nesday|sday|rsday|urday)?\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b|\b\d{1,4}(?:st|nd|rd|th)?\b|\bof\b|\bthe\b`)
 	// "A @ B | Home Stream | 11:00 PM ET": a feed segment and a clock
@@ -175,6 +182,63 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 			t := time.Date(year, time.Month(month), day, n(4), n(5), n(6), 0, loc).UTC()
 			p.Start, p.DateOnly = &t, m[8] < 0
 			s = s[:m[0]] + " " + s[m[1]:]
+		}
+	}
+
+	// 1b. A written date with a year and a clock: "| Sunday, 13 December
+	// 2026 14:00". (A date alone is an idle slot's title, read below.)
+	if m := longDateRe.FindStringSubmatchIndex(s); m != nil && p.Start == nil && m[12] >= 0 {
+		g := func(i int) string {
+			if m[2*i] < 0 {
+				return ""
+			}
+			return strings.ToLower(s[m[2*i]:m[2*i+1]])
+		}
+		day, mon := g(1), g(2)
+		if mon == "" {
+			mon, day = g(3), g(4)
+		}
+		d, _ := strconv.Atoi(day)
+		year, _ := strconv.Atoi(g(5))
+		hour, _ := strconv.Atoi(g(6))
+		minute, _ := strconv.Atoi(g(7))
+		switch ampm := g(8); {
+		case ampm == "pm" && hour >= 1 && hour < 12:
+			hour += 12
+		case ampm == "am" && hour == 12:
+			hour = 0
+		}
+		if year >= placeholderYear {
+			p.Placeholder = true
+		}
+		if d >= 1 && d <= 31 && hour <= 23 && minute <= 59 && year >= 1990 {
+			t := time.Date(year, months[mon], d, hour, minute, 0, 0, loc).UTC()
+			p.Start = &t
+			s = strings.TrimRight(strings.TrimSpace(s[:m[0]]), " |-,") + " " + s[m[1]:]
+			s = strings.TrimSpace(s)
+		}
+	}
+
+	// "Title // UK Sat 21 Mar 3:55pm // ET Sat 21 Mar 10:55am": keep the
+	// title and one zone's time, Eastern when it has a clock.
+	if parts := strings.Split(s, "//"); len(parts) >= 2 && p.Start == nil {
+		title, when := strings.TrimSpace(parts[0]), ""
+		for _, part := range parts[1:] {
+			m := zoneSegRe.FindStringSubmatch(strings.TrimSpace(part))
+			if m == nil {
+				continue
+			}
+			t := strings.TrimSpace(weekdayRe.ReplaceAllString(m[2], " ")) + " " + m[1]
+			var probe ParsedName
+			if probe.parseClock(t, loc, ref); probe.Start == nil {
+				continue
+			}
+			if when == "" || zoneAbbr[strings.ToLower(m[1])] == "America/New_York" {
+				when = t
+			}
+		}
+		if when != "" {
+			s = title + " " + spaces.ReplaceAllString(when, " ")
 		}
 	}
 
@@ -529,7 +593,9 @@ func CleanName(s string) string {
 	}, s)
 }
 
-func invisible(r rune) bool { return unicode.Is(unicode.Cf, r) }
+// invisible drops format characters and enclosed letters and digits
+// ("EPL 05ⓧ:" markers).
+func invisible(r rune) bool { return unicode.Is(unicode.Cf, r) || (r >= 0x2460 && r <= 0x24FF) }
 
 // FixMojibake repairs UTF-8 text that was decoded as Latin-1/Windows-1252
 // somewhere upstream ("SÃ£o Paulo" -> "São Paulo"). Text that doesn't look

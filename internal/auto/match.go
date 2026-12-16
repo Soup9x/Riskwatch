@@ -54,9 +54,12 @@ func newTeam(name, short, abbr, location, logo string) *team {
 	for _, k := range []string{name, short, abbr} {
 		if n := sports.Normalize(k); n != "" {
 			t.keys = append(t.keys, n)
+			if c := stripClub(n); c != n {
+				t.keys = append(t.keys, c)
+			}
 		}
 	}
-	t.words = wordSet(name + " " + short)
+	t.words = wordSet(stripClub(sports.Normalize(name + " " + short)))
 	for w := range wordSet(name + " " + short + " " + location) {
 		t.all = append(t.all, w)
 	}
@@ -101,10 +104,32 @@ func dice(a, b map[string]bool) float64 {
 	return 2 * float64(n) / float64(len(a)+len(b))
 }
 
+// clubWords are football club markers that providers and schedules add or
+// leave out at will ("Arsenal FC", "Hull City AFC", "AFC Bournemouth").
+var clubWords = map[string]bool{"fc": true, "afc": true, "cf": true}
+
+// stripClub drops clubWords from a normalized name, unless nothing is left.
+func stripClub(n string) string {
+	words := strings.Fields(n)
+	out := words[:0:0]
+	for _, w := range words {
+		if !clubWords[w] {
+			out = append(out, w)
+		}
+	}
+	if len(out) == 0 {
+		return n
+	}
+	return strings.Join(out, " ")
+}
+
 // score says how well a team name from a stream fits a scheduled team.
 func (t *team) score(name string) float64 {
+	if t == nil {
+		return 0
+	}
 	n := sports.Normalize(name)
-	if t == nil || n == "" {
+	if n == "" {
 		return 0
 	}
 	for _, k := range t.keys {
@@ -112,7 +137,15 @@ func (t *team) score(name string) float64 {
 			return 1
 		}
 	}
-	w := wordSet(name)
+	if c := stripClub(n); c != n {
+		for _, k := range t.keys {
+			if c == k {
+				return 1
+			}
+		}
+		n = c
+	}
+	w := wordSet(n)
 	switch {
 	case len(n) >= 3 && subset(w, t.words): // "Raptors" in "Toronto Raptors"
 		return 0.9
@@ -206,6 +239,9 @@ func (m *matcher) derivedLogo(p sports.ParsedName) string {
 		if len(ids) == 1 && m.teamLogos[ids[0]] != "" {
 			return m.teamLogos[ids[0]]
 		}
+	}
+	if p.Series == "" {
+		return ""
 	}
 	return m.seriesLogos[p.Series]
 }
@@ -310,6 +346,9 @@ func loadMatcher(ctx context.Context, db *sql.DB, now time.Time) (*matcher, erro
 		s := sports.SeriesOf(abbr + " " + name)
 		if s == "" {
 			s = strings.ToUpper(strings.TrimSpace(abbr))
+		}
+		if s == "" {
+			continue // no series: its logo would land on unrelated events
 		}
 		// A real schedule's logo wins over a provider league's.
 		if _, ok := m.seriesLogos[s]; !ok || src != sports.SourceProvider {

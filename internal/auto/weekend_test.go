@@ -762,3 +762,59 @@ func TestCollegeListings(t *testing.T) {
 		t.Errorf("g1 name = %q", c.name)
 	}
 }
+
+// Football listings with a written date and UK times, club suffixes, and a
+// rugby listing in the same group with two zones' times.
+func TestFootballListings(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 13, 13, 0, 0, 0, time.UTC)
+	epl := f.league("espn", "EPL", "Premier League", "soccer", "team")
+	home := f.team(epl, "Sampleton", "Sampleton", "SAM", "Sampleton")
+	away := f.team(epl, "AFC Testmouth", "Testmouth", "TES", "Testmouth")
+	hull := f.team(epl, "Hullsample City", "Hullsample", "HUL", "Hullsample")
+	spurs := f.team(epl, "Tottensample Hotspur", "Tottensample", "TOT", "Tottensample")
+	g1 := f.event(epl, "e1", "AFC Testmouth at Sampleton", time.Date(2026, 12, 13, 14, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, home, away)
+	g2 := f.event(epl, "e2", "Tottensample Hotspur at Hullsample City", time.Date(2026, 12, 14, 20, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, hull, spurs)
+	// A league without a series or abbreviation must not lend its logo
+	// to unrelated name-only events.
+	ahl := f.league("thesportsdb", "", "Some Hockey League", "ice hockey", "team")
+	f.exec(`UPDATE sports_leagues SET logo_url = 'https://example.test/hockey.png' WHERE id = ?`, ahl)
+
+	f.stream(f.provA, "EPL Sample", "EPL 05ⓧ: Sampleton FC vs. AFC Testmouth | Sunday, 13 December 2026 14:00")
+	f.stream(f.provA, "EPL Sample", "EPL 10ⓧ: Hullsample City AFC vs. Tottensample Hotspur | Monday, 14 December 2026 20:00")
+	f.stream(f.provA, "EPL Sample", "Sample Rugby League // UK Sat 21 Mar 3:55pm // ET Sat")
+	f.stream(f.provA, "EPL Sample", "Rugby Plus Event 1 | Sample Leopards vs Sample Trinity // UK Mon 14 Dec 7:50pm // ET Mon 14 Dec 2:50pm")
+	f.source(SourceInput{Name: ptr("EPL Sample"), TimeZone: ptr("Europe/London")})
+	res := f.run()
+	if res.Matched != 2 {
+		t.Errorf("result = %+v", res)
+	}
+	chans := f.channelsByKey()
+	for _, id := range []int64{g1, g2} {
+		if c, ok := chans[fmt.Sprintf("e:%d", id)]; !ok || len(c.streams) != 1 {
+			t.Errorf("event %d channel = %+v (ok %v); have %v", id, c, ok, chans)
+		}
+	}
+	// The rugby listing for March gets no channel; the one for tomorrow
+	// does, at 2:50 PM ET, without the hockey league's logo.
+	var n int
+	for k, c := range chans {
+		if strings.HasPrefix(k, "p:") {
+			n++
+			var logo string
+			var start time.Time
+			if err := f.db.QueryRow(`SELECT c.logo_url, a.starts_at FROM channels c JOIN channel_auto a ON a.channel_id = c.id WHERE c.id = ?`,
+				c.id).Scan(&logo, &start); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(c.name, "Leopards") || logo != "" || !start.Equal(time.Date(2026, 12, 14, 19, 50, 0, 0, time.UTC)) {
+				t.Errorf("name-only channel %q logo %q start %v", c.name, logo, start)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("name-only channels = %d; have %v", n, chans)
+	}
+}
