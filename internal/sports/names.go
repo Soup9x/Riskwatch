@@ -58,7 +58,9 @@ var (
 	tailParenRe = regexp.MustCompile(`\s*\(([^)]*)\)\s*$`)
 	leadNumRe   = regexp.MustCompile(`^\d{1,5}\s+`)
 	// A numbered slot prefix: "NBA 01:", "F1 07:", "EPL 12 -".
-	slotRe     = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+&' ]{0,24}?)\s+\d{2,3}\s*(?::|-|\||$)\s*`)
+	slotRe = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+&' ]{0,24}?)\s+\d{2,3}\s*(?::|-|\||$)\s*`)
+	// The same slot at the end: "Reds vs Blues @ Dec 12 6:30 PM :MLS 02".
+	tailSlotRe = regexp.MustCompile(`\s+:\s*([A-Za-z][A-Za-z0-9+&']{0,11})\s+\d{1,3}\s*$`)
 	vsRe       = regexp.MustCompile(`(?i)\s+(?:vs\.?|v\.?|x)\s+`)
 	atRe       = regexp.MustCompile(`(?i)\s+(?:@|at)\s+`)
 	gpRe       = regexp.MustCompile(`(?i)\bgp\b`)
@@ -129,7 +131,7 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		loc = time.UTC
 	}
 	var p ParsedName
-	s := spaces.ReplaceAllString(FixMojibake(raw), " ")
+	s := spaces.ReplaceAllString(CleanName(raw), " ")
 
 	// 1. A full timestamp anywhere in the name.
 	if m := timestampRe.FindStringSubmatchIndex(s); m != nil {
@@ -192,7 +194,12 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		s = s[:m[0]]
 	}
 	s = strings.TrimSpace(s)
-	if m := slotRe.FindStringSubmatch(s); m != nil {
+	if m := tailSlotRe.FindStringSubmatchIndex(s); m != nil {
+		slot = s[m[2]:m[3]]
+		hints = append(hints, slot)
+		s = s[:m[0]]
+	}
+	if m := slotRe.FindStringSubmatch(s); m != nil && slot == "" {
 		slot = strings.TrimSpace(m[1])
 		hints = append(hints, slot)
 		s = s[len(m[0]):]
@@ -204,7 +211,7 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		s = p.parseClock(s, loc, ref)
 	}
 
-	p.Title = strings.Trim(spaces.ReplaceAllString(s, " "), " -:|,")
+	p.Title = strings.Trim(spaces.ReplaceAllString(s, " "), " -:|,@")
 	if !hasLetters(p.Title) {
 		p.Placeholder = true
 		p.Title = ""
@@ -387,6 +394,24 @@ var cp1252 = map[rune]byte{
 	'Š': 0x8A, '‹': 0x8B, 'Œ': 0x8C, 'Ž': 0x8E, '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94,
 	'•': 0x95, '–': 0x96, '—': 0x97, '˜': 0x98, '™': 0x99, 'š': 0x9A, '›': 0x9B, 'œ': 0x9C, 'ž': 0x9E, 'Ÿ': 0x9F,
 }
+
+// CleanName repairs mojibake and drops invisible format characters
+// (bidi isolates like U+2069, zero-width spaces, BOMs) that some providers
+// leave in names.
+func CleanName(s string) string {
+	s = FixMojibake(s)
+	if strings.IndexFunc(s, invisible) < 0 {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		if invisible(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+func invisible(r rune) bool { return unicode.Is(unicode.Cf, r) }
 
 // FixMojibake repairs UTF-8 text that was decoded as Latin-1/Windows-1252
 // somewhere upstream ("SÃ£o Paulo" -> "São Paulo"). Text that doesn't look

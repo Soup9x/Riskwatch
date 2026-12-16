@@ -419,7 +419,7 @@ func (s *Service) apply(ctx context.Context, pl *plan) (Result, []issue, error) 
 			id := ex.id
 			k := fmt.Sprintf("noguide:%d", id)
 			pl.issues[k] = issue{key: k, kind: IssueNoGuide, channelID: &id,
-				message: fmt.Sprintf("Channel %q has no guide data: no guide channel matches its streams", t.name)}
+				message: fmt.Sprintf("Channel %s has no guide data: no guide channel matches its streams", quoteName(t.name))}
 		}
 	}
 

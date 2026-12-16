@@ -304,3 +304,45 @@ func TestSportsGroupOddities(t *testing.T) {
 		t.Fatalf("channels = %v", got)
 	}
 }
+
+// "Name @ Mon DD h:mm PM :MLS NN" listings: studio shows and games the
+// schedule has nothing near (an old listing, the off-season) are not
+// problems; a game the schedule should have had still is.
+func TestDatedSlotsAndShows(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 15, 20, 0, 0, 0, time.UTC)
+	mls := f.league("espn", "MLS", "MLS", "soccer", "team")
+	reds := f.team(mls, "Sample Reds", "Reds", "RED", "Sample")
+	blues := f.team(mls, "Other Blues", "Blues", "BLU", "Other")
+	kick := time.Date(2026, 12, 18, 0, 30, 0, 0, time.UTC) // Dec 17, 7:30 PM ET
+	f.event(mls, "m1", "Other Blues at Sample Reds", kick, "", sports.SessionNone, reds, blues)
+
+	f.stream(f.provA, "MLS", "MLS Countdown @ Dec 17 5:30 PM :MLS 01")
+	f.stream(f.provA, "MLS", "MLS Wrap Up\u2069 @ Dec 17 11:30 PM :MLS 04")
+	f.stream(f.provA, "MLS", "Hawks FC vs Owls SC @ Dec 12 6:30 PM :MLS 02")   // past, nothing scheduled then
+	f.stream(f.provA, "MLS", "Hawks FC vs Owls SC @ Dec 28 6:30 PM :MLS 05")   // off-season date
+	f.stream(f.provA, "MLS", "Lions FC vs Tigers SC @ Dec 17 7:30 PM :MLS 06") // the schedule should have it
+	f.stream(f.provA, "MLS", "Sample Reds vs Other Blues @ Dec 17 7:30 PM :MLS 03")
+	f.source(SourceInput{Name: ptr("MLS"), GroupInclude: ptr("^MLS$")})
+	f.run()
+
+	issues, sum, err := f.svc.Store.ListIssues(f.ctx, "", false)
+	if err != nil || sum.Unmatched != 1 {
+		t.Fatalf("issues = %+v %+v %v", sum, issues, err)
+	}
+	for _, is := range issues {
+		if strings.Contains(is.Message, `\u`) || !strings.Contains(is.Message, `"Lions FC vs Tigers SC @ Dec 17 7:30 PM :MLS 06"`) {
+			t.Errorf("issue message = %q", is.Message)
+		}
+	}
+	got := f.channelsByKey()
+	matched := false
+	for k, c := range got {
+		if strings.HasPrefix(k, "e:") && len(c.streams) == 1 {
+			matched = true
+		}
+	}
+	if !matched {
+		t.Fatalf("game not matched: %v", got)
+	}
+}

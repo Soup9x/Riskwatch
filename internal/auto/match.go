@@ -143,6 +143,17 @@ type matcher struct {
 	scheduled map[string]bool // series with a schedule from ESPN/TheSportsDB
 }
 
+// scheduledNear says whether the schedule (ESPN/TheSportsDB, not provider
+// names) has an event of series within d of t.
+func (m *matcher) scheduledNear(series string, t time.Time, d time.Duration) bool {
+	for _, c := range m.bySeries[series] {
+		if c.Source != sports.SourceProvider && absDur(c.Start.Sub(t)) <= d {
+			return true
+		}
+	}
+	return false
+}
+
 // Matching window: events from 2 days ago to 14 days ahead.
 const (
 	matchBack  = 48 * time.Hour

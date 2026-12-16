@@ -443,7 +443,7 @@ func (s *Service) planEvent(ctx context.Context, pl *plan, it *item, lead time.D
 		if !it.manual && it.match.Confidence < lowConfidence {
 			id := it.ID
 			pl.issues["low:"+fmt.Sprint(it.ID)] = issue{key: "low:" + fmt.Sprint(it.ID), kind: IssueLowConfidence, streamID: &id,
-				message: fmt.Sprintf("%q was linked to %s with %d%% confidence (%s)", it.Name, it.match.EventName,
+				message: fmt.Sprintf("%s was linked to %s with %d%% confidence (%s)", quoteName(it.Name), it.match.EventName,
 					int(it.match.Confidence*100), it.match.Reason)}
 		}
 		pl.addEventTarget(it, it.match.cand)
@@ -459,10 +459,17 @@ func (s *Service) planEvent(ctx context.Context, pl *plan, it *item, lead time.D
 func (pl *plan) unmatched(it *item) {
 	best := it.best
 	recent := it.p.Start == nil || (it.p.Start.After(pl.now.Add(-12*time.Hour)) && it.p.Start.Before(pl.now.Add(matchAhead)))
-	// Shows (build-up, reviews) aren't in schedules: not a problem.
-	if pl.matcher.scheduled[it.p.Series] && recent && !it.alternate && !it.p.Session.IsShow() {
+	// Shows (build-up, reviews, studio shows like "Countdown" or "Wrap Up",
+	// which name no teams) aren't in schedules: not a problem.
+	show := it.p.Session.IsShow() || (!it.p.Motorsport && (it.p.Home == "" || it.p.Away == ""))
+	// A dated name the schedule has nothing near (off-season, an old
+	// listing) is stale, not missing from the schedule.
+	if it.p.Start != nil && !pl.matcher.scheduledNear(it.p.Series, *it.p.Start, staleDateWindow) {
+		recent = false
+	}
+	if pl.matcher.scheduled[it.p.Series] && recent && !it.alternate && !show {
 		id := it.ID
-		msg := fmt.Sprintf("%q looks like a %s event, but no scheduled event matches it", it.Name, it.p.Series)
+		msg := fmt.Sprintf("%s looks like a %s event, but no scheduled event matches it", quoteName(it.Name), it.p.Series)
 		if len(best) > 0 {
 			msg += fmt.Sprintf(" (closest: %s, %d%%)", best[0].EventName, int(best[0].Confidence*100))
 		}
@@ -729,3 +736,11 @@ func (pl *plan) sortStreams() {
 		}
 	}
 }
+
+// staleDateWindow: a dated feed is only a schedule problem when the
+// schedule has an event of its series within this long of its time.
+const staleDateWindow = 36 * time.Hour
+
+// quoteName quotes a stream name for messages, without Go escapes for the
+// invisible characters some providers leave in names.
+func quoteName(s string) string { return "\"" + sports.CleanName(s) + "\"" }

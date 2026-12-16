@@ -94,7 +94,7 @@ func qualityRank(name string) int {
 // displayName tidies a provider title for a channel name: quality tags and
 // doubled spaces go, case is kept.
 func displayName(s string) string {
-	s = qualityRe.ReplaceAllString(epg.StripCountry(sports.FixMojibake(s)), "")
+	s = qualityRe.ReplaceAllString(epg.StripCountry(sports.CleanName(s)), "")
 	s = strings.Join(strings.Fields(s), " ")
 	return strings.Trim(s, " -:|,")
 }
@@ -102,7 +102,7 @@ func displayName(s string) string {
 // feedLabel names an alternate feed: its bracketed label, else the part of
 // the name that isn't prefixes ("Ferrari Lewis Hamilton").
 func feedLabel(raw string, p sports.ParsedName) string {
-	if m := driverInfoRe.FindStringSubmatch(sports.FixMojibake(raw)); m != nil {
+	if m := driverInfoRe.FindStringSubmatch(sports.CleanName(raw)); m != nil {
 		return m[1] + " (" + m[2] + ")"
 	}
 	if p.Feed != "" {
@@ -117,7 +117,7 @@ func feedLabel(raw string, p sports.ParsedName) string {
 // affiliate reads a local station name: the network, the nicknames of the
 // teams it carries, its call sign and market. ok is false for other names.
 func affiliate(raw string) (network string, nicknames []string, call, market string, ok bool) {
-	m := affiliateRe.FindStringSubmatch(sports.FixMojibake(raw))
+	m := affiliateRe.FindStringSubmatch(sports.CleanName(raw))
 	if m == nil {
 		return "", nil, "", "", false
 	}
