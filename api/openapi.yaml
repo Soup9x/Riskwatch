@@ -1604,6 +1604,31 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/SportsCatalogItem" }
+  /sports/thesportsdb/leagues:
+    get:
+      operationId: searchTheSportsDBLeagues
+      tags: [sports]
+      summary: Find TheSportsDB leagues by name
+      description: >
+        Catalog leagues first, then TheSportsDB's list of every league
+        (cached for a day; up to 50 results). TheSportsDB's free key lists
+        only about ten leagues, so `limited` is true and a personal key
+        (RISKWATCH_THESPORTSDB_API_KEY) is needed to search them all.
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: Words to match in the name, short name or sport. }
+      responses:
+        "200":
+          description: Matching leagues.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, limited]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/SportsCatalogItem" }
+                  limited: { type: boolean }
   /sports/parse:
     post:
       operationId: parseStreamNames
@@ -2011,12 +2036,18 @@ paths:
     delete:
       operationId: restoreAutoIgnored
       tags: [auto]
-      summary: Let a deleted automatic channel be created again
+      summary: Let a deleted automatic channel (or all of them) be created again
+      description: >
+        Entries also leave the list by themselves an hour after deletion once
+        no source produces the channel any more.
       parameters:
         - name: key
           in: query
-          required: true
           schema: { type: string }
+        - name: all
+          in: query
+          description: Restore every deleted channel (key is then ignored).
+          schema: { type: boolean }
       responses:
         "204": { description: Restored; it comes back on the next run. }
         "400": { $ref: "#/components/responses/BadRequest" }
@@ -3206,8 +3237,8 @@ components:
         league ("F1", events in "F1 events"), or one per provider group.
     AutoSource:
       type: object
-      required: [id, name, enabled, sort_order, provider_id, provider_name, group_include, group_exclude, name_exclude,
-        time_zone, regular_channels, event_channels, alternate_feeds, group_mode, target_group_id, number_start,
+      required: [id, name, enabled, sort_order, provider_id, provider_name, group_include, group_exclude, name_include,
+        name_exclude, time_zone, regular_channels, event_channels, alternate_feeds, group_mode, target_group_id, number_start,
         channel_count, created_at, updated_at]
       properties:
         id: { type: integer, format: int64 }
@@ -3218,6 +3249,7 @@ components:
         provider_name: { type: string }
         group_include: { type: string, description: Case-insensitive pattern on the provider group. }
         group_exclude: { type: string }
+        name_include: { type: string, description: "Case-insensitive pattern; only streams whose names match are used (empty: every name)." }
         name_exclude: { type: string }
         time_zone: { type: string, description: Zone of times embedded in stream names. }
         regular_channels: { type: boolean }
@@ -3239,6 +3271,7 @@ components:
         provider_id: { type: integer, format: int64, description: "0 for every provider." }
         group_include: { type: string, maxLength: 500 }
         group_exclude: { type: string, maxLength: 500 }
+        name_include: { type: string, maxLength: 500 }
         name_exclude: { type: string, maxLength: 500 }
         time_zone: { type: string }
         regular_channels: { type: boolean }

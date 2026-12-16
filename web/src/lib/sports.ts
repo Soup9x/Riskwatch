@@ -197,3 +197,62 @@ export function weekStartDay(locale?: string): number {
   }
   return 0;
 }
+
+/** leagueLabel is the short name a chip or section shows for an event's league. */
+export function leagueLabel(e: SportsEvent): string {
+  return e.league_abbreviation || e.league_name || "Other";
+}
+
+/** isWatchable: some channel or feed carries the event. */
+export function isWatchable(e: SportsEvent): boolean {
+  return e.channels.length > 0 || e.streams.length > 0;
+}
+
+/** leagueCounts lists leagues by how many events they have, most first (ties by name). */
+export function leagueCounts(events: SportsEvent[]): { label: string; count: number }[] {
+  const m = new Map<string, number>();
+  for (const e of events) m.set(leagueLabel(e), (m.get(leagueLabel(e)) ?? 0) + 1);
+  return [...m.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+}
+
+/**
+ * groupByLeague splits a time-ordered list into one group per league, keeping
+ * each group in time order. Leagues with a followed game come first, then
+ * the rest by their first game.
+ */
+export function groupByLeague(events: SportsEvent[], followed: (e: SportsEvent) => boolean = () => false): { label: string; events: SportsEvent[]; followed: boolean }[] {
+  const out: { label: string; events: SportsEvent[]; followed: boolean }[] = [];
+  const by = new Map<string, (typeof out)[number]>();
+  for (const e of events) {
+    const label = leagueLabel(e);
+    let g = by.get(label);
+    if (!g) {
+      g = { label, events: [], followed: false };
+      by.set(label, g);
+      out.push(g);
+    }
+    g.events.push(e);
+    if (followed(e)) g.followed = true;
+  }
+  return out.filter((g) => g.followed).concat(out.filter((g) => !g.followed));
+}
+
+/**
+ * hourBuckets counts events starting in each of the next `hours` clock hours
+ * (the current hour first), for the timeline strip. Live games count in the
+ * current hour; TBD times are left out.
+ */
+export function hourBuckets(events: SportsEvent[], now: Date, hours = 24): { start: Date; count: number; firstId: number | null }[] {
+  const h0 = new Date(now);
+  h0.setMinutes(0, 0, 0);
+  const out = Array.from({ length: hours }, (_, i) => ({ start: new Date(h0.getTime() + i * HOUR), count: 0, firstId: null as number | null }));
+  for (const e of events) {
+    if (e.time_tbd || e.removed) continue;
+    const i = Math.max(0, Math.floor((new Date(e.start_at).getTime() - h0.getTime()) / HOUR));
+    if (i >= hours || isOver(e, now)) continue;
+    const b = out[i]!;
+    b.count++;
+    if (b.firstId === null) b.firstId = e.id;
+  }
+  return out;
+}

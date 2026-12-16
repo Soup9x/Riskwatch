@@ -66,6 +66,10 @@ var (
 	bareSlotRe = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+&']{1,11}(?:\s[A-Za-z]{2,3})?)\s+\d{2,3}\s+`)
 	// A title that is only a date: "Sunday, 20 December 2026", "12/20/2026".
 	dateWordsRe = regexp.MustCompile(`(?i)\b(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day|nesday|sday|rsday|urday)?\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b|\b\d{1,4}(?:st|nd|rd|th)?\b|\bof\b|\bthe\b`)
+	// "A @ B | Home Stream | 11:00 PM ET": a feed segment and a clock
+	// segment after the title.
+	feedSegRe   = regexp.MustCompile(`(?i)^(?:home|away|national|local|alt(?:ernate)?|main|backup)\s+(?:stream|feed|broadcast)$`)
+	clockSegRe  = regexp.MustCompile(`(?i)^\d{1,2}(?::\d{2}\s*(?:am|pm)?|\s*(?:am|pm))(?:\s*(?:et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest))?$`)
 	bracketRe   = regexp.MustCompile(`\[([^\]]*)\]`)
 	leadParenRe = regexp.MustCompile(`^\s*\(([^)]*)\)\s*`)
 	tailParenRe = regexp.MustCompile(`\s*\(([^)]*)\)\s*$`)
@@ -76,11 +80,16 @@ var (
 	tailSlotRe = regexp.MustCompile(`(?:^|\s+):\s*([A-Za-z][A-Za-z0-9+&']{0,11})\s+\d{1,3}\s*$`)
 	vsRe       = regexp.MustCompile(`(?i)\s+(?:vs\.?|v\.?|x)\s+`)
 	atRe       = regexp.MustCompile(`(?i)\s+(?:@|at)\s+`)
-	gpRe       = regexp.MustCompile(`(?i)\bgp\b`)
-	grandPrixW = regexp.MustCompile(`(?i)\bgrand\s+prix\b`)
-	separators = regexp.MustCompile(`\s*(?:[:|–—]|\s-\s)\s*`)
-	spaces     = regexp.MustCompile(`\s+`)
-	noiseRe    = regexp.MustCompile(`(?i)\b(?:live|hd|fhd|uhd|4k|sd|replay|show|session)\b`)
+	// A broadcaster, and maybe a local station's call sign, after a team:
+	// "Baltimore Ravens @ PIT CBS WJZ", "Chiefs vs NE ESPN".
+	networkTailRe = regexp.MustCompile(`\s+((?:CBS|CBSSN|CBS\s+Sports\s+Network|FOX|NBC|ABC|ESPN2|ESPNU|ESPNEWS|ESPN\+?|(?i:prime\s+video)|Amazon|NFL\s+Network|NFLN|NFL\+|Peacock|Netflix|CW|TNT|TBS|truTV|Paramount\+|YouTube|Apple\s+TV\+?|FS1|FS2|BTN|B1G\+|SECN\+?|ACCN|ACCNX|NBCSN|TSN\d?|Sportsnet)(?:\s+[KW][A-Z]{2,3})?)$`)
+	rankRe        = regexp.MustCompile(`#\d{1,2}\b|\(#?\d{1,2}\)`)
+	tbdRe         = regexp.MustCompile(`(?i)(?:^|\s)(?:tbd|tba)$`)
+	gpRe          = regexp.MustCompile(`(?i)\bgp\b`)
+	grandPrixW    = regexp.MustCompile(`(?i)\bgrand\s+prix\b`)
+	separators    = regexp.MustCompile(`\s*(?:[:|–—]|\s-\s)\s*`)
+	spaces        = regexp.MustCompile(`\s+`)
+	noiseRe       = regexp.MustCompile(`(?i)\b(?:live|hd|fhd|uhd|4k|sd|replay|show|session)\b`)
 )
 
 // gpSeries name their race weekends "X Grand Prix".
@@ -108,12 +117,13 @@ var seriesDefs = []seriesDef{
 	{"WRC", regexp.MustCompile(`(?i)\bwrc\b`), true},
 	{"NFL", regexp.MustCompile(`(?i)\bnfl\b`), false},
 	{"WNBA", regexp.MustCompile(`(?i)\bwnba\b`), false},
+	{"G League", regexp.MustCompile(`(?i)\bnba\s*g\b|\bnbag\b|\bg\s*league\b`), false},
 	{"NBA", regexp.MustCompile(`(?i)\bnba\b`), false},
 	{"NHL", regexp.MustCompile(`(?i)\bnhl\b`), false},
 	{"MLB", regexp.MustCompile(`(?i)\bmlb\b`), false},
 	{"MLS", regexp.MustCompile(`(?i)\bmls\b`), false},
-	{"NCAAF", regexp.MustCompile(`(?i)\bncaaf\b|\bcollege\s*football\b`), false},
-	{"NCAAB", regexp.MustCompile(`(?i)\bncaab\b|\bcollege\s*basketball\b`), false},
+	{"NCAAF", regexp.MustCompile(`(?i)\bncaaf\b|\bcfb\b|\bcollege\s*football\b`), false},
+	{"NCAAB", regexp.MustCompile(`(?i)\bncaa[bmw]\b|\bcbb\b|\bcollege\s*basketball\b`), false},
 	{"Premier League", regexp.MustCompile(`(?i)\bepl\b|\bpremier\s*league\b`), false},
 	{"Champions League", regexp.MustCompile(`(?i)\bucl\b|\buefa\s*cl\b|\bchampions\s*league\b`), false},
 	{"UFC", regexp.MustCompile(`(?i)\bufc\b`), false},
@@ -165,6 +175,28 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 			t := time.Date(year, time.Month(month), day, n(4), n(5), n(6), 0, loc).UTC()
 			p.Start, p.DateOnly = &t, m[8] < 0
 			s = s[:m[0]] + " " + s[m[1]:]
+		}
+	}
+
+	// "A @ B • ESPN •": bullets only separate a network from the title.
+	s = strings.ReplaceAll(s, "•", " ")
+
+	// "Title | Home Stream | 11:00 PM ET": put the feed and clock where
+	// the steps below expect them ("Title [Home Stream] 11:00 PM ET").
+	if parts := strings.Split(s, "|"); len(parts) >= 2 {
+		clock, feed := "", ""
+		if last := strings.TrimSpace(parts[len(parts)-1]); clockSegRe.MatchString(last) {
+			clock, parts = last, parts[:len(parts)-1]
+		}
+		if n := len(parts); n >= 2 && feedSegRe.MatchString(strings.TrimSpace(parts[n-1])) {
+			feed, parts = strings.TrimSpace(parts[n-1]), parts[:n-1]
+		}
+		if clock != "" || feed != "" {
+			s = strings.Join(parts, "|")
+			if feed != "" {
+				s += " [" + feed + "]"
+			}
+			s += " " + clock
 		}
 	}
 
@@ -290,6 +322,19 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		p.Away, p.Home = cleanTeam(parts[0], series), cleanTeam(parts[1], series)
 	} else if parts := vsRe.Split(p.Title, 2); len(parts) == 2 && hasLetters(parts[0]) && hasLetters(parts[1]) {
 		p.Home, p.Away = cleanTeam(parts[0], series), cleanTeam(parts[1], series)
+	}
+	// A market's broadcast of the game: the network (and station) is the feed.
+	for _, side := range []*string{&p.Home, &p.Away} {
+		if m := networkTailRe.FindStringSubmatchIndex(*side); m != nil && hasLetters((*side)[:m[0]]) {
+			if p.Feed == "" {
+				p.Feed = (*side)[m[2]:m[3]]
+			}
+			*side = strings.TrimSpace((*side)[:m[0]])
+		}
+	}
+	// "TBD vs TBD": the teams aren't known yet, so there is no game to find.
+	if tbdRe.MatchString(p.Home) || tbdRe.MatchString(p.Away) {
+		p.Home, p.Away = "", ""
 	}
 	return p
 }
@@ -430,10 +475,19 @@ func cleanTeam(s string, series *seriesDef) string {
 	if i := strings.LastIndexAny(s, ":|"); i >= 0 {
 		s = s[i+1:]
 	}
+	// Poll rankings: "#19 Ohio State", "Ohio State (19)".
+	s = rankRe.ReplaceAllString(s, " ")
 	if series != nil {
 		s = series.re.ReplaceAllString(s, " ")
 	}
 	return strings.Trim(spaces.ReplaceAllString(s, " "), " -:|,")
+}
+
+// IsNetworkFeed says whether a feed label is a broadcaster (and maybe a
+// station's call sign) taken from after a team's name: a market's main
+// broadcast of the game, not an alternate view.
+func IsNetworkFeed(feed string) bool {
+	return networkTailRe.MatchString(" " + feed)
 }
 
 func hasLetters(s string) bool {

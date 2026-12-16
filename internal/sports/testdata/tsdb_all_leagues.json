@@ -1,0 +1,6 @@
+{"leagues": [
+ {"idLeague": "9101", "strLeague": "Sample Hockey League", "strSport": "Ice Hockey", "strLeagueAlternate": "SHL"},
+ {"idLeague": "9102", "strLeague": "Sample Rally Series", "strSport": "Motorsport", "strLeagueAlternate": ""},
+ {"idLeague": "9103", "strLeague": "_Defunct Sample League", "strSport": "Soccer"},
+ {"idLeague": "4738", "strLeague": "American AHL", "strSport": "Ice Hockey"}
+]}

@@ -1231,6 +1231,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sports/thesportsdb/leagues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find TheSportsDB leagues by name
+         * @description Catalog leagues first, then TheSportsDB's list of every league (cached for a day; up to 50 results). TheSportsDB's free key lists only about ten leagues, so `limited` is true and a personal key (RISKWATCH_THESPORTSDB_API_KEY) is needed to search them all.
+         */
+        get: operations["searchTheSportsDBLeagues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sports/parse": {
         parameters: {
             query?: never;
@@ -1530,7 +1550,10 @@ export interface paths {
         get: operations["listAutoIgnored"];
         put?: never;
         post?: never;
-        /** Let a deleted automatic channel be created again */
+        /**
+         * Let a deleted automatic channel (or all of them) be created again
+         * @description Entries also leave the list by themselves an hour after deletion once no source produces the channel any more.
+         */
         delete: operations["restoreAutoIgnored"];
         options?: never;
         head?: never;
@@ -2671,6 +2694,8 @@ export interface components {
             /** @description Case-insensitive pattern on the provider group. */
             group_include: string;
             group_exclude: string;
+            /** @description Case-insensitive pattern; only streams whose names match are used (empty: every name). */
+            name_include: string;
             name_exclude: string;
             /** @description Zone of times embedded in stream names. */
             time_zone: string;
@@ -2700,6 +2725,7 @@ export interface components {
             provider_id?: number;
             group_include?: string;
             group_exclude?: string;
+            name_include?: string;
             name_exclude?: string;
             time_zone?: string;
             regular_channels?: boolean;
@@ -5188,6 +5214,32 @@ export interface operations {
             };
         };
     };
+    searchTheSportsDBLeagues: {
+        parameters: {
+            query?: {
+                /** @description Words to match in the name */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching leagues. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["SportsCatalogItem"][];
+                        limited: boolean;
+                    };
+                };
+            };
+        };
+    };
     parseStreamNames: {
         parameters: {
             query?: never;
@@ -5769,8 +5821,10 @@ export interface operations {
     };
     restoreAutoIgnored: {
         parameters: {
-            query: {
-                key: string;
+            query?: {
+                key?: string;
+                /** @description Restore every deleted channel (key is then ignored). */
+                all?: boolean;
             };
             header?: never;
             path?: never;

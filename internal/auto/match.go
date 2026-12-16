@@ -141,6 +141,29 @@ type matcher struct {
 	all       []*candidate
 	byID      map[int64]*candidate
 	scheduled map[string]bool // series with a schedule from ESPN/TheSportsDB
+	// Logos for channels made from stream names alone.
+	teamLogos   map[int64]string
+	seriesLogos map[string]string
+}
+
+// derivedLogo picks a logo for an event known only from a stream name:
+// the home (else away) team's, if the name is one team's, else the logo of
+// a league of the same series.
+func (m *matcher) derivedLogo(p sports.ParsedName) string {
+	if m == nil {
+		return ""
+	}
+	for _, side := range []string{p.Home, p.Away} {
+		n := sports.Normalize(side)
+		ids := m.teams[n]
+		if len(ids) == 0 {
+			ids = m.nicks[n]
+		}
+		if len(ids) == 1 && m.teamLogos[ids[0]] != "" {
+			return m.teamLogos[ids[0]]
+		}
+	}
+	return m.seriesLogos[p.Series]
 }
 
 // scheduledNear says whether the schedule (ESPN/TheSportsDB, not provider
@@ -162,7 +185,8 @@ const (
 
 func loadMatcher(ctx context.Context, db *sql.DB, now time.Time) (*matcher, error) {
 	m := &matcher{now: now, bySeries: map[string][]*candidate{}, byID: map[int64]*candidate{}, scheduled: map[string]bool{},
-		teams: map[string][]int64{}, nicks: map[string][]int64{}}
+		teams: map[string][]int64{}, nicks: map[string][]int64{}, teamLogos: map[int64]string{},
+		seriesLogos: map[string]string{}}
 	rows, err := db.QueryContext(ctx, `SELECT e.id, e.league_id, l.source, l.kind, l.sport, l.name, l.abbreviation,
 		l.logo_url, e.name, e.short_name, e.start_at, e.end_at, e.status, e.meeting, e.session, e.venue, e.city,
 		h.id, COALESCE(h.name, ''), COALESCE(h.short_name, ''), COALESCE(h.abbreviation, ''), COALESCE(h.location, ''),
@@ -227,7 +251,31 @@ func loadMatcher(ctx context.Context, db *sql.DB, now time.Time) (*matcher, erro
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	trows, err := db.QueryContext(ctx, `SELECT t.id, t.name, t.location, t.short_name FROM sports_teams t
+	lrows, err := db.QueryContext(ctx, `SELECT abbreviation, name, logo_url, source FROM sports_leagues
+		WHERE enabled = ? AND logo_url <> '' ORDER BY id`, true)
+	if err != nil {
+		return nil, err
+	}
+	for lrows.Next() {
+		var abbr, name, logo string
+		var src sports.Source
+		if err := lrows.Scan(&abbr, &name, &logo, &src); err != nil {
+			_ = lrows.Close()
+			return nil, err
+		}
+		s := sports.SeriesOf(abbr + " " + name)
+		if s == "" {
+			s = strings.ToUpper(strings.TrimSpace(abbr))
+		}
+		// A real schedule's logo wins over a provider league's.
+		if _, ok := m.seriesLogos[s]; !ok || src != sports.SourceProvider {
+			m.seriesLogos[s] = logo
+		}
+	}
+	if err := lrows.Close(); err != nil {
+		return nil, err
+	}
+	trows, err := db.QueryContext(ctx, `SELECT t.id, t.name, t.location, t.short_name, t.logo_url FROM sports_teams t
 		JOIN sports_leagues l ON l.id = t.league_id WHERE l.enabled = ? AND l.kind = 'team'`, true)
 	if err != nil {
 		return nil, err
@@ -235,11 +283,14 @@ func loadMatcher(ctx context.Context, db *sql.DB, now time.Time) (*matcher, erro
 	defer func() { _ = trows.Close() }()
 	for trows.Next() {
 		var (
-			id                    int64
-			name, location, short string
+			id                          int64
+			name, location, short, logo string
 		)
-		if err := trows.Scan(&id, &name, &location, &short); err != nil {
+		if err := trows.Scan(&id, &name, &location, &short, &logo); err != nil {
 			return nil, err
+		}
+		if logo != "" {
+			m.teamLogos[id] = logo
 		}
 		if n := sports.Normalize(short); n != "" {
 			m.nicks[n] = append(m.nicks[n], id)
@@ -353,6 +404,9 @@ func sessionsAgree(a, b sports.Session) (float64, bool) {
 	return 0, false
 }
 
+// siblingSeries are tried when a listing's own series has no match.
+var siblingSeries = map[string][]string{"NCAAF": {"NCAAB"}, "NCAAB": {"NCAAF"}}
+
 // candidates scores events for a parsed stream name, best first.
 func (m *matcher) candidates(p sports.ParsedName, limit int) []Match {
 	if m == nil || p.Title == "" {
@@ -375,6 +429,27 @@ func (m *matcher) candidates(p sports.ParsedName, limit int) []Match {
 		}
 		out = append(out, Match{EventID: c.ID, EventName: c.Name, LeagueName: c.LeagueName, StartAt: c.Start,
 			Confidence: math.Round(math.Min(conf, 0.99)*100) / 100, Reason: reason, cand: c})
+	}
+	if len(out) == 0 && p.Home != "" && p.Away != "" {
+		// Providers mislabel college games ("NCAAF 58: A at B" in
+		// basketball season): try the sibling series, a little less sure.
+		for _, sib := range siblingSeries[p.Series] {
+			q := p
+			q.Series = sib
+			for _, c := range m.bySeries[sib] {
+				conf, reason := m.score(q, c)
+				if conf <= 0 {
+					continue
+				}
+				if c.Source == sports.SourceProvider {
+					conf *= 0.95
+				}
+				conf *= 0.95
+				out = append(out, Match{EventID: c.ID, EventName: c.Name, LeagueName: c.LeagueName, StartAt: c.Start,
+					Confidence: math.Round(math.Min(conf, 0.99)*100) / 100,
+					Reason:     "listed as " + p.Series + ", found in " + c.LeagueName + ": " + reason, cand: c})
+			}
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Confidence != out[j].Confidence {
@@ -399,9 +474,11 @@ func (m *matcher) timeFit(p sports.ParsedName, c *candidate, within time.Duratio
 	}
 	d := absDur(p.Start.Sub(c.Start))
 	if p.TimeOnly {
-		// A clock time without a date: same time of day, up to a week
-		// ahead (weekly listings name Sunday's games on Tuesday).
-		if c.Start.Before(m.now.Add(-duration(c)-time.Hour)) || c.Start.After(m.now.Add(max(noTimeAhead, 7*24*time.Hour))) {
+		// A clock time without a date: same time of day, from games that
+		// started up to 12 hours ago (an 8 PM game seen after midnight)
+		// to a week ahead (weekly listings name Sunday's games on Tuesday).
+		back := max(duration(c)+time.Hour, 12*time.Hour)
+		if c.Start.Before(m.now.Add(-back)) || c.Start.After(m.now.Add(max(noTimeAhead, 7*24*time.Hour))) {
 			return 0, "", false
 		}
 		d %= 24 * time.Hour

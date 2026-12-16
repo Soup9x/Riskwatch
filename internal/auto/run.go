@@ -304,6 +304,22 @@ func (s *Service) apply(ctx context.Context, pl *plan) (Result, []issue, error) 
 		return a.key < b.key
 	})
 
+	// Deleted channels no source produces any more (an event long over,
+	// a feed that is gone or now handled differently) leave the list.
+	produced := map[string]bool{}
+	for _, t := range targets {
+		produced[t.key] = true
+	}
+	for k := range ignored {
+		if produced[k] {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM auto_ignores WHERE auto_key = ? AND created_at < ?`,
+			k, pl.now.Add(-ignoreGrace)); err != nil {
+			return res, nil, err
+		}
+	}
+
 	claimed := map[int64]int64{} // stream id -> channel id it is now in
 	now := pl.now
 	keep := time.Duration(pl.set.KeepEndedHours) * time.Hour
@@ -946,3 +962,8 @@ func (s *Service) Issues(ctx context.Context, kind string, withDismissed bool) (
 	}
 	return list, sum, nil
 }
+
+// ignoreGrace keeps a deleted channel's entry for a while even when nothing
+// produces it, so a source switched off and on again right away doesn't
+// bring it back.
+const ignoreGrace = time.Hour

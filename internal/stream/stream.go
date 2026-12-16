@@ -134,7 +134,11 @@ func NewManager(opt Options) *Manager {
 		opt.ChunkSize = 32 * 1024
 	}
 	if opt.BufferChunks <= 0 {
-		opt.BufferChunks = 96 // 3 MiB per channel
+		// 16 MiB per channel: an HLS source arrives a whole segment at a
+		// time (several MB at 1080p), faster than a remote viewer reads it.
+		// A smaller ring lapped those viewers, who then skipped data and
+		// stuttered.
+		opt.BufferChunks = 512
 	}
 	if opt.HTTP == nil {
 		opt.HTTP = NewClient()
