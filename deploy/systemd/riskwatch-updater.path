@@ -1,0 +1,12 @@
+# Installed by deploy/install.sh. Runs the updater when the Riskwatch web UI
+# asks for an update or a check.
+[Unit]
+Description=Watch for Riskwatch update requests from the web UI
+
+[Path]
+PathExists=/var/lib/riskwatch-updater/inbox/update
+PathExists=/var/lib/riskwatch-updater/inbox/check
+Unit=riskwatch-updater.service
+
+[Install]
+WantedBy=multi-user.target

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -31,6 +32,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/sports"
 	"github.com/Soup9x/Riskwatch/internal/stream"
 	"github.com/Soup9x/Riskwatch/internal/transcode"
+	"github.com/Soup9x/Riskwatch/internal/updater"
 	"github.com/Soup9x/Riskwatch/internal/version"
 	"github.com/Soup9x/Riskwatch/web"
 )
@@ -40,6 +42,11 @@ const usage = `Usage: riskwatch [command]
 Commands:
   serve        Run the server (default)
   healthcheck  Exit 0 if the local server answers /healthz (for Docker)
+  backup [label]
+               Copy the database to DATA_DIR/backups (keeps the newest 10)
+               and print the file's path; safe while the server runs
+  restore <file>
+               Replace the database with a backup; stop the server first
   version      Print version information
 
 Configuration comes from RISKWATCH_* environment variables; see README.md.
@@ -85,6 +92,33 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 			return 1
 		}
 		return 0
+	case "backup":
+		label := ""
+		if len(args) > 1 {
+			label = args[1]
+		}
+		path, err := db.Backup(context.Background(), cfg.DBPath, filepath.Join(cfg.DataDir, "backups"), label, keepBackups, time.Now())
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "riskwatch: %v\n", err)
+			return 1
+		}
+		if path == "" {
+			_, _ = fmt.Fprintln(stdout, "backup: none (no database yet)")
+			return 0
+		}
+		_, _ = fmt.Fprintf(stdout, "backup: %s\n", path)
+		return 0
+	case "restore":
+		if len(args) < 2 {
+			_, _ = fmt.Fprintf(stderr, "riskwatch: restore needs a backup file\n")
+			return 2
+		}
+		if err := db.Restore(context.Background(), cfg.DBPath, args[1]); err != nil {
+			_, _ = fmt.Fprintf(stderr, "riskwatch: %v\n", err)
+			return 1
+		}
+		_, _ = fmt.Fprintf(stdout, "restored %s\n", args[1])
+		return 0
 	case "healthcheck":
 		if err := healthcheck(cfg); err != nil {
 			_, _ = fmt.Fprintf(stderr, "unhealthy: %v\n", err)
@@ -96,6 +130,9 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		return 2
 	}
 }
+
+// keepBackups is how many database backups "riskwatch backup" keeps.
+const keepBackups = 10
 
 func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	v := version.Get()
@@ -204,7 +241,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		Addr: cfg.Addr(),
 		Handler: server.New(server.Options{Logger: log, DB: conn, UI: web.Dist(), Providers: provs, Channels: chans, EPG: guide,
 			Auth: users, Streams: streams, Events: bus, Notify: alerts, Sports: sportsSvc, Auto: autoSvc,
-			FFmpeg: ffmpeg, Transcode: tcSettings, BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies}),
+			FFmpeg: ffmpeg, Transcode: tcSettings, Updater: updater.New(cfg.UpdateDir, nil), BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		// No WriteTimeout: stream responses are long-lived by design.

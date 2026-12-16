@@ -1,4 +1,6 @@
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { appendLog } from "../lib/updates";
 import { api } from "./client";
 import type { Doc } from "../lib/openapi";
 import type {
@@ -58,6 +60,80 @@ export function useSystemInfo() {
     queryKey: ["system-info"],
     queryFn: async () => unwrap(await api.GET("/system/info")),
   });
+}
+
+// ---- Updates (System -> Updates) ----
+
+/**
+ * useUpdateStatus polls the host updater's status: every 2 s while an update
+ * is queued or running (Riskwatch restarts mid-way, so failures are expected
+ * and polling carries on), every 5 s while a check is pending, else every
+ * minute.
+ */
+export function useUpdateStatus(fast: boolean) {
+  return useQuery({
+    queryKey: ["system-update"],
+    queryFn: async () => unwrap(await api.GET("/system/update")),
+    refetchInterval: (q) => {
+      const st = q.state.data;
+      if (fast || st?.update?.state === "queued" || st?.update?.state === "running") return 2_000;
+      if (st?.check?.pending) return 5_000;
+      return 60_000;
+    },
+    refetchIntervalInBackground: true,
+    retry: false,
+  });
+}
+
+export function useStartUpdate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => unwrap(await api.POST("/system/update")),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["system-update"] }),
+  });
+}
+
+export function useCheckForUpdates() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => unwrap(await api.POST("/system/update/check")),
+    onSuccess: (data) => qc.setQueryData(["system-update"], data),
+  });
+}
+
+/**
+ * useUpdateLog follows the update log: it reads it once, then keeps reading
+ * new lines every 1.5 s while follow is true. Errors (the server restarting)
+ * are skipped; the next read picks up where the last one ended.
+ */
+export function useUpdateLog(follow: boolean) {
+  const [text, setText] = useState("");
+  const next = useRef(0);
+  useEffect(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = async () => {
+      let more = false;
+      try {
+        const res = await api.GET("/system/update/log", { params: { query: { offset: next.current } } });
+        const c = res.data;
+        if (c && !stopped) {
+          next.current = c.next;
+          if (c.text || c.reset) setText((prev) => appendLog(prev, c));
+          more = c.text.length > 0 && c.next - c.offset >= 64 << 10;
+        }
+      } catch {
+        // The server is restarting; try again on the next tick.
+      }
+      if (!stopped && (follow || more)) timer = setTimeout(read, more ? 0 : 1_500);
+    };
+    void read();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [follow]);
+  return text;
 }
 
 /** useOpenAPI loads this server's API description for the API docs page. */

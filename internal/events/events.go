@@ -23,6 +23,7 @@ const (
 	LoginFailed       = "auth.login_failed"
 	LoginRateLimited  = "auth.rate_limited"
 	UserCreated       = "user.created"
+	UpdateRequested   = "system.update_requested"
 )
 
 // Levels.
