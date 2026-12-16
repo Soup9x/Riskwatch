@@ -66,6 +66,10 @@ var (
 	bareSlotRe = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+&']{1,11}(?:\s[A-Za-z]{2,3})?)\s+\d{2,3}\s+`)
 	// A title that is only a date: "Sunday, 20 December 2026", "12/20/2026".
 	dateWordsRe = regexp.MustCompile(`(?i)\b(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day|nesday|sday|rsday|urday)?\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b|\b\d{1,4}(?:st|nd|rd|th)?\b|\bof\b|\bthe\b`)
+	// "A @ B | Home Stream | 11:00 PM ET": a feed segment and a clock
+	// segment after the title.
+	feedSegRe   = regexp.MustCompile(`(?i)^(?:home|away|national|local|alt(?:ernate)?|main|backup)\s+(?:stream|feed|broadcast)$`)
+	clockSegRe  = regexp.MustCompile(`(?i)^\d{1,2}(?::\d{2}\s*(?:am|pm)?|\s*(?:am|pm))(?:\s*(?:et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest))?$`)
 	bracketRe   = regexp.MustCompile(`\[([^\]]*)\]`)
 	leadParenRe = regexp.MustCompile(`^\s*\(([^)]*)\)\s*`)
 	tailParenRe = regexp.MustCompile(`\s*\(([^)]*)\)\s*$`)
@@ -165,6 +169,25 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 			t := time.Date(year, time.Month(month), day, n(4), n(5), n(6), 0, loc).UTC()
 			p.Start, p.DateOnly = &t, m[8] < 0
 			s = s[:m[0]] + " " + s[m[1]:]
+		}
+	}
+
+	// "Title | Home Stream | 11:00 PM ET": put the feed and clock where
+	// the steps below expect them ("Title [Home Stream] 11:00 PM ET").
+	if parts := strings.Split(s, "|"); len(parts) >= 2 {
+		clock, feed := "", ""
+		if last := strings.TrimSpace(parts[len(parts)-1]); clockSegRe.MatchString(last) {
+			clock, parts = last, parts[:len(parts)-1]
+		}
+		if n := len(parts); n >= 2 && feedSegRe.MatchString(strings.TrimSpace(parts[n-1])) {
+			feed, parts = strings.TrimSpace(parts[n-1]), parts[:n-1]
+		}
+		if clock != "" || feed != "" {
+			s = strings.Join(parts, "|")
+			if feed != "" {
+				s += " [" + feed + "]"
+			}
+			s += " " + clock
 		}
 	}
 

@@ -36,9 +36,9 @@ var (
 	cameraRe = regexp.MustCompile(`(?i)\b(?:cams?|camera|on[\s-]?board|driver\s*tracker|tracker|pit\s*lane|heli\s*cam|data\s*channel|live\s*timing)\b`)
 	// Feed labels that mean "the main broadcast".
 	mainFeedRe = regexp.MustCompile(`(?i)^\s*(?:main(?:\s*(?:broadcast|feed|event))?|broadcast|live|english|eng?|world\s*feed|international|intl|u?hd|fhd|sd|4k)?\s*$`)
-	// Team sports' broadcast feeds ("[NBC Feed]", "[Home Feed]") are the
+	// Team sports' broadcast feeds ("[NBC Feed]", "[Home Feed]", "Away Stream") are the
 	// game itself, so they share the game's channel as more streams.
-	teamFeedRe = regexp.MustCompile(`(?i)\bfeed\b|\bbroadcast\b`)
+	teamFeedRe = regexp.MustCompile(`(?i)\bfeed\b|\bbroadcast\b|\bstream\b`)
 	// Quality tags and decorations dropped from display names.
 	qualityRe = regexp.MustCompile(`(?i)\s*[\[(]?\b(?:uhd|fhd|hd|sd|hq|hevc|h\.?26[45]|[48]k|1080[pi]|720p|2160p|\d{2,3}\s?fps|hdr|backup|raw)\b[\])]?`)
 	// Quality rank: lower first among a channel's streams.

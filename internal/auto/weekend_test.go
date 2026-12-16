@@ -478,3 +478,38 @@ func TestTimeOnlyLateNight(t *testing.T) {
 		}
 	}
 }
+
+// Every listing shape one provider uses for a single NBA game ends up on
+// that game's channel: name timestamps with an "(X In Arena)" feed tag,
+// "[Team Feed]", "| Home Stream |" and "@ Mon DD" slots, plus the teams'
+// own channels.
+func TestOneGameManyShapes(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 16, 5, 31, 0, 0, time.UTC) // 12:31 AM ET
+	nba := f.league("espn", "NBA", "NBA", "basketball", "team")
+	nug := f.team(nba, "Sample Nuggets", "Nuggets", "SNU", "Sample")
+	tb := f.team(nba, "Other Trail Blazers", "Trail Blazers", "OTB", "Other")
+	start := time.Date(2026, 12, 16, 4, 0, 0, 0, time.UTC) // Dec 15, 11 PM ET
+	game := f.event(nba, "n1", "Sample Nuggets at Other Trail Blazers", start, "", sports.SessionNone, tb, nug)
+	names := []string{
+		"(NBA 03) | Trail Blazers vs Nuggets (Nuggets In Arena) (2026 12 15 23:00:00)",
+		"(NBA 04) | Trail Blazers vs Nuggets (Nuggets In Arena) (2026 12 15 23:00:05)",
+		"NBA 03: Sample Nuggets @ Other Trail Blazers [NBC Feed] (12.15 11:00PM ET)",
+		"NBA 03: Sample Nuggets @ Other Trail Blazers | Home Stream | 11:00 PM ET",
+		"NBA 04: Sample Nuggets @ Other Trail Blazers [Nuggets Feed] (12.15 11:00PM ET)",
+		"NBA 04: Sample Nuggets @ Other Trail Blazers | Away Stream | 11:00 PM ET",
+		"Other Trail Blazers vs Sample Nuggets @ Dec 15 11:00 PM :NBA 02",
+		"NBALP: Sample Nuggets",
+		"US NBA (SNU) Sample Nuggets (A)",
+		"US NBA Sample Nuggets (HD) (S)",
+	}
+	for _, n := range names {
+		f.stream(f.provA, "NBA", n)
+	}
+	f.source(SourceInput{Name: ptr("NBA"), GroupInclude: ptr("^NBA$")})
+	f.run()
+	got := f.channelsByKey()
+	if c := got["e:"+itoa(game)]; len(c.streams) != len(names) || len(got) != 1 {
+		t.Fatalf("channels = %v", got)
+	}
+}
