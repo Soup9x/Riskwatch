@@ -105,12 +105,15 @@ type compiledSource struct {
 	src                 *Source
 	loc                 *time.Location
 	groupIn, groupEx    *regexp.Regexp
-	nameEx              *regexp.Regexp
+	nameIn, nameEx      *regexp.Regexp
 	hasIn, hasEx, hasNx bool
+	hasNi               bool
 }
 
 func compileSource(s *Source) compiledSource {
-	c := compiledSource{src: s, hasIn: s.GroupInclude != "", hasEx: s.GroupExclude != "", hasNx: s.NameExclude != ""}
+	c := compiledSource{src: s, hasIn: s.GroupInclude != "", hasEx: s.GroupExclude != "", hasNx: s.NameExclude != "",
+		hasNi: s.NameInclude != ""}
+	c.nameIn, _ = regexp.Compile("(?i)" + s.NameInclude)
 	c.groupIn, _ = regexp.Compile("(?i)" + s.GroupInclude)
 	c.groupEx, _ = regexp.Compile("(?i)" + s.GroupExclude)
 	c.nameEx, _ = regexp.Compile("(?i)" + s.NameExclude)
@@ -130,6 +133,9 @@ func (c compiledSource) matches(providerID int64, group, name string) bool {
 		return false
 	}
 	if c.hasEx && c.groupEx != nil && c.groupEx.MatchString(group) {
+		return false
+	}
+	if c.hasNi && (c.nameIn == nil || !c.nameIn.MatchString(name)) {
 		return false
 	}
 	if c.hasNx && c.nameEx != nil && c.nameEx.MatchString(name) {
@@ -309,10 +315,13 @@ func (pl *plan) addBackups(ctx context.Context, db *sql.DB) error {
 	if len(index) == 0 {
 		return nil
 	}
-	nameEx := map[*Source]*regexp.Regexp{}
+	nameEx, nameIn := map[*Source]*regexp.Regexp{}, map[*Source]*regexp.Regexp{}
 	for _, src := range pl.sources {
 		if src.NameExclude != "" {
 			nameEx[src], _ = regexp.Compile("(?i)" + src.NameExclude)
+		}
+		if src.NameInclude != "" {
+			nameIn[src], _ = regexp.Compile("(?i)" + src.NameInclude)
 		}
 	}
 	rows, err := db.QueryContext(ctx, `SELECT s.id, s.provider_id, s.name, s.group_title, s.tvg_id, s.tvg_logo
@@ -347,6 +356,9 @@ func (pl *plan) addBackups(ctx context.Context, db *sql.DB) error {
 			continue
 		}
 		if re := nameEx[t.src]; re != nil && re.MatchString(it.Name) {
+			continue
+		}
+		if re := nameIn[t.src]; re != nil && !re.MatchString(it.Name) {
 			continue
 		}
 		it.src, it.kind, it.target, it.backup = t.src, KindRegular, t, true

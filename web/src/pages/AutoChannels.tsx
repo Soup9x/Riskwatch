@@ -153,6 +153,7 @@ function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: (
   const [providerId, setProviderId] = useState(source?.provider_id ?? 0);
   const [groupInclude, setGroupInclude] = useState(source?.group_include ?? "");
   const [groupExclude, setGroupExclude] = useState(source?.group_exclude ?? "");
+  const [nameInclude, setNameInclude] = useState(source?.name_include ?? "");
   const [nameExclude, setNameExclude] = useState(source?.name_exclude ?? "");
   const [timeZone, setTimeZone] = useState(source?.time_zone ?? "America/New_York");
   const [regular, setRegular] = useState(source?.regular_channels ?? false);
@@ -172,6 +173,7 @@ function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: (
       provider_id: providerId,
       group_include: groupInclude,
       group_exclude: groupExclude,
+      name_include: nameInclude,
       name_exclude: nameExclude,
       time_zone: timeZone,
       regular_channels: regular,
@@ -210,6 +212,9 @@ function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: (
           hint="Tick the groups to manage, or type a pattern (case-insensitive, e.g. ^F1|Formula) to also catch groups added later."
         />
         <GroupPicker label="Skip groups" providerId={providerId} value={groupExclude} onChange={setGroupExclude} emptyMeans="none skipped" />
+        <Field label="Only stream names" hint="Optional pattern: keep only streams whose names match, e.g. UFC in a mixed PPV group. Empty keeps every name.">
+          <Input value={nameInclude} onChange={(e) => setNameInclude(e.target.value)} placeholder="UFC" className="font-mono" />
+        </Field>
         <Field label="Skip stream names" hint="Optional pattern, e.g. replay|radio.">
           <Input value={nameExclude} onChange={(e) => setNameExclude(e.target.value)} className="font-mono" />
         </Field>

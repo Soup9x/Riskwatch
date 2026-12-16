@@ -3070,8 +3070,8 @@ components:
         league ("F1", events in "F1 events"), or one per provider group.
     AutoSource:
       type: object
-      required: [id, name, enabled, sort_order, provider_id, provider_name, group_include, group_exclude, name_exclude,
-        time_zone, regular_channels, event_channels, alternate_feeds, group_mode, target_group_id, number_start,
+      required: [id, name, enabled, sort_order, provider_id, provider_name, group_include, group_exclude, name_include,
+        name_exclude, time_zone, regular_channels, event_channels, alternate_feeds, group_mode, target_group_id, number_start,
         channel_count, created_at, updated_at]
       properties:
         id: { type: integer, format: int64 }
@@ -3082,6 +3082,7 @@ components:
         provider_name: { type: string }
         group_include: { type: string, description: Case-insensitive pattern on the provider group. }
         group_exclude: { type: string }
+        name_include: { type: string, description: "Case-insensitive pattern; only streams whose names match are used (empty: every name)." }
         name_exclude: { type: string }
         time_zone: { type: string, description: Zone of times embedded in stream names. }
         regular_channels: { type: boolean }
@@ -3103,6 +3104,7 @@ components:
         provider_id: { type: integer, format: int64, description: "0 for every provider." }
         group_include: { type: string, maxLength: 500 }
         group_exclude: { type: string, maxLength: 500 }
+        name_include: { type: string, maxLength: 500 }
         name_exclude: { type: string, maxLength: 500 }
         time_zone: { type: string }
         regular_channels: { type: boolean }

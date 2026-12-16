@@ -2557,6 +2557,8 @@ export interface components {
             /** @description Case-insensitive pattern on the provider group. */
             group_include: string;
             group_exclude: string;
+            /** @description Case-insensitive pattern; only streams whose names match are used (empty: every name). */
+            name_include: string;
             name_exclude: string;
             /** @description Zone of times embedded in stream names. */
             time_zone: string;
@@ -2586,6 +2588,7 @@ export interface components {
             provider_id?: number;
             group_include?: string;
             group_exclude?: string;
+            name_include?: string;
             name_exclude?: string;
             time_zone?: string;
             regular_channels?: boolean;

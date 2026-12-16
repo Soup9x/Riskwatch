@@ -560,3 +560,28 @@ func TestIgnoredEntriesPrune(t *testing.T) {
 	f.run()
 	f.findByName("Sample Sports 2")
 }
+
+func TestSourceNameInclude(t *testing.T) {
+	f := newFixture(t)
+	f.stream(f.provA, "PPV Events", "Sample Fight Night 1")
+	f.stream(f.provA, "PPV Events", "Sample Boxing Card")
+	f.stream(f.provA, "PPV Events", "Sample Wrestling Show")
+	src := f.source(SourceInput{Name: ptr("PPV"), GroupInclude: ptr("^PPV Events$"), NameInclude: ptr(`fight night`)})
+	f.run()
+	for _, c := range f.channelsByKey() {
+		if c.name != "Sample Fight Night 1" {
+			t.Fatalf("a stream outside the name pattern got a channel: %v", f.channelsByKey())
+		}
+	}
+	f.findByName("Sample Fight Night 1")
+	// A bad pattern is refused.
+	if _, err := f.svc.Store.UpdateSource(f.ctx, src.ID, SourceInput{NameInclude: ptr("(")}); err == nil {
+		t.Fatal("bad pattern accepted")
+	}
+	// Clearing it keeps every name again.
+	if _, err := f.svc.Store.UpdateSource(f.ctx, src.ID, SourceInput{NameInclude: ptr("")}); err != nil {
+		t.Fatal(err)
+	}
+	f.run()
+	f.findByName("Sample Boxing Card")
+}
