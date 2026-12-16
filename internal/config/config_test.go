@@ -71,6 +71,7 @@ func TestLoadInvalid(t *testing.T) {
 		{"bad log level", "RISKWATCH_LOG_LEVEL", "loud", "LOG_LEVEL"},
 		{"bad log format", "RISKWATCH_LOG_FORMAT", "xml", "LOG_FORMAT"},
 		{"bad base url", "RISKWATCH_BASE_URL", "tv.example.test", "BASE_URL"},
+		{"bad cast url", "RISKWATCH_CAST_URL", "192.168.1.20:9191", "CAST_URL"},
 		{"bad shutdown timeout", "RISKWATCH_SHUTDOWN_TIMEOUT", "soon", "SHUTDOWN_TIMEOUT"},
 	}
 	for _, tt := range tests {

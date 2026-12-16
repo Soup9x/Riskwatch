@@ -233,25 +233,10 @@ func (s *server) serveStream(w http.ResponseWriter, r *http.Request, u auth.User
 		ClientIP: s.clientIP(r), UserAgent: r.UserAgent(), Output: output, Preset: s.streamPreset(r, output),
 	})
 	if err != nil {
-		code, apiCode := http.StatusBadGateway, "stream_unavailable"
-		switch {
-		case errors.Is(err, stream.ErrNotFound):
-			code, apiCode = http.StatusNotFound, "not_found"
-		case errors.Is(err, stream.ErrNoSources):
-			code, apiCode = http.StatusNotFound, "no_streams"
-		case errors.Is(err, stream.ErrUserLimit):
-			code, apiCode = http.StatusTooManyRequests, "user_limit"
-		case errors.Is(err, stream.ErrProviderLimit):
-			code, apiCode = http.StatusServiceUnavailable, "provider_limit"
-		case errors.Is(err, stream.ErrUnknownPreset):
-			code, apiCode = http.StatusBadRequest, "unknown_preset"
-		case errors.Is(err, stream.ErrTranscodeOff):
-			code, apiCode = http.StatusNotImplemented, "transcode_unavailable"
-		case errors.Is(err, stream.ErrTranscodeLimit):
-			code, apiCode = http.StatusServiceUnavailable, "transcode_limit"
-		case r.Context().Err() != nil:
+		if r.Context().Err() != nil {
 			return
 		}
+		code, apiCode := streamErrorStatus(err)
 		if apiErrors {
 			writeError(w, code, apiCode, err.Error())
 			return
@@ -270,6 +255,28 @@ func (s *server) serveStream(w http.ResponseWriter, r *http.Request, u auth.User
 	if err := sub.Copy(r.Context(), dw, rc.Flush); err != nil && r.Context().Err() == nil {
 		s.log.Debug("stream ended", "channel_id", channelID, "user", u.Username, "err", err)
 	}
+}
+
+// streamErrorStatus maps an error from opening a stream to an HTTP status
+// and API error code.
+func streamErrorStatus(err error) (int, string) {
+	switch {
+	case errors.Is(err, stream.ErrNotFound):
+		return http.StatusNotFound, "not_found"
+	case errors.Is(err, stream.ErrNoSources):
+		return http.StatusNotFound, "no_streams"
+	case errors.Is(err, stream.ErrUserLimit):
+		return http.StatusTooManyRequests, "user_limit"
+	case errors.Is(err, stream.ErrProviderLimit):
+		return http.StatusServiceUnavailable, "provider_limit"
+	case errors.Is(err, stream.ErrUnknownPreset):
+		return http.StatusBadRequest, "unknown_preset"
+	case errors.Is(err, stream.ErrTranscodeOff):
+		return http.StatusNotImplemented, "transcode_unavailable"
+	case errors.Is(err, stream.ErrTranscodeLimit):
+		return http.StatusServiceUnavailable, "transcode_limit"
+	}
+	return http.StatusBadGateway, "stream_unavailable"
 }
 
 // deadlineWriter drops clients that stop reading for 30 seconds.

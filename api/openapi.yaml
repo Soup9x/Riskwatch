@@ -2038,6 +2038,71 @@ paths:
               schema: { $ref: "#/components/schemas/WatchPlan" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /cast:
+    post:
+      operationId: createCast
+      tags: [channels]
+      summary: Get a URL a TV on the local network can play (Chromecast, AirPlay)
+      description: >
+        Registers a cast of one channel or event feed and returns a live HLS
+        playlist URL that works without signing in, for a Chromecast or
+        AirPlay device to fetch. The URL holds a random secret, is served
+        under /cast/{token}/ (outside the API) and stops working when the
+        cast is stopped, when the TV stops fetching it for 45 seconds, when it
+        is never opened within 10 minutes, or when the user's output URLs are
+        rotated. Nothing opens until the TV asks for the playlist; then the
+        cast is one more viewer of the channel's shared connection, so it
+        counts against provider and stream limits like the browser player.
+        The provider limit is checked first (as POST /watch/plan does): held
+        means this browser plays it now and stops when the TV takes over. The
+        host is RISKWATCH_CAST_URL, else RISKWATCH_BASE_URL, else the one the
+        browser used; local is true when that is this computer, which a TV
+        can't reach. Each user has at most two casts; a new one ends the
+        oldest.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CastRequest" }
+      responses:
+        "201":
+          description: The cast.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CastSession" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: Not a channel with streams, or not a feed of a scheduled event (codes not_found, no_streams).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: Over the user's stream limit (code user_limit).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "501":
+          description: The preset needs FFmpeg or an encoder this server lacks (code transcode_unavailable).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: Every provider of it is at its connection limit (code provider_limit).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /cast/{id}:
+    delete:
+      operationId: stopCast
+      tags: [channels]
+      summary: Stop one of your casts
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "204": { description: Stopped; its URL no longer works. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /auto/sources:
     get:
       operationId: listAutoSources
@@ -3572,6 +3637,22 @@ components:
         kind: { type: string, enum: [channel, stream], description: "A channel, or a single feed of an event (as /streams/{id}/watch)." }
         id: { type: integer, format: int64 }
         held: { type: boolean, description: This browser already plays it. }
+    CastRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, id]
+      properties:
+        kind: { type: string, enum: [channel, stream] }
+        id: { type: integer, format: int64 }
+        preset: { type: string, description: "A transcoding preset (see /transcode); empty or original plays the stream as it is." }
+        held: { type: boolean, description: "This browser plays it now and hands it over to the TV." }
+    CastSession:
+      type: object
+      required: [id, url, local]
+      properties:
+        id: { type: integer, format: int64 }
+        url: { type: string, description: "Live HLS playlist for the TV. Secret: anyone who has it can watch while the cast lasts." }
+        local: { type: boolean, description: "The URL names localhost, which a TV can't reach." }
     WatchPlanRequest:
       type: object
       additionalProperties: false

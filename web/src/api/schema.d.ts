@@ -1553,6 +1553,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cast": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get a URL a TV on the local network can play (Chromecast, AirPlay)
+         * @description Registers a cast of one channel or event feed and returns a live HLS playlist URL that works without signing in, for a Chromecast or AirPlay device to fetch. The URL holds a random secret, is served under /cast/{token}/ (outside the API) and stops working when the cast is stopped, when the TV stops fetching it for 45 seconds, when it is never opened within 10 minutes, or when the user's output URLs are rotated. Nothing opens until the TV asks for the playlist; then the cast is one more viewer of the channel's shared connection, so it counts against provider and stream limits like the browser player. The provider limit is checked first (as POST /watch/plan does): held means this browser plays it now and stops when the TV takes over. The host is RISKWATCH_CAST_URL, else RISKWATCH_BASE_URL, else the one the browser used; local is true when that is this computer, which a TV can't reach. Each user has at most two casts; a new one ends the oldest.
+         */
+        post: operations["createCast"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cast/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop one of your casts */
+        delete: operations["stopCast"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auto/sources": {
         parameters: {
             query?: never;
@@ -2921,6 +2958,24 @@ export interface components {
             id: number;
             /** @description This browser already plays it. */
             held?: boolean;
+        };
+        CastRequest: {
+            /** @enum {string} */
+            kind: "channel" | "stream";
+            /** Format: int64 */
+            id: number;
+            /** @description A transcoding preset (see /transcode); empty or original plays the stream as it is. */
+            preset?: string;
+            /** @description This browser plays it now and hands it over to the TV. */
+            held?: boolean;
+        };
+        CastSession: {
+            /** Format: int64 */
+            id: number;
+            /** @description Live HLS playlist for the TV. Secret: anyone who has it can watch while the cast lasts. */
+            url: string;
+            /** @description The URL names localhost, which a TV can't reach. */
+            local: boolean;
         };
         WatchPlanRequest: {
             /** @description Everything that should play after the change. */
@@ -6237,6 +6292,90 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    createCast: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CastRequest"];
+            };
+        };
+        responses: {
+            /** @description The cast. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CastSession"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            /** @description Not a channel with streams, or not a feed of a scheduled event (codes not_found, no_streams). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Over the user's stream limit (code user_limit). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The preset needs FFmpeg or an encoder this server lacks (code transcode_unavailable). */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Every provider of it is at its connection limit (code provider_limit). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    stopCast: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stopped; its URL no longer works. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     listAutoSources: {

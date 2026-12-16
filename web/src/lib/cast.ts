@@ -1,0 +1,250 @@
+import { createContext, useContext } from "react";
+import { ApiError } from "../api/queries";
+import type { DockTarget } from "./dock";
+
+/**
+ * Casting sends one game to a TV on the local network. The TV fetches the
+ * stream from the server itself (a short-lived HLS URL from POST /cast), so
+ * it works without the browser's cookies:
+ *
+ * - AirPlay: Safari (iPhone, iPad, Mac) plays that URL in a native video
+ *   element and hands it to an Apple TV or AirPlay TV.
+ * - Chromecast: Chrome (desktop, Android) loads it into Google's Default
+ *   Media Receiver on a Chromecast or Google TV. Google's Cast SDK only
+ *   works on secure pages (HTTPS or localhost).
+ */
+
+/** What this browser can cast to. chromecast is "insecure" when Chrome
+ * could cast but the page isn't served over HTTPS. */
+export type CastSupport = {
+  airplay: boolean;
+  chromecast: "yes" | "insecure" | "no";
+};
+
+/** castSupport works out which casting this browser offers. */
+export function castSupport(env: { airplayEvent: boolean; chrome: boolean; ios: boolean; secure: boolean }): CastSupport {
+  return {
+    airplay: env.airplayEvent,
+    // Chrome on iPhone is WebKit underneath: no Cast SDK, but AirPlay works.
+    chromecast: !env.chrome || env.ios ? "no" : env.secure ? "yes" : "insecure",
+  };
+}
+
+/** browserCastSupport reads castSupport from the running browser. */
+export function browserCastSupport(): CastSupport {
+  if (typeof window === "undefined") return { airplay: false, chromecast: "no" };
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  return castSupport({
+    airplayEvent: "WebKitPlaybackTargetAvailabilityEvent" in window,
+    chrome: "chrome" in window && /Chrome|CriOS|Edg\//.test(ua),
+    ios,
+    secure: window.isSecureContext,
+  });
+}
+
+/** castError explains why a cast could not start. */
+export function castError(err: unknown): string {
+  if (err instanceof ApiError) {
+    switch (err.code) {
+      case "provider_limit":
+        return "The provider has no free connection for this channel. Stop something that's playing and try again.";
+      case "user_limit":
+        return "Your account is already watching as many streams as it allows.";
+      case "no_streams":
+      case "not_found":
+        return "This channel has no working streams right now.";
+      case "transcode_unavailable":
+        return "This server can't convert streams (no FFmpeg).";
+    }
+    return err.message;
+  }
+  if (typeof err === "string") {
+    // Cast SDK error codes.
+    switch (err) {
+      case "cancel":
+        return "";
+      case "timeout":
+        return "The TV didn't answer in time.";
+      case "receiver_unavailable":
+        return "No Chromecast was found on this network.";
+      case "load_failed":
+      case "load_media_failed":
+        return "The TV couldn't play the stream. Its format may not be supported: try a converted stream.";
+      case "session_error":
+        return "The connection to the TV was lost.";
+    }
+    return `Casting failed (${err}).`;
+  }
+  return err instanceof Error ? err.message : "Casting failed.";
+}
+
+/** localWarning is shown when the cast URL names this computer. */
+export const localWarning =
+  "Riskwatch is open at localhost, which the TV can't reach. Open it by its network address (like http://192.168.1.20:9191), or set RISKWATCH_CAST_URL.";
+
+// ---- Google Cast Web Sender SDK (loaded from Google on demand) ----
+
+/** The parts of the Cast SDK this app uses. */
+export type CastSdk = {
+  framework: {
+    CastContext: { getInstance(): CastContext };
+    CastContextEventType: {
+      CAST_STATE_CHANGED: string;
+      SESSION_STATE_CHANGED: string;
+    };
+    SessionState: { SESSION_ENDED: string };
+    CastState: {
+      NO_DEVICES_AVAILABLE: string;
+      NOT_CONNECTED: string;
+      CONNECTING: string;
+      CONNECTED: string;
+    };
+  };
+  media: {
+    DEFAULT_MEDIA_RECEIVER_APP_ID: string;
+    StreamType: { LIVE: string };
+    HlsSegmentFormat: { TS: string };
+    HlsVideoSegmentFormat: { TS: string };
+    MediaInfo: new (url: string, contentType: string) => CastMediaInfo;
+    GenericMediaMetadata: new () => { title?: string; subtitle?: string };
+    LoadRequest: new (m: CastMediaInfo) => { autoplay?: boolean };
+  };
+  AutoJoinPolicy: { ORIGIN_SCOPED: string };
+};
+
+type CastMediaInfo = {
+  streamType?: string;
+  hlsSegmentFormat?: string;
+  hlsVideoSegmentFormat?: string;
+  metadata?: unknown;
+};
+
+export type SdkSession = {
+  getCastDevice(): { friendlyName: string };
+  loadMedia(req: unknown): Promise<unknown>;
+};
+
+export type CastContext = {
+  setOptions(o: { receiverApplicationId: string; autoJoinPolicy: string }): void;
+  getCastState(): string;
+  getCurrentSession(): SdkSession | null;
+  requestSession(): Promise<unknown>;
+  endCurrentSession(stopCasting: boolean): void;
+  addEventListener(type: string, fn: (e: { castState?: string; sessionState?: string }) => void): void;
+  removeEventListener(type: string, fn: (e: { castState?: string; sessionState?: string }) => void): void;
+};
+
+type CastWindow = Window & {
+  __onGCastApiAvailable?: (ok: boolean) => void;
+  cast?: { framework?: CastSdk["framework"] };
+  chrome?: { cast?: Omit<CastSdk, "framework"> };
+};
+
+const SDK_URL = "https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1";
+let sdk: Promise<CastSdk | null> | null = null;
+
+/** loadCastSdk loads Google's Cast SDK once and sets it up for the Default
+ * Media Receiver. It resolves null when casting isn't available. */
+export function loadCastSdk(): Promise<CastSdk | null> {
+  if (sdk) return sdk;
+  sdk = new Promise((resolve) => {
+    const w = window as CastWindow;
+    const done = (ok: boolean) => {
+      const framework = w.cast?.framework;
+      const chromeCast = w.chrome?.cast;
+      if (!ok || !framework || !chromeCast) return resolve(null);
+      const s = { ...chromeCast, framework } as CastSdk;
+      s.framework.CastContext.getInstance().setOptions({
+        receiverApplicationId: s.media.DEFAULT_MEDIA_RECEIVER_APP_ID,
+        autoJoinPolicy: s.AutoJoinPolicy.ORIGIN_SCOPED,
+      });
+      resolve(s);
+    };
+    w.__onGCastApiAvailable = done;
+    const el = document.createElement("script");
+    el.src = SDK_URL;
+    el.async = true;
+    el.onerror = () => resolve(null);
+    document.head.appendChild(el);
+  });
+  return sdk;
+}
+
+/** castLoadRequest describes a live HLS stream for the Default Media Receiver. */
+export function castLoadRequest(s: CastSdk, url: string, title: string) {
+  const media = new s.media.MediaInfo(url, "application/x-mpegurl");
+  media.streamType = s.media.StreamType.LIVE;
+  media.hlsSegmentFormat = s.media.HlsSegmentFormat.TS;
+  media.hlsVideoSegmentFormat = s.media.HlsVideoSegmentFormat.TS;
+  const meta = new s.media.GenericMediaMetadata();
+  meta.title = title;
+  meta.subtitle = "Riskwatch";
+  media.metadata = meta;
+  const req = new s.media.LoadRequest(media);
+  req.autoplay = true;
+  return req;
+}
+
+// ---- Shared cast state (CastProvider in components/Cast.tsx) ----
+
+export type CastDevice = "chromecast" | "airplay";
+
+/** What is being cast. One game at a time: multiview can't be cast. */
+export type CastState = {
+  device: CastDevice;
+  target: DockTarget;
+  title: string;
+  /** The server's cast id, once created. */
+  id?: number;
+  /** The HLS URL (AirPlay plays it in a native video element). */
+  url?: string;
+  /** The Chromecast's name. */
+  deviceName?: string;
+  preset: string;
+  status: "starting" | "playing" | "error";
+  error?: string;
+  /** A problem that doesn't stop the cast, such as a localhost URL. */
+  warning?: string;
+};
+
+export type Cast = {
+  support: CastSupport;
+  /** A Chromecast was found on the network. */
+  chromecastFound: boolean;
+  state: CastState | null;
+  /** A short message for the cast bar (e.g. why Chromecast is off). */
+  notice: string;
+  /** start casts target; held: the browser plays it now and hands it over. */
+  start: (device: CastDevice, target: DockTarget, title: string, held: boolean, preset?: string) => void;
+  stop: () => void;
+  /** loadSdk loads Google's Cast SDK (once) so Chromecasts can be found. */
+  loadSdk: () => void;
+  /** registerView marks a place that shows the cast (the player or the
+   * pop-out page); while none is mounted, a cast bar shows instead. */
+  registerView: () => () => void;
+  showNotice: (msg: string) => void;
+};
+
+const noop = () => undefined;
+export const CastCtx = createContext<Cast>({
+  support: { airplay: false, chromecast: "no" },
+  chromecastFound: false,
+  state: null,
+  notice: "",
+  start: noop,
+  stop: noop,
+  loadSdk: noop,
+  registerView: () => noop,
+  showNotice: noop,
+});
+
+/** useCast reaches the cast state shared by the floating player and the pop-out page. */
+export function useCast(): Cast {
+  return useContext(CastCtx);
+}
+
+/** isCasting reports whether t is the target being cast. */
+export function isCasting(state: CastState | null, t: Pick<DockTarget, "kind" | "id">): boolean {
+  return !!state && state.target.kind === t.kind && state.target.id === t.id;
+}
