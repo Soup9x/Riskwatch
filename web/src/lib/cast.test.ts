@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/queries";
-import { castError, castLoadRequest, castSupport, isCasting, type CastSdk, type CastState } from "./cast";
+import { castError, castLoadRequest, castSupport, chromecastBlocked, isCasting, type CastSdk, type CastState } from "./cast";
 
 describe("castSupport", () => {
   it.each([
@@ -80,5 +80,19 @@ describe("castLoadRequest", () => {
       hlsVideoSegmentFormat: "mpeg2_ts",
       metadata: { title: "Lions at Bears", subtitle: "Riskwatch" },
     });
+  });
+});
+
+describe("chromecastBlocked", () => {
+  it("explains why the Cast button can't cast", () => {
+    const yes = castSupport({ airplayEvent: false, chrome: true, ios: false, secure: true });
+    const brave = castSupport({ airplayEvent: false, chrome: true, ios: false, secure: true, brave: true });
+    const http = castSupport({ airplayEvent: false, chrome: true, ios: false, secure: false, brave: true });
+    expect(brave.brave).toBe(true);
+    expect(chromecastBlocked(yes, "loading")).toBe("");
+    expect(chromecastBlocked(yes, "ready")).toBe("");
+    expect(chromecastBlocked(yes, "failed")).toMatch(/gstatic/);
+    expect(chromecastBlocked(brave, "failed")).toMatch(/Shields/);
+    expect(chromecastBlocked(http, "ready")).toMatch(/HTTPS/);
   });
 });

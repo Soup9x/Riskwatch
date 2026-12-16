@@ -16,18 +16,36 @@ import type { DockTarget } from "./dock";
 
 /** What this browser can cast to. chromecast is "insecure" when Chrome
  * could cast but the page isn't served over HTTPS. */
-export type CastSupport = {
-  airplay: boolean;
-  chromecast: "yes" | "insecure" | "no";
-};
+export type CastSupport = { airplay: boolean; chromecast: "yes" | "insecure" | "no"; brave?: boolean };
 
 /** castSupport works out which casting this browser offers. */
-export function castSupport(env: { airplayEvent: boolean; chrome: boolean; ios: boolean; secure: boolean }): CastSupport {
-  return {
+export function castSupport(env: { airplayEvent: boolean; chrome: boolean; ios: boolean; secure: boolean; brave?: boolean }): CastSupport {
+  const s: CastSupport = {
     airplay: env.airplayEvent,
     // Chrome on iPhone is WebKit underneath: no Cast SDK, but AirPlay works.
+    // Other Chromium browsers (Brave, Edge, ...) may cast too: the button
+    // shows and explains if Google's Cast library can't load.
     chromecast: !env.chrome || env.ios ? "no" : env.secure ? "yes" : "insecure",
   };
+  if (env.brave) s.brave = true;
+  return s;
+}
+
+/** The state of Google's Cast library: not asked for yet, loading, ready, or
+ * failed (blocked, or the browser has no casting). */
+export type SdkState = "idle" | "loading" | "ready" | "failed";
+
+/** chromecastBlocked explains why the Cast button can't cast, or "" when it can try. */
+export function chromecastBlocked(support: CastSupport, sdk: SdkState): string {
+  if (support.chromecast === "insecure") {
+    return "Chromecast needs Riskwatch opened over HTTPS (Google's rule for casting from web pages). AirPlay and the external player still work.";
+  }
+  if (support.chromecast === "yes" && sdk === "failed") {
+    return support.brave
+      ? "Brave didn't load Google's Cast library. Turn Shields off for this site (they can block www.gstatic.com), check brave://settings/extensions → Media Router is on, then restart Brave."
+      : "This browser didn't load Google's Cast library, so it can't cast. Check that an ad blocker isn't blocking www.gstatic.com, or use Chrome.";
+  }
+  return "";
 }
 
 /** browserCastSupport reads castSupport from the running browser. */
@@ -37,9 +55,12 @@ export function browserCastSupport(): CastSupport {
   const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   return castSupport({
     airplayEvent: "WebKitPlaybackTargetAvailabilityEvent" in window,
-    chrome: "chrome" in window && /Chrome|CriOS|Edg\//.test(ua),
+    // Any Chromium browser (Chrome, Brave, Edge, Opera): window.chrome is
+    // missing in some of them, so the user agent decides.
+    chrome: /Chrome\/|CriOS\/|Edg\//.test(ua) || "brave" in navigator,
     ios,
     secure: window.isSecureContext,
+    brave: "brave" in navigator,
   });
 }
 
@@ -162,6 +183,8 @@ export function loadCastSdk(): Promise<CastSdk | null> {
       resolve(s);
     };
     w.__onGCastApiAvailable = done;
+    // Some Chromium browsers load the script but never call back.
+    setTimeout(() => resolve(null), 15_000);
     const el = document.createElement("script");
     el.src = SDK_URL;
     el.async = true;
@@ -212,6 +235,8 @@ export type Cast = {
   support: CastSupport;
   /** A Chromecast was found on the network. */
   chromecastFound: boolean;
+  /** Whether Google's Cast library loaded. */
+  sdk: SdkState;
   state: CastState | null;
   /** A short message for the cast bar (e.g. why Chromecast is off). */
   notice: string;
@@ -230,6 +255,7 @@ const noop = () => undefined;
 export const CastCtx = createContext<Cast>({
   support: { airplay: false, chromecast: "no" },
   chromecastFound: false,
+  sdk: "idle",
   state: null,
   notice: "",
   start: noop,
