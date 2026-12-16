@@ -539,3 +539,26 @@ func TestLiveStatusCheck(t *testing.T) {
 		t.Errorf("hits after final = %v", f.hits)
 	}
 }
+
+// Feeds of one game whose names add or drop club words (FC, AFC) share an
+// event key, so they make one name-only channel, not one per spelling.
+func TestDeriveEventIgnoresClubWords(t *testing.T) {
+	loc, _ := time.LoadLocation("America/New_York")
+	now := time.Date(2026, 12, 16, 21, 0, 0, 0, time.UTC)
+	key := func(name string) string {
+		p := ParseName(name, loc, now)
+		if p.Start == nil {
+			t.Fatalf("%q: no start", name)
+		}
+		_, k := DeriveEvent(p, loc)
+		return k
+	}
+	a := key("Redport AFC @ Harbour City 3:00 PM ET")
+	b := key("Redport @ Harbour City FC 3:00 PM ET")
+	if a != b {
+		t.Errorf("keys differ: %q vs %q", a, b)
+	}
+	if got := TeamKey("AFC"); got != "afc" {
+		t.Errorf("TeamKey(AFC) = %q, want afc (nothing else left)", got)
+	}
+}

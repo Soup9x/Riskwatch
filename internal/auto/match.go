@@ -104,24 +104,9 @@ func dice(a, b map[string]bool) float64 {
 	return 2 * float64(n) / float64(len(a)+len(b))
 }
 
-// clubWords are football club markers that providers and schedules add or
-// leave out at will ("Arsenal FC", "Hull City AFC", "AFC Bournemouth").
-var clubWords = map[string]bool{"fc": true, "afc": true, "cf": true}
-
-// stripClub drops clubWords from a normalized name, unless nothing is left.
-func stripClub(n string) string {
-	words := strings.Fields(n)
-	out := words[:0:0]
-	for _, w := range words {
-		if !clubWords[w] {
-			out = append(out, w)
-		}
-	}
-	if len(out) == 0 {
-		return n
-	}
-	return strings.Join(out, " ")
-}
+// stripClub drops football club markers (FC, AFC, CF) from a normalized
+// name, unless nothing is left.
+func stripClub(n string) string { return sports.TeamKey(n) }
 
 // score says how well a team name from a stream fits a scheduled team.
 func (t *team) score(name string) float64 {
