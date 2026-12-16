@@ -562,3 +562,22 @@ func TestDeriveEventIgnoresClubWords(t *testing.T) {
 		t.Errorf("TeamKey(AFC) = %q, want afc (nothing else left)", got)
 	}
 }
+
+// Every catalog league must be addable: ESPN slugs such as
+// soccer/eng.league_cup have underscores.
+func TestCatalogKeysValid(t *testing.T) {
+	for _, c := range Catalog {
+		re := tsdbKeyRe
+		if c.Source == SourceESPN {
+			re = espnKeyRe
+		}
+		if !re.MatchString(c.SourceKey) {
+			t.Errorf("%s %q is rejected by the key check", c.Source, c.SourceKey)
+		}
+	}
+	f := newFixture(t)
+	l := f.league(t, LeagueInput{Source: ptr(SourceESPN), SourceKey: ptr("soccer/eng.league_cup")})
+	if l.Name != "Carabao Cup" {
+		t.Errorf("name = %q", l.Name)
+	}
+}

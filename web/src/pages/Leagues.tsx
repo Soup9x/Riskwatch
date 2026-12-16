@@ -267,7 +267,7 @@ function LeagueForm({ league, onClose }: { league: League | null; onClose: () =>
             )}
             <Field
               label={source === "espn" ? "ESPN league slug" : "TheSportsDB league id"}
-              hint={source === "espn" ? "<sport>/<league>, e.g. basketball/nba, soccer/eng.1, racing/f1" : "The number in the league's thesportsdb.com address, e.g. 4486 for Formula 2"}
+              hint={source === "espn" ? "<sport>/<league>, e.g. basketball/nba, soccer/eng.league_cup, racing/f1" : "The number in the league's thesportsdb.com address, e.g. 4486 for Formula 2"}
             >
               <Input
                 value={sourceKey}
