@@ -77,3 +77,5 @@ export type AutoIssue = S["AutoIssue"];
 export type AutoIssueKind = S["AutoIssueKind"];
 export type AutoIgnored = S["AutoIgnored"];
 export type ChannelAuto = S["ChannelAuto"];
+export type WatchPlan = S["WatchPlan"];
+export type WatchPlanRequest = S["WatchPlanRequest"];

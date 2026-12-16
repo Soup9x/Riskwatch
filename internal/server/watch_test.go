@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Soup9x/Riskwatch/internal/auth"
+	"github.com/Soup9x/Riskwatch/internal/stream"
 )
 
 func TestWatchInBrowser(t *testing.T) {
@@ -109,4 +110,35 @@ func TestWatchInBrowser(t *testing.T) {
 			t.Errorf("%s code = %q, want %q", tc.path, c, tc.api)
 		}
 	}
+}
+
+func TestWatchPlan(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(endlessTS))
+	defer upstream.Close()
+	env := newEnv(t, "test-key")
+	admin := env.asAdmin()
+	defer env.streams.Close()
+	playlist := fmt.Sprintf("#EXTM3U\n#EXTINF:-1,A\n%s/a.ts\n#EXTINF:-1,B\n%s/b.ts\n#EXTINF:-1,C\n%s/c.ts\n", upstream.URL, upstream.URL, upstream.URL)
+	call(t, admin, "POST", "/api/v1/providers", `{"name":"Up","kind":"m3u_upload","max_connections":2}`, 201, nil)
+	call(t, admin, "POST", "/api/v1/providers/1/upload", playlist, 200, nil)
+	for i, n := range []string{"A", "B", "C"} {
+		call(t, admin, "POST", "/api/v1/channels", fmt.Sprintf(`{"name":%q,"stream_ids":[%d]}`, n, i+1), 201, nil)
+	}
+
+	var p stream.Plan
+	call(t, admin, "POST", "/api/v1/watch/plan", `{"tiles":[{"kind":"channel","id":1},{"kind":"channel","id":2}]}`, 200, &p)
+	if !p.Fits || len(p.Tiles) != 2 || p.Tiles[1].Status != stream.TileNew || p.Tiles[1].Name != "B" ||
+		len(p.Providers) != 1 || p.Providers[0].InUse != 2 || p.Providers[0].Limit != 2 {
+		t.Fatalf("two tiles = %+v", p)
+	}
+	call(t, admin, "POST", "/api/v1/watch/plan", `{"tiles":[{"kind":"channel","id":1},{"kind":"channel","id":2},{"kind":"channel","id":3}]}`, 200, &p)
+	if p.Fits || p.Tiles[2].Status != stream.TileBlocked || p.Tiles[2].ProviderName != "Up" {
+		t.Fatalf("three tiles = %+v", p)
+	}
+	call(t, admin, "POST", "/api/v1/watch/plan", `{"tiles":[{"kind":"channel","id":99}]}`, 200, &p)
+	if p.Fits || p.Tiles[0].Status != stream.TileUnavailable {
+		t.Fatalf("missing channel = %+v", p)
+	}
+	call(t, admin, "POST", "/api/v1/watch/plan", `{"tiles":[{"kind":"radio","id":1}]}`, 400, nil)
+	call(t, admin, "POST", "/api/v1/watch/plan", `{"tiles":[{"kind":"channel","id":0}]}`, 400, nil)
 }

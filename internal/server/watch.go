@@ -5,6 +5,8 @@ import (
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/Soup9x/Riskwatch/internal/stream"
 )
 
 // handleWatch streams a channel to the built-in browser player as MPEG-TS,
@@ -55,4 +57,82 @@ func (s *server) handleWatchStream(w http.ResponseWriter, r *http.Request) {
 	}
 	p, _ := principalFrom(r.Context())
 	s.serveStream(w, r, p.User, -id, "browser", true)
+}
+
+// WatchPlanTile is a channel or event feed the browser plays or wants to.
+type WatchPlanTile struct {
+	Kind string `json:"kind"` // channel | stream
+	ID   int64  `json:"id"`
+	// Held: the browser already plays it.
+	Held bool `json:"held"`
+}
+
+// WatchPlanRequest asks whether a set of tiles can play.
+type WatchPlanRequest struct {
+	Tiles []WatchPlanTile `json:"tiles"`
+	// Drop are tiles the browser stops as part of the change.
+	Drop []WatchPlanTile `json:"drop"`
+}
+
+// maxPlanTiles bounds a plan; multiview shows at most 4 tiles.
+const maxPlanTiles = 8
+
+// handleWatchPlan tells the browser player, before it opens anything,
+// whether a multiview layout (or a switch of channel) fits the provider
+// connection limits and the caller's stream limit, and which tiles reuse a
+// connection that is already open.
+func (s *server) handleWatchPlan(w http.ResponseWriter, r *http.Request) {
+	if s.streams == nil {
+		notConfigured(w, "the stream proxy")
+		return
+	}
+	var in WatchPlanRequest
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if len(in.Tiles) > maxPlanTiles || len(in.Drop) > maxPlanTiles {
+		writeError(w, http.StatusBadRequest, "bad_request", "too many tiles")
+		return
+	}
+	key := func(t WatchPlanTile) (int64, bool) {
+		switch {
+		case t.ID <= 0:
+			return 0, false
+		case t.Kind == "channel":
+			return t.ID, true
+		case t.Kind == "stream":
+			return -t.ID, true
+		}
+		return 0, false
+	}
+	tiles := make([]stream.PlanTile, 0, len(in.Tiles))
+	for _, t := range in.Tiles {
+		id, ok := key(t)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "bad_request", "each tile needs kind channel or stream and a positive id")
+			return
+		}
+		tiles = append(tiles, stream.PlanTile{ID: id, Held: t.Held})
+	}
+	drop := make([]int64, 0, len(in.Drop))
+	for _, t := range in.Drop {
+		id, ok := key(t)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "bad_request", "each dropped tile needs kind channel or stream and a positive id")
+			return
+		}
+		drop = append(drop, id)
+	}
+	p, _ := principalFrom(r.Context())
+	plan, err := s.streams.Plan(r.Context(), p.User.ID, p.User.MaxStreams, tiles, drop)
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	// Feeds are keyed by negative ids inside the proxy; answer with the
+	// ids the browser sent.
+	for i := range plan.Tiles {
+		plan.Tiles[i].ID = in.Tiles[i].ID
+	}
+	writeJSON(w, http.StatusOK, plan)
 }

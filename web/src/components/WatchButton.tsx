@@ -1,6 +1,6 @@
 import type { MouseEvent, ReactNode } from "react";
-import { opensInNewTab, useDock, watchPath, type DockTarget } from "../lib/dock";
-import { PlayIcon } from "./icons";
+import { MAX_TILES, opensInNewTab, sameTarget, useDock, watchPath, type DockTarget } from "../lib/dock";
+import { PlayIcon, PlusIcon } from "./icons";
 
 /**
  * WatchLink opens the floating player for a channel or event feed, above
@@ -36,19 +36,51 @@ export function WatchLink({
   );
 }
 
-/** WatchButton opens the built-in browser player for a channel. */
-export function WatchButton({ channelId, compact = false, onWatch }: { channelId: number; compact?: boolean; onWatch?: () => void }) {
+/**
+ * AddToMultiview plays a channel or feed next to what the floating player
+ * already plays. It only shows while something plays (else Watch does the
+ * same) and the target isn't playing yet. The player checks the connection
+ * limits first and explains if there's no room.
+ */
+export function AddToMultiview({ target, compact = true }: { target: DockTarget; compact?: boolean }) {
+  const dock = useDock();
+  if (dock.tiles.length === 0 || dock.tiles.some((t) => sameTarget(t, target))) return null;
+  const full = dock.tiles.length >= MAX_TILES;
   return (
-    <WatchLink
-      target={{ kind: "channel", id: channelId }}
-      onWatch={onWatch}
-      title="Watch live in the browser"
-      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full bg-accent font-semibold text-white shadow-sm shadow-accent/30 transition-colors hover:bg-accent-hover ${
-        compact ? "px-2.5 py-0.5 text-xs" : "px-3.5 py-1.5 text-sm"
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        dock.add(target);
+      }}
+      title={full ? "Multiview is full: replace a tile with this" : "Add to multiview: watch it alongside what's playing"}
+      aria-label="Add to multiview"
+      className={`inline-flex shrink-0 items-center justify-center rounded-full border border-accent-line text-accent-fg transition-colors hover:bg-accent-soft ${
+        compact ? "h-[22px] w-[22px]" : "h-8 w-8"
       }`}
     >
-      <PlayIcon size={compact ? 10 : 12} />
-      Watch
-    </WatchLink>
+      <PlusIcon size={compact ? 12 : 14} />
+    </button>
+  );
+}
+
+/** WatchButton opens the built-in browser player for a channel, with an
+ * Add to multiview button beside it while something plays. */
+export function WatchButton({ channelId, compact = false, onWatch }: { channelId: number; compact?: boolean; onWatch?: () => void }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1">
+      <WatchLink
+        target={{ kind: "channel", id: channelId }}
+        onWatch={onWatch}
+        title="Watch live in the browser"
+        className={`inline-flex shrink-0 items-center gap-1.5 rounded-full bg-accent font-semibold text-white shadow-sm shadow-accent/30 transition-colors hover:bg-accent-hover ${
+          compact ? "px-2.5 py-0.5 text-xs" : "px-3.5 py-1.5 text-sm"
+        }`}
+      >
+        <PlayIcon size={compact ? 10 : 12} />
+        Watch
+      </WatchLink>
+      <AddToMultiview target={{ kind: "channel", id: channelId }} compact={compact} />
+    </span>
   );
 }

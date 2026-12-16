@@ -6,13 +6,51 @@ export type DockTarget = { kind: "channel"; id: number; title?: string } | { kin
 /** How the floating player is shown. "tab" keeps it playing as a small bar at the bottom. */
 export type DockMode = "large" | "small" | "tab";
 
+/** Multiview layouts: one tile, two side by side, one big over up to three
+ * small ones, or a 2×2 grid. */
+export type Layout = "single" | "2up" | "1+3" | "2x2";
+
+/** The most tiles multiview plays at once. */
+export const MAX_TILES = 4;
+
+/** What the floating player holds: up to four tiles, the focused one (its
+ * sound plays, the others are muted) and the layout. */
+export type DockState = { tiles: DockTarget[]; focus: number; layout: Layout };
+
+export const emptyDock: DockState = { tiles: [], focus: 0, layout: "single" };
+
 export type Dock = {
+  /** The focused tile, or null when nothing plays. */
   target: DockTarget | null;
+  tiles: DockTarget[];
+  focus: number;
+  layout: Layout;
+  /** Plays t in the focused tile (or alone when nothing plays). */
   open: (t: DockTarget) => void;
+  /** Adds t as another multiview tile. */
+  add: (t: DockTarget) => void;
+  /** Plays t in tile i instead. */
+  replace: (i: number, t: DockTarget) => void;
+  remove: (i: number) => void;
+  setFocus: (i: number) => void;
+  setLayout: (l: Layout) => void;
   close: () => void;
 };
 
-export const DockContext = createContext<Dock>({ target: null, open: () => undefined, close: () => undefined });
+const noop = () => undefined;
+export const DockContext = createContext<Dock>({
+  target: null,
+  tiles: [],
+  focus: 0,
+  layout: "single",
+  open: noop,
+  add: noop,
+  replace: noop,
+  remove: noop,
+  setFocus: noop,
+  setLayout: noop,
+  close: noop,
+});
 
 /** useDock opens and closes the floating player that stays up across pages. */
 export function useDock(): Dock {
@@ -35,7 +73,10 @@ export type Point = { x: number; y: number };
 export function clampPosition(p: Point, w: number, h: number, vw: number, vh: number, margin = 8): Point {
   const maxX = Math.max(margin, vw - w - margin);
   const maxY = Math.max(margin, vh - h - margin);
-  return { x: Math.min(Math.max(p.x, margin), maxX), y: Math.min(Math.max(p.y, margin), maxY) };
+  return {
+    x: Math.min(Math.max(p.x, margin), maxX),
+    y: Math.min(Math.max(p.y, margin), maxY),
+  };
 }
 
 /** dockWidth is the floating window's width for a mode on a viewport. */
@@ -47,4 +88,114 @@ export function dockWidth(mode: DockMode, vw: number): number {
 /** opensInNewTab reports whether a click on a link was meant for a new tab or window. */
 export function opensInNewTab(e: { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }): boolean {
   return e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
+}
+
+/** layoutsFor lists the layouts that suit n tiles, the default first. */
+export function layoutsFor(n: number): Layout[] {
+  if (n <= 1) return ["single"];
+  if (n === 2) return ["2up", "1+3"];
+  if (n === 3) return ["1+3", "2x2"];
+  return ["2x2", "1+3"];
+}
+
+/** fitLayout keeps a chosen layout while it suits the number of tiles. */
+export function fitLayout(l: Layout, n: number): Layout {
+  const ok = layoutsFor(n);
+  return ok.includes(l) ? l : (ok[0] ?? "single");
+}
+
+const withTiles = (s: DockState, tiles: DockTarget[], focus: number): DockState => ({
+  tiles,
+  focus: tiles.length === 0 ? 0 : Math.min(Math.max(focus, 0), tiles.length - 1),
+  layout: fitLayout(s.layout, tiles.length),
+});
+
+/** addTile adds a tile, keeping the sound on the focused one. A target
+ * already playing is focused instead; a full multiview is left alone. */
+export function addTile(s: DockState, t: DockTarget): DockState {
+  const at = s.tiles.findIndex((x) => sameTarget(x, t));
+  if (at >= 0) return { ...s, focus: at };
+  if (s.tiles.length >= MAX_TILES) return s;
+  return withTiles(s, [...s.tiles, t], s.tiles.length === 0 ? 0 : s.focus);
+}
+
+/** replaceTile plays t in tile i and focuses it. When t already plays in
+ * another tile, that tile is focused and tile i is left alone. */
+export function replaceTile(s: DockState, i: number, t: DockTarget): DockState {
+  if (s.tiles.length === 0) return withTiles(s, [t], 0);
+  const at = s.tiles.findIndex((x) => sameTarget(x, t));
+  if (at >= 0) return { ...s, focus: at };
+  const tiles = s.tiles.slice();
+  tiles[Math.min(Math.max(i, 0), tiles.length - 1)] = t;
+  return withTiles(s, tiles, i);
+}
+
+/** removeTile stops tile i; the sound moves to the tile before it when it
+ * was focused. */
+export function removeTile(s: DockState, i: number): DockState {
+  if (i < 0 || i >= s.tiles.length) return s;
+  const tiles = s.tiles.filter((_, j) => j !== i);
+  const focus = s.focus > i || (s.focus === i && i > 0) ? s.focus - 1 : s.focus;
+  return withTiles(s, tiles, focus);
+}
+
+/** changeOf lists what a change starts and stops: what the next state
+ * plays (held = already playing now), and what it stops. */
+export function changeOf(
+  cur: DockTarget[],
+  next: DockTarget[],
+): {
+  tiles: { kind: DockTarget["kind"]; id: number; held: boolean }[];
+  drop: { kind: DockTarget["kind"]; id: number }[];
+  opens: boolean;
+} {
+  const tiles = next.map((t) => ({
+    kind: t.kind,
+    id: t.id,
+    held: cur.some((c) => sameTarget(c, t)),
+  }));
+  const drop = cur.filter((c) => !next.some((t) => sameTarget(c, t))).map((c) => ({ kind: c.kind, id: c.id }));
+  return { tiles, drop, opens: tiles.some((t) => !t.held) };
+}
+
+/** layoutRatio is the grid's height over its width (16:9 tiles). */
+export function layoutRatio(l: Layout, n: number): number {
+  const r = 9 / 16;
+  switch (l) {
+    case "2up":
+      return r / 2;
+    case "1+3":
+      return n > 1 ? r + r / 3 : r;
+    case "2x2":
+      return r;
+    default:
+      return r;
+  }
+}
+
+/** multiviewWidth is the window's width for several tiles: wide, but short
+ * enough that the whole grid fits the viewport's height. */
+export function multiviewWidth(mode: DockMode, l: Layout, n: number, vw: number, vh: number): number {
+  const want = mode === "small" ? 720 : 1280;
+  // Title bar, padding and gaps take about 70 px of height.
+  const byHeight = (vh - 90) / layoutRatio(l, n);
+  return Math.max(320, Math.floor(Math.min(want, vw - 32, byHeight)));
+}
+
+/** tileSlot places tile i in a layout: its CSS grid span and visual order.
+ * In 1+3 the focused tile is the big one; the DOM order never changes, so
+ * players are never remounted. */
+export function tileSlot(l: Layout, i: number, focus: number): { span: 1 | 2 | 3; order: number } {
+  if (l === "1+3") return i === focus ? { span: 3, order: 0 } : { span: 1, order: i + 1 };
+  return { span: 1, order: i };
+}
+
+/** layoutLabel names a layout for buttons. */
+export function layoutLabel(l: Layout): string {
+  return {
+    single: "Single",
+    "2up": "Side by side",
+    "1+3": "1 + small",
+    "2x2": "2 × 2",
+  }[l];
 }

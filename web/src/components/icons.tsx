@@ -121,3 +121,36 @@ export const EyeLogo = ({ size = 18 }: P) => (
     <circle cx="12" cy="12" r="3" />
   </Icon>
 );
+export const PlusIcon = ({ size }: P) => (
+  <Icon size={size}>
+    <path d="M12 5v14M5 12h14" />
+  </Icon>
+);
+export const SwitchIcon = ({ size }: P) => (
+  <Icon size={size}>
+    <path d="M4 8h13l-3-3M20 16H7l3 3" />
+  </Icon>
+);
+export const PrevIcon = ({ size }: P) => (
+  <Icon size={size}>
+    <path d="M15 6l-6 6 6 6" />
+  </Icon>
+);
+export const NextIcon = ({ size }: P) => (
+  <Icon size={size}>
+    <path d="M9 6l6 6-6 6" />
+  </Icon>
+);
+export const SoundIcon = ({ size }: P) => (
+  <Icon size={size}>
+    <path d="M4 10v4h4l5 4V6L8 10H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11" />
+  </Icon>
+);
+export const GridIcon = ({ size }: P) => (
+  <Icon size={size}>
+    <rect x="3" y="4" width="8" height="7" rx="1" />
+    <rect x="13" y="4" width="8" height="7" rx="1" />
+    <rect x="3" y="13" width="8" height="7" rx="1" />
+    <rect x="13" y="13" width="8" height="7" rx="1" />
+  </Icon>
+);

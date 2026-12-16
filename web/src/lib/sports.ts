@@ -256,3 +256,94 @@ export function hourBuckets(events: SportsEvent[], now: Date, hours = 24): { sta
   }
   return out;
 }
+
+/** What a player tile can play: a channel or one provider feed. */
+export type WatchTarget = {
+  kind: "channel" | "stream";
+  id: number;
+  title?: string;
+};
+
+/** eventFor finds the event a channel or feed carries, a live one first. */
+export function eventFor(
+  events: SportsEvent[],
+  t: { kind: "channel" | "stream"; id: number } | null,
+  now: Date = new Date(),
+): SportsEvent | undefined {
+  if (!t) return undefined;
+  const carries = (e: SportsEvent) =>
+    t.kind === "channel" ? e.channels.some((c) => c.channel_id === t.id) : e.streams.some((s) => s.stream_id === t.id);
+  const all = events.filter(carries);
+  return all.find((e) => isLive(e, now)) ?? all[0];
+}
+
+/** FeedOption is one way to watch an event, for the player's feed menu. */
+export type FeedOption = {
+  target: WatchTarget;
+  label: string;
+  detail: string;
+  alternate: boolean;
+};
+
+/** feedOptions lists an event's channels (its own event channels first,
+ * then channels whose guide shows it) and then each provider feed (home,
+ * away, national, alternate views), so the player can swap between them. */
+export function feedOptions(e: SportsEvent): FeedOption[] {
+  const title = eventTitle(e);
+  const rank = (c: SportsEvent["channels"][number]) => (c.kind === "event" ? (c.feed ? 1 : 0) : 2);
+  const channels = [...e.channels].sort((a, b) => rank(a) - rank(b));
+  const out: FeedOption[] = channels.map((c) => ({
+    target: {
+      kind: "channel",
+      id: c.channel_id,
+      title: c.kind === "event" ? c.name : `${c.name} · ${title}`,
+    },
+    label: c.kind === "event" ? c.feed || "Main" : c.name,
+    detail: c.kind === "event" ? c.name : c.programme || "Guide channel",
+    alternate: false,
+  }));
+  const feeds = [...e.streams].sort((a, b) => Number(a.alternate) - Number(b.alternate));
+  for (const s of feeds) {
+    out.push({
+      target: {
+        kind: "stream",
+        id: s.stream_id,
+        title: s.feed ? `${title} · ${s.feed}` : title,
+      },
+      label: s.feed || (s.alternate ? "Alternate view" : "Provider feed"),
+      detail: `${s.provider_name} · ${s.name}`,
+      alternate: s.alternate === true,
+    });
+  }
+  return out;
+}
+
+/** watchTargetOf is what the player plays for an event: its main channel,
+ * else its first main feed. */
+export function watchTargetOf(e: SportsEvent): WatchTarget | undefined {
+  const ch = e.channels.find((c) => c.kind === "event" && !c.feed) ?? e.channels.find((c) => c.kind === "event") ?? e.channels[0];
+  if (ch)
+    return {
+      kind: "channel",
+      id: ch.channel_id,
+      title: ch.kind === "event" ? ch.name : `${ch.name} · ${eventTitle(e)}`,
+    };
+  const s = mainFeeds(e)[0] ?? e.streams[0];
+  return s
+    ? {
+        kind: "stream",
+        id: s.stream_id,
+        title: s.feed ? `${eventTitle(e)} · ${s.feed}` : eventTitle(e),
+      }
+    : undefined;
+}
+
+/** stepLive is the live game before or after the one t plays (wrapping),
+ * or the first one when t plays none of them. */
+export function stepLive(live: SportsEvent[], t: { kind: "channel" | "stream"; id: number } | null, dir: 1 | -1): SportsEvent | undefined {
+  if (live.length === 0) return undefined;
+  const cur = t ? live.findIndex((e) => eventFor([e], t) !== undefined) : -1;
+  if (cur < 0) return dir === 1 ? live[0] : live[live.length - 1];
+  if (live.length === 1) return undefined;
+  return live[(cur + dir + live.length) % live.length];
+}

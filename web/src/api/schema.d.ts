@@ -1312,6 +1312,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/watch/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check whether the browser can play a set of channels and feeds
+         * @description Used by the player before multiview adds or replaces a tile, or the channel switcher changes channel. Nothing is opened. Each tile is "playing" (held by this browser), "shared" (someone already watches it, so it reuses that upstream connection), "new" (opens a connection on provider_id: the first source in failover order with room), "blocked" (every provider of it is at its connection limit) or "unavailable". drop lists tiles the browser stops as part of the change, freeing their slots. Connections held by relays nobody watches any more count as free, as the proxy hands them over. fits is false when a tile is blocked or unavailable or the caller would go over their stream limit. Any signed-in user may ask.
+         */
+        post: operations["planWatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auto/sources": {
         parameters: {
             query?: never;
@@ -2439,6 +2459,55 @@ export interface components {
             active_from: string | null;
             /** Format: date-time */
             active_until: string | null;
+        };
+        WatchPlanTile: {
+            /**
+             * @description A channel, or a single feed of an event (as /streams/{id}/watch).
+             * @enum {string}
+             */
+            kind: "channel" | "stream";
+            /** Format: int64 */
+            id: number;
+            /** @description This browser already plays it. */
+            held?: boolean;
+        };
+        WatchPlanRequest: {
+            /** @description Everything that should play after the change. */
+            tiles: components["schemas"]["WatchPlanTile"][];
+            /** @description Tiles this browser stops as part of the change. */
+            drop?: components["schemas"]["WatchPlanTile"][];
+        };
+        WatchPlan: {
+            fits: boolean;
+            /** @description One per requested tile, in order. */
+            tiles: {
+                /** Format: int64 */
+                id: number;
+                name: string;
+                /** @enum {string} */
+                status: "playing" | "shared" | "new" | "blocked" | "unavailable";
+                /**
+                 * Format: int64
+                 * @description The provider it plays from (new, shared, playing) or would need (blocked).
+                 */
+                provider_id: number;
+                provider_name: string;
+            }[];
+            /** @description Providers the change touches, with their connections afterwards. */
+            providers: {
+                /** Format: int64 */
+                id: number;
+                name: string;
+                /** @description Connection limit (0 = unlimited). */
+                limit: number;
+                in_use: number;
+                /** @description What holds its connections afterwards (anyone's). */
+                channels: string[];
+            }[];
+            /** @description The caller's stream limit (0 = unlimited). */
+            user_limit: number;
+            /** @description How many streams the caller would watch afterwards. */
+            user_streams: number;
         };
         MySports: {
             /** @description Hide scores and results (on by default). */
@@ -5220,6 +5289,32 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    planWatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WatchPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description The plan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchPlan"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
         };
     };
     listAutoSources: {
