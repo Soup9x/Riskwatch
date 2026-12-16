@@ -585,3 +585,93 @@ func TestSourceNameInclude(t *testing.T) {
 	f.run()
 	f.findByName("Sample Boxing Card")
 }
+
+// Per-market NFL listings name one team in full and the other by its code,
+// then the network and local station: they are main feeds of the game.
+// College games under the wrong sport's label, and TBD finals, don't raise
+// issues.
+func TestMarketFeedsMislabelsAndTBD(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 18, 15, 0, 0, 0, time.UTC)
+	nfl := f.league("espn", "NFL", "NFL", "american football", "team")
+	hawks := f.team(nfl, "Sample Hawks", "Hawks", "SHK", "Sample")
+	bears := f.team(nfl, "Other Bears", "Bears", "OBR", "Other")
+	start := time.Date(2026, 12, 20, 18, 0, 0, 0, time.UTC) // Sun 1 PM ET
+	game := f.event(nfl, "g1", "Sample Hawks at Other Bears", start, "", sports.SessionNone, bears, hawks)
+	f.league("espn", "NCAAF", "College Football", "american football", "team")
+	mcb := f.league("espn", "NCAAM", "Men's College Basketball", "basketball", "team")
+	north := f.team(mcb, "North Sample Owls", "Owls", "NSO", "North Sample")
+	city := f.team(mcb, "Sample City Foxes", "Foxes", "SCF", "Sample City")
+	hoops := f.event(mcb, "b1", "North Sample Owls at Sample City Foxes", time.Date(2026, 12, 18, 23, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, city, north)
+	f.league("espn", "MLS", "MLS", "soccer", "team")
+
+	names := []string{
+		"NFL: Sample Hawks @ OBR CBS WAAA (Sun 12.20 1:00PM ET)",
+		"NFL: Other Bears vs SHK FOX KBBB (Sun 12.20 1:00PM ET)",
+		"NFL: Sample Hawks @ OBR Prime Video (Sun 12.20 1:00PM ET)",
+	}
+	for _, n := range names {
+		f.stream(f.provA, "NFL", n)
+	}
+	f.stream(f.provA, "College", "NCAAF 58: 6PM North Sample at Sample City")
+	f.stream(f.provA, "MLS", "MLS 03: MLS Cup TBD vs TBD Dec 19 12:00 PM")
+	f.source(SourceInput{Name: ptr("Sports"), GroupInclude: ptr("^(NFL|College|MLS)$")})
+	f.run()
+	got := f.channelsByKey()
+	if c := got["e:"+itoa(game)]; len(c.streams) != len(names) {
+		t.Fatalf("NFL channel = %+v (all channels %v)", c, got)
+	}
+	if _, ok := got["e:"+itoa(hoops)]; !ok {
+		t.Fatalf("mislabelled college game not found: %v", got)
+	}
+	if issues, sum, _ := f.svc.Store.ListIssues(f.ctx, "", false); sum.Unmatched != 0 {
+		t.Fatalf("issues = %+v", issues)
+	}
+}
+
+// Different providers' labels for one college game ("CFB: A @ B • ESPN •",
+// "NCAAF: Full A @ Full B") land on one channel; a game with no schedule
+// takes its league's logo; poll rankings don't stop a match.
+func TestCollegeLabelsAndDerivedLogos(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 18, 15, 0, 0, 0, time.UTC)
+	cfb := f.league("espn", "NCAAF", "College Football", "american football", "team")
+	bulls := f.team(cfb, "Sample Bulls", "Bulls", "SBU", "Sample")
+	green := f.team(cfb, "North Sample Mean Green", "Mean Green", "NSM", "North Sample")
+	start := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC)
+	game := f.event(cfb, "c1", "Sample Bulls at North Sample Mean Green", start, "", sports.SessionNone, green, bulls)
+	mcb := f.league("espn", "NCAAM", "Men's College Basketball", "basketball", "team")
+	owls := f.team(mcb, "Sample State Owls", "Owls", "SSO", "Sample State")
+	foxes := f.team(mcb, "Miami (OH) Foxes", "Foxes", "MOF", "Miami (OH)")
+	hoops := f.event(mcb, "b1", "Miami (OH) Foxes at Sample State Owls", start, "", sports.SessionNone, owls, foxes)
+	g := f.league("thesportsdb", "G League", "NBA G League", "basketball", "team")
+	f.exec(`UPDATE sports_leagues SET logo_url = 'https://example.test/g.png' WHERE id = ?`, g)
+
+	f.stream(f.provA, "CFB", "CFB: SAMPLE @ NORTH SAMPLE • ESPN • (12.18 3:00PM ET)")
+	f.stream(f.provA, "NCAAF", "NCAAF: Sample Bulls @ North Sample Mean Green (12.18 3:00PM ET)")
+	f.stream(f.provA, "Big Plus", "Miami (OH) @ #19 Sample State 3:00 PM ET")
+	f.stream(f.provA, "NBAG", "NBAG: Sample Stars @ Other Skyforce (12.18 3:00PM ET)")
+	f.source(SourceInput{Name: ptr("College"), GroupInclude: ptr("^(CFB|NCAAF|Big Plus|NBAG)$")})
+	f.run()
+	got := f.channelsByKey()
+	if c := got["e:"+itoa(game)]; len(c.streams) != 2 {
+		t.Fatalf("football channel = %+v (all %v)", c, got)
+	}
+	if _, ok := got["e:"+itoa(hoops)]; !ok {
+		t.Fatalf("ranked game not matched: %v", got)
+	}
+	var gl chanRow
+	for k, c := range got {
+		if strings.HasPrefix(k, "p:") {
+			gl = c
+		}
+	}
+	if len(got) != 3 || gl.name != "G League: Sample Stars @ Other Skyforce" {
+		t.Fatalf("channels = %v", got)
+	}
+	var logo string
+	if err := f.db.QueryRow(`SELECT logo_url FROM channels WHERE id = ?`, gl.id).Scan(&logo); err != nil || logo != "https://example.test/g.png" {
+		t.Fatalf("logo = %q, %v", logo, err)
+	}
+}

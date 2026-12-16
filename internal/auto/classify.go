@@ -83,7 +83,7 @@ func mainFeed(feed string) bool { return mainFeedRe.MatchString(feed) }
 
 // isMainFeed: the main broadcast, or a team sport's broadcast feed.
 func isMainFeed(p sports.ParsedName) bool {
-	return mainFeed(p.Feed) || (!p.Motorsport && teamFeedRe.MatchString(p.Feed))
+	return mainFeed(p.Feed) || (!p.Motorsport && (teamFeedRe.MatchString(p.Feed) || sports.IsNetworkFeed(p.Feed)))
 }
 
 // qualityRank orders a channel's streams: FHD, UHD, HD, unlabelled, SD.

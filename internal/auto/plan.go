@@ -658,6 +658,9 @@ func (pl *plan) addDerivedTarget(it *item) {
 			t.feed = it.feed
 			t.name += " - " + it.feed
 		}
+		if t.logo == "" {
+			t.logo = pl.matcher.derivedLogo(it.p)
+		}
 		pl.targets[key] = t
 	} else if ev.Start.Before(*t.starts) {
 		// Feeds of one event can start at different times: the earliest wins.
