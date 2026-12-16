@@ -196,7 +196,7 @@ func (e *ESPN) Fetch(ctx context.Context, l League, from, to time.Time) (Schedul
 		day := from.In(espnZone)
 		day = time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, espnZone)
 		for ; day.Before(to); day = day.AddDate(0, 0, 1) {
-			urls = append(urls, fmt.Sprintf("%s/scoreboard?dates=%s&limit=500", base, day.Format("20060102")))
+			urls = append(urls, fmt.Sprintf("%s/scoreboard?dates=%s&limit=500%s", base, day.Format("20060102"), espnGroups(l.SourceKey)))
 		}
 	}
 
@@ -239,6 +239,18 @@ func (e *ESPN) Fetch(ctx context.Context, l League, from, to time.Time) (Schedul
 		}
 	}
 	return sch, nil
+}
+
+// espnGroups widens a college scoreboard to the whole division: without
+// it ESPN lists only featured/ranked games (a few a day in basketball).
+func espnGroups(slug string) string {
+	switch slug {
+	case "basketball/mens-college-basketball", "basketball/womens-college-basketball":
+		return "&groups=50" // Division I
+	case "football/college-football":
+		return "&groups=80" // FBS
+	}
+	return ""
 }
 
 // espnEventData converts one ESPN event: a game, a whole event (golf, MMA)

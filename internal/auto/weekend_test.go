@@ -675,3 +675,36 @@ func TestCollegeLabelsAndDerivedLogos(t *testing.T) {
 		t.Fatalf("logo = %q, %v", logo, err)
 	}
 }
+
+// Listings seen on the Fix page before PR 13: a late NHL game checked hours
+// after its start, and dated college slots with poll rankings.
+func TestLateNHLAndCollegeSlots(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 16, 6, 32, 0, 0, time.UTC) // 1:32 AM ET
+	nhl := f.league("espn", "NHL", "NHL", "hockey", "team")
+	caps := f.team(nhl, "Sample Capitals", "Capitals", "SCA", "Sample")
+	stars := f.team(nhl, "Other Stars", "Stars", "OST", "Other")
+	f.event(nhl, "h1", "Sample Capitals at Other Stars", time.Date(2026, 12, 16, 2, 30, 0, 0, time.UTC),
+		"", sports.SessionNone, stars, caps)
+	mcb := f.league("espn", "NCAAM", "Men's College Basketball", "basketball", "team")
+	poly := f.team(mcb, "Cal Sample Mustangs", "Mustangs", "CSM", "Cal Sample")
+	colo := f.team(mcb, "Sampleado Buffaloes", "Buffaloes", "SBF", "Sampleado")
+	weber := f.team(mcb, "Weber Sample Wildcats", "Wildcats", "WSW", "Weber Sample")
+	byu := f.team(mcb, "SYU Cougars", "Cougars", "SYU", "SYU")
+	f.event(mcb, "b1", "Cal Sample Mustangs at Sampleado Buffaloes", time.Date(2026, 12, 16, 2, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, colo, poly)
+	f.event(mcb, "b2", "Weber Sample Wildcats at SYU Cougars", time.Date(2026, 12, 16, 2, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, byu, weber)
+	f.stream(f.provA, "Sports", "NHL | 11 9:30pm Capitals @ Stars")
+	f.stream(f.provA, "Sports", "NCAAM: Cal Sample vs Sampleado @ Dec 15 9:00 PM :NCAAB 25")
+	f.stream(f.provA, "Sports", "NCAAM: Weber Sample vs #24 SYU @ Dec 15 9:00 PM :NCAAB 26")
+	f.source(SourceInput{Name: ptr("Sports")})
+	// The games are over by now (no channels any more), but every listing
+	// still matches its game.
+	if res := f.run(); res.Matched != 3 {
+		t.Errorf("result = %+v", res)
+	}
+	if issues, sum, _ := f.svc.Store.ListIssues(f.ctx, "", false); sum.Total != 0 {
+		t.Errorf("issues = %+v", issues)
+	}
+}

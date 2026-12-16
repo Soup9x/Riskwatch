@@ -455,3 +455,27 @@ func TestSearchTheSportsDBLeagues(t *testing.T) {
 		t.Errorf("offline = %+v", r.Items)
 	}
 }
+
+func TestESPNCollegeGroups(t *testing.T) {
+	f := newFixture(t)
+	f.route("/espn/basketball/mens-college-basketball/scoreboard", "")
+	f.route("/espn/basketball/mens-college-basketball/teams", "")
+	l := f.league(t, LeagueInput{Source: ptr(SourceESPN), SourceKey: ptr("basketball/mens-college-basketball"), DaysBack: ptr(0), DaysAhead: ptr(1)})
+	if _, err := f.svc.RefreshNow(context.Background(), l.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, h := range f.hits {
+		if strings.Contains(h, "/scoreboard?") {
+			n++
+			if !strings.Contains(h, "groups=50") {
+				t.Errorf("scoreboard call without the Division I group: %s", h)
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatal("no scoreboard calls")
+	}
+}
