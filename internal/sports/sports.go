@@ -199,7 +199,7 @@ func (st *Store) GetLeague(ctx context.Context, id int64) (League, error) {
 }
 
 var (
-	espnKeyRe = regexp.MustCompile(`^[a-z0-9-]+/[a-z0-9.\-]+$`)
+	espnKeyRe = regexp.MustCompile(`^[a-z0-9-]+/[a-z0-9._\-]+$`)
 	tsdbKeyRe = regexp.MustCompile(`^[0-9]{1,9}$`)
 )
 
