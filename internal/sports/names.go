@@ -50,13 +50,24 @@ var (
 	// A clock time at the end: "7:00 PM ET", "19:45 UK", "8pm ET".
 	clockRe = regexp.MustCompile(`(?i)(?:^|[\s@,-])(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest)?\s*$`)
 	// A month-name date just before the clock: "Dec 15", "15 Dec".
-	monthDayRe  = regexp.MustCompile(`(?i)(?:\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?|\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?)\s*[,-]?\s*$`)
+	monthDayRe = regexp.MustCompile(`(?i)(?:\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?|\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?)\s*[,-]?\s*$`)
+	// A numeric month.day just before the clock: "12.20", "12/20".
+	numDateRe = regexp.MustCompile(`(?:^|\s)(\d{1,2})[./](\d{1,2})\s*[,-]?\s*$`)
+	// "start:2026 12 05 03:55:00 stop:2026 12 05 09:00:00" listings.
+	stopStampRe = regexp.MustCompile(`(?i)\s*\b(?:stop|end)\s*:\s*\d{4}[ ./-]\d{1,2}[ ./-]\d{1,2}(?:[ T]+\d{1,2}:\d{2}(?::\d{2})?)?`)
+	startWordRe = regexp.MustCompile(`(?i)\bstart\s*:\s*`)
+	// A clock at the front: "05:00PM UFC 335 ... (DEC 12)".
+	leadClockRe = regexp.MustCompile(`(?i)^(\d{1,2}:\d{2}\s*(?:am|pm)?(?:\s*(?:et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest))?)\s+`)
+	// A title that is only a date: "Sunday, 20 December 2026", "12/20/2026".
+	dateWordsRe = regexp.MustCompile(`(?i)\b(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day|nesday|sday|rsday|urday)?\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b|\b\d{1,4}(?:st|nd|rd|th)?\b|\bof\b|\bthe\b`)
 	bracketRe   = regexp.MustCompile(`\[([^\]]*)\]`)
 	leadParenRe = regexp.MustCompile(`^\s*\(([^)]*)\)\s*`)
 	tailParenRe = regexp.MustCompile(`\s*\(([^)]*)\)\s*$`)
 	leadNumRe   = regexp.MustCompile(`^\d{1,5}\s+`)
 	// A numbered slot prefix: "NBA 01:", "F1 07:", "EPL 12 -".
-	slotRe     = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+&' ]{0,24}?)\s+\d{2,3}\s*(?::|-|\||$)\s*`)
+	slotRe = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+&' ]{0,24}?)\s+\d{2,3}\s*(?::|-|\||$)\s*`)
+	// The same slot at the end: "Reds vs Blues @ Dec 12 6:30 PM :MLS 02".
+	tailSlotRe = regexp.MustCompile(`\s+:\s*([A-Za-z][A-Za-z0-9+&']{0,11})\s+\d{1,3}\s*$`)
 	vsRe       = regexp.MustCompile(`(?i)\s+(?:vs\.?|v\.?|x)\s+`)
 	atRe       = regexp.MustCompile(`(?i)\s+(?:@|at)\s+`)
 	gpRe       = regexp.MustCompile(`(?i)\bgp\b`)
@@ -65,6 +76,9 @@ var (
 	spaces     = regexp.MustCompile(`\s+`)
 	noiseRe    = regexp.MustCompile(`(?i)\b(?:live|hd|fhd|uhd|4k|sd|replay|show|session)\b`)
 )
+
+// gpSeries name their race weekends "X Grand Prix".
+var gpSeries = map[string]bool{"F1": true, "F2": true, "F3": true, "F1 Academy": true, "MotoGP": true}
 
 type seriesDef struct {
 	name       string
@@ -124,7 +138,9 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		loc = time.UTC
 	}
 	var p ParsedName
-	s := spaces.ReplaceAllString(FixMojibake(raw), " ")
+	s := spaces.ReplaceAllString(CleanName(raw), " ")
+
+	s = startWordRe.ReplaceAllString(stopStampRe.ReplaceAllString(s, " "), " ")
 
 	// 1. A full timestamp anywhere in the name.
 	if m := timestampRe.FindStringSubmatchIndex(s); m != nil {
@@ -148,10 +164,16 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 
 	// 2. Provider prefixes: "(F1TV 13) | ...", "(Apple) (F1) 001 | ...".
 	var hints []string
-	slot := ""
+	slot, pendingDate := "", ""
 	if i := strings.LastIndex(s, "|"); i >= 0 {
 		hints = append(hints, s[:i])
 		s = s[i+1:]
+	}
+	// The feed label first, so a broadcaster tag in front of it
+	// ("Practice 3 (Sky TV) [Sky TV]") is still read as a trailing tag.
+	if m := bracketRe.FindAllStringSubmatch(s, -1); m != nil {
+		p.Feed = strings.TrimSpace(m[len(m)-1][1])
+		s = strings.TrimSpace(bracketRe.ReplaceAllString(s, " "))
 	}
 	for {
 		m := leadParenRe.FindStringSubmatch(s)
@@ -166,28 +188,57 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		if m == nil {
 			break
 		}
-		hints = append(hints, s[m[2]:m[3]])
+		inner := s[m[2]:m[3]]
+		// "(DEC 12)": the date of a clock at the front of the title.
+		if p.Start == nil && pendingDate == "" && isMonthDay(inner) {
+			pendingDate = strings.TrimSpace(inner)
+			s = s[:m[0]]
+			continue
+		}
+		// "(12.20 1:00PM ET)": a start time in brackets.
+		if p.Start == nil {
+			if rest := p.parseClock(inner, loc, ref); p.Start != nil {
+				if strings.TrimSpace(rest) != "" {
+					hints = append(hints, rest)
+				}
+				s = s[:m[0]]
+				continue
+			}
+		}
+		hints = append(hints, inner)
 		s = s[:m[0]]
 	}
-	if m := bracketRe.FindAllStringSubmatch(s, -1); m != nil {
-		p.Feed = strings.TrimSpace(m[len(m)-1][1])
-		s = bracketRe.ReplaceAllString(s, " ")
-	}
 	s = strings.TrimSpace(s)
-	if m := slotRe.FindStringSubmatch(s); m != nil {
+	if m := tailSlotRe.FindStringSubmatchIndex(s); m != nil {
+		slot = s[m[2]:m[3]]
+		hints = append(hints, slot)
+		s = s[:m[0]]
+	}
+	if m := slotRe.FindStringSubmatch(s); m != nil && slot == "" {
 		slot = strings.TrimSpace(m[1])
 		hints = append(hints, slot)
 		s = s[len(m[0]):]
 	}
 	s = strings.TrimSpace(leadNumRe.ReplaceAllString(s, ""))
 
+	if pendingDate != "" {
+		if m := leadClockRe.FindStringSubmatch(s); m != nil && p.Start == nil {
+			s = s[len(m[0]):] + " " + pendingDate + " " + m[1]
+		} else if p.Start == nil {
+			// Only a date: the day is known, not the time.
+			if rest := p.parseClock(s+" "+pendingDate+" 12:00 AM", loc, ref); p.Start != nil {
+				s, p.DateOnly = strings.TrimSpace(rest), true
+			}
+		}
+	}
+
 	// 3. A clock time (and maybe a month-name date) at the end.
 	if p.Start == nil {
 		s = p.parseClock(s, loc, ref)
 	}
 
-	p.Title = strings.Trim(spaces.ReplaceAllString(s, " "), " -:|,")
-	if !hasLetters(p.Title) {
+	p.Title = strings.Trim(spaces.ReplaceAllString(s, " "), " -:|,@")
+	if !hasLetters(p.Title) || onlyDate(p.Title) {
 		p.Placeholder = true
 		p.Title = ""
 	}
@@ -220,6 +271,22 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		p.Home, p.Away = cleanTeam(parts[0], series), cleanTeam(parts[1], series)
 	}
 	return p
+}
+
+// isMonthDay says whether s is just a month-name date: "DEC 12", "12 Dec".
+func isMonthDay(s string) bool {
+	m := monthDayRe.FindStringIndex(strings.TrimSpace(s))
+	return m != nil && m[0] == 0
+}
+
+// onlyDate says whether a title is nothing but a date ("Sunday, 20
+// December 2026"): providers name idle slots that way.
+func onlyDate(s string) bool {
+	if !hasLetters(s) {
+		return false
+	}
+	rest := dateWordsRe.ReplaceAllString(s, "")
+	return !hasLetters(rest) && !strings.ContainsFunc(rest, unicode.IsDigit)
 }
 
 // parseClock takes a trailing clock time (and optional month-name date) off
@@ -258,13 +325,23 @@ func (p *ParsedName) parseClock(s string, loc *time.Location, ref time.Time) str
 	}
 	rest := s[:m[0]]
 
+	month, d, dateLen := time.Month(0), 0, 0
 	if dm := monthDayRe.FindStringSubmatch(rest); dm != nil {
 		mon, day := dm[1], dm[2]
 		if mon == "" {
 			mon, day = dm[4], dm[3]
 		}
-		d, _ := strconv.Atoi(day)
-		month := months[strings.ToLower(mon)]
+		d, _ = strconv.Atoi(day)
+		month, dateLen = months[strings.ToLower(mon)], len(dm[0])
+	} else if dm := numDateRe.FindStringSubmatch(rest); dm != nil {
+		// "12.20" or "12/20": US order, month first.
+		mo, _ := strconv.Atoi(dm[1])
+		d, _ = strconv.Atoi(dm[2])
+		if mo >= 1 && mo <= 12 && d >= 1 && d <= 31 {
+			month, dateLen = time.Month(mo), len(dm[0])
+		}
+	}
+	if dateLen > 0 {
 		// The year nearest to ref (a December listing may name January).
 		best := time.Time{}
 		for _, y := range []int{ref.Year() - 1, ref.Year(), ref.Year() + 1} {
@@ -275,7 +352,7 @@ func (p *ParsedName) parseClock(s string, loc *time.Location, ref time.Time) str
 		}
 		t := best.UTC()
 		p.Start = &t
-		return rest[:len(rest)-len(dm[0])]
+		return rest[:len(rest)-dateLen]
 	}
 
 	// No date: listed games are on now or coming up, so take the first
@@ -319,7 +396,8 @@ func (p *ParsedName) parseMotorsport(series *seriesDef) {
 		return // a channel or onboard camera, not a race weekend
 	}
 	meeting = gpRe.ReplaceAllString(meeting, "Grand Prix")
-	if meeting != "" && (p.Series == "F1" || p.Series == "MotoGP") && !grandPrixW.MatchString(meeting) {
+	// F2, F3 and F1 Academy race on F1 weekends: the same meeting name.
+	if meeting != "" && gpSeries[p.Series] && !grandPrixW.MatchString(meeting) {
 		meeting += " Grand Prix"
 	}
 	p.Meeting = meeting
@@ -358,6 +436,24 @@ var cp1252 = map[rune]byte{
 	'Š': 0x8A, '‹': 0x8B, 'Œ': 0x8C, 'Ž': 0x8E, '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94,
 	'•': 0x95, '–': 0x96, '—': 0x97, '˜': 0x98, '™': 0x99, 'š': 0x9A, '›': 0x9B, 'œ': 0x9C, 'ž': 0x9E, 'Ÿ': 0x9F,
 }
+
+// CleanName repairs mojibake and drops invisible format characters
+// (bidi isolates like U+2069, zero-width spaces, BOMs) that some providers
+// leave in names.
+func CleanName(s string) string {
+	s = FixMojibake(s)
+	if strings.IndexFunc(s, invisible) < 0 {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		if invisible(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+func invisible(r rune) bool { return unicode.Is(unicode.Cf, r) }
 
 // FixMojibake repairs UTF-8 text that was decoded as Latin-1/Windows-1252
 // somewhere upstream ("SÃ£o Paulo" -> "São Paulo"). Text that doesn't look

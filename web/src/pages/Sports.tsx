@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import { useLeagues, useSportsEvents } from "../api/queries";
-import type { SportsEvent } from "../api/types";
-import { Badge, Empty, ErrorText, Input, Logo, PageHeader, Select } from "../components/ui";
-import { dayLabel, eventSubtitle, eventTitle, groupByDay, startLabel } from "../lib/sports";
+import { useLeagues, useMySports, useSportsEvents } from "../api/queries";
+import { EventRow } from "../components/sports";
+import { useOpenEvent, useSpoilerFree } from "../lib/sportsHooks";
+import { Empty, ErrorText, Input, PageHeader, Select, Toggle } from "../components/ui";
+import { dayLabel, groupByDay } from "../lib/sports";
 import { useDebounced } from "../lib/useDebounced";
 import { useUser } from "../lib/user";
-import { WatchLink } from "../components/WatchButton";
 
 const ranges = [
   { v: "upcoming", label: "Next 7 days" },
@@ -38,6 +38,11 @@ export default function SportsPage() {
   const [range, setRange] = useState<Range>("upcoming");
   const [leagueId, setLeagueId] = useState<number | "">("");
   const [q, setQ] = useState("");
+  const [onlyMine, setOnlyMine] = useState(false);
+  const mine = useMySports();
+  const hasFollows = !!mine.data && mine.data.teams.length + mine.data.leagues.length > 0;
+  const spoilerFree = useSpoilerFree();
+  const open = useOpenEvent();
   const query = useDebounced(q.trim());
   // Fixed per range change so the query key (and cache) stays stable.
   const win = useMemo(() => {
@@ -45,7 +50,13 @@ export default function SportsPage() {
     now.setSeconds(0, 0);
     return rangeWindow(range, now);
   }, [range]);
-  const events = useSportsEvents({ ...win, league_id: leagueId || undefined, q: query || undefined, limit: 1000 });
+  const events = useSportsEvents({
+    ...win,
+    league_id: leagueId || undefined,
+    q: query || undefined,
+    followed: (onlyMine && hasFollows) || undefined,
+    limit: 1000,
+  });
   const groups = useMemo(() => groupByDay(events.data?.items ?? []), [events.data]);
 
   return (
@@ -62,6 +73,16 @@ export default function SportsPage() {
         }
       />
       <div className="mb-4 flex flex-wrap items-center gap-2">
+        {hasFollows && (
+          <Toggle
+            options={[
+              { v: false, label: "All" },
+              { v: true, label: "My teams" },
+            ]}
+            value={onlyMine}
+            onChange={setOnlyMine}
+          />
+        )}
         <Select value={range} onChange={(e) => setRange(e.target.value as Range)} aria-label="Time range">
           {ranges.map((r) => (
             <option key={r.v} value={r.v}>
@@ -102,68 +123,14 @@ export default function SportsPage() {
         {groups.map((g) => (
           <div key={g.day}>
             <h2 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted">{dayLabel(g.day)}</h2>
-            <div className="divide-y divide-border rounded-2xl border border-border bg-panel">
+            <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-panel">
               {g.events.map((e) => (
-                <EventRow key={e.id} e={e} />
+                <EventRow key={e.id} e={e} spoilerFree={spoilerFree} onOpen={open} />
               ))}
             </div>
           </div>
         ))}
       </div>
     </section>
-  );
-}
-
-const statusTone = { live: "bad", final: "muted", postponed: "warn", canceled: "warn", scheduled: "muted" } as const;
-
-function EventRow({ e }: { e: SportsEvent }) {
-  const [open, setOpen] = useState(false);
-  const sub = eventSubtitle(e);
-  const feeds = e.streams.length;
-  return (
-    <div className="px-3 py-2">
-      <div className="flex items-center gap-3">
-        <span className="w-16 shrink-0 text-sm tabular-nums text-muted">{startLabel(e)}</span>
-        {e.home && e.away && e.source !== "provider" ? (
-          <span className="flex shrink-0 gap-1">
-            <Logo src={e.away.logo_url} name={e.away.abbreviation || e.away.name} />
-            <Logo src={e.home.logo_url} name={e.home.abbreviation || e.home.name} />
-          </span>
-        ) : null}
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm">
-            <span className="font-medium">{eventTitle(e)}</span>
-            {sub && <span className="ml-2 text-muted">{sub}</span>}
-          </div>
-          <div className="truncate text-xs text-muted">
-            {e.league_abbreviation || e.league_name}
-            {e.venue && ` · ${e.venue}`}
-            {e.city && ` · ${e.city}`}
-          </div>
-        </div>
-        {e.status !== "scheduled" && (
-          <Badge tone={statusTone[e.status]} title={e.status_detail}>
-            {e.status === "live" ? "Live" : e.status_detail || e.status}
-          </Badge>
-        )}
-        {feeds > 0 && (
-          <button type="button" className="text-xs text-muted hover:text-fg" onClick={() => setOpen(!open)}>
-            {feeds} stream{feeds === 1 ? "" : "s"} {open ? "▴" : "▾"}
-          </button>
-        )}
-      </div>
-      {open && (
-        <ul className="mt-1.5 ml-19 flex flex-col gap-0.5 text-xs text-muted">
-          {e.streams.map((s) => (
-            <li key={s.stream_id} className="truncate" title={s.name}>
-              {s.feed && <Badge>{s.feed}</Badge>} <span className="font-mono">{s.name}</span> · {s.provider_name}{" "}
-              <WatchLink target={{ kind: "stream", id: s.stream_id, title: s.feed ? `${eventTitle(e)} · ${s.feed}` : eventTitle(e) }} className="text-accent-fg hover:underline">
-                Watch
-              </WatchLink>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
   );
 }

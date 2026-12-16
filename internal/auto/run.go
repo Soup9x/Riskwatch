@@ -138,8 +138,9 @@ func (s *Service) Run(ctx context.Context) (Result, error) {
 	return res, nil
 }
 
-// maxAlerts per run; more are summarised in one alert.
-const maxAlerts = 10
+// maxSingleAlerts: up to this many new problems in a run are sent one by
+// one; more are sent as one summary.
+const maxSingleAlerts = 3
 
 func (s *Service) publish(res Result, alerts []issue) {
 	if res.ChannelsCreated > 0 || res.ChannelsRemoved > 0 {
@@ -149,13 +150,24 @@ func (s *Service) publish(res Result, alerts []issue) {
 			Data: map[string]any{"created": res.ChannelsCreated, "updated": res.ChannelsUpdated,
 				"removed": res.ChannelsRemoved, "event_channels": res.EventChannels, "regular_channels": res.RegularChannels}})
 	}
-	for i, a := range alerts {
-		if i == maxAlerts {
-			s.bus.Publish(events.Event{Type: EventUnresolved, Level: events.Warn,
-				Message: fmt.Sprintf("%d more streams could not be matched; see the Fix screen", len(alerts)-maxAlerts),
-				Data:    map[string]any{"kind": IssueUnmatched, "count": len(alerts) - maxAlerts}})
-			break
+	if len(alerts) > maxSingleAlerts {
+		// Many at once (a new source, a schedule that isn't loaded yet):
+		// one summary rather than a flood.
+		var names []string
+		for _, a := range alerts {
+			if a.streamName != "" && len(names) < 5 {
+				names = append(names, a.streamName)
+			}
 		}
+		msg := fmt.Sprintf("%d event streams could not be matched to a schedule; see the Fix screen", len(alerts))
+		if len(names) > 0 {
+			msg += ". For example: " + strings.Join(names, "; ")
+		}
+		s.bus.Publish(events.Event{Type: EventUnresolved, Level: events.Warn, Message: msg,
+			Data: map[string]any{"kind": IssueUnmatched, "count": len(alerts)}})
+		return
+	}
+	for _, a := range alerts {
 		data := map[string]any{"kind": a.kind}
 		if a.streamID != nil {
 			data["stream_id"] = *a.streamID
@@ -216,7 +228,7 @@ func (s *Service) apply(ctx context.Context, pl *plan) (Result, []issue, error) 
 		switch it.kind {
 		case KindPlaceholder:
 			res.Placeholders++
-		case KindEvent:
+		case KindEvent, KindTeam:
 			res.EventFeeds++
 		case KindAlternate, KindCamera:
 			res.AlternateFeeds++
@@ -407,7 +419,7 @@ func (s *Service) apply(ctx context.Context, pl *plan) (Result, []issue, error) 
 			id := ex.id
 			k := fmt.Sprintf("noguide:%d", id)
 			pl.issues[k] = issue{key: k, kind: IssueNoGuide, channelID: &id,
-				message: fmt.Sprintf("Channel %q has no guide data: no guide channel matches its streams", t.name)}
+				message: fmt.Sprintf("Channel %s has no guide data: no guide channel matches its streams", quoteName(t.name))}
 		}
 	}
 
@@ -418,6 +430,22 @@ func (s *Service) apply(ctx context.Context, pl *plan) (Result, []issue, error) 
 		}
 		if ex.kind == "event" {
 			if ex.until.Valid && now.After(ex.until.Time.Add(keep)) {
+				if _, err := tx.ExecContext(ctx, `DELETE FROM channels WHERE id = ?`, ex.id); err != nil {
+					return res, nil, err
+				}
+				res.ChannelsRemoved++
+				continue
+			}
+		}
+		if len(ex.locked) == 0 {
+			// No source produces it any more (its streams went, or a
+			// source's filters or settings changed): it goes, unless that
+			// is only because a provider is switched off.
+			paused, err := pausedOrphan(ctx, tx, ex, pl.sources)
+			if err != nil {
+				return res, nil, err
+			}
+			if !paused {
 				if _, err := tx.ExecContext(ctx, `DELETE FROM channels WHERE id = ?`, ex.id); err != nil {
 					return res, nil, err
 				}
@@ -611,6 +639,31 @@ func setLinks(ctx context.Context, tx *sql.Tx, channelID int64, ids []int64) (bo
 		}
 	}
 	return true, nil
+}
+
+// pausedOrphan reports whether a managed channel nothing produced this run
+// is only missing because one of its streams' providers is switched off:
+// those channels are kept for when it is back. A disabled or deleted source
+// takes its channels with it. Channels the user edited are never passed
+// here; they are kept as they are.
+func pausedOrphan(ctx context.Context, tx *sql.Tx, ex *existingChannel, enabled []*Source) (bool, error) {
+	if !ex.sourceID.Valid {
+		return false, nil // its source was deleted
+	}
+	on := false
+	for _, s := range enabled {
+		if s.ID == ex.sourceID.Int64 {
+			on = true
+		}
+	}
+	if !on {
+		return false, nil
+	}
+	var off int
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM channel_streams cs JOIN streams s ON s.id = cs.stream_id
+		JOIN providers p ON p.id = s.provider_id WHERE cs.channel_id = ? AND s.removed_at IS NULL AND p.enabled = ?`,
+		ex.id, false).Scan(&off)
+	return off > 0, err
 }
 
 func unlinkClaimed(ctx context.Context, tx *sql.Tx, channelID int64, claimed map[int64]int64) error {
@@ -811,6 +864,62 @@ func (s *Service) candidatesWith(ctx context.Context, m *matcher, sources []*Sou
 		out = []Match{}
 	}
 	return out, nil
+}
+
+// MinSuggested is the default lowest confidence "Link all suggested" accepts.
+const MinSuggested = 0.6
+
+// LinkResult says what LinkSuggested did.
+type LinkResult struct {
+	Linked  int `json:"linked"`
+	Skipped int `json:"skipped"`
+}
+
+// LinkSuggested links every open stream issue (no matching event, weak
+// match) to its top suggestion when that reaches minConf, as if the user had
+// picked it on the Fix screen, then runs automatic channels once.
+func (s *Service) LinkSuggested(ctx context.Context, minConf float64) (LinkResult, error) {
+	var res LinkResult
+	if minConf <= 0 || minConf > 1 {
+		minConf = MinSuggested
+	}
+	list, _, err := s.Store.ListIssues(ctx, "", false)
+	if err != nil {
+		return res, err
+	}
+	m, err := loadMatcher(ctx, s.db, s.now().UTC())
+	if err != nil {
+		return res, err
+	}
+	all, err := s.Store.ListSources(ctx)
+	if err != nil {
+		return res, err
+	}
+	sources := enabledSources(all)
+	for _, is := range list {
+		if is.StreamID == nil || is.Kind == IssueNoGuide {
+			continue
+		}
+		c, err := s.candidatesWith(ctx, m, sources, *is.StreamID, 1)
+		if err != nil {
+			return res, err
+		}
+		if len(c) == 0 || c[0].Confidence < minConf {
+			res.Skipped++
+			continue
+		}
+		id := c[0].EventID
+		if err := s.Store.SetLink(ctx, *is.StreamID, LinkInput{Mode: "manual", EventID: &id}); err != nil {
+			return res, err
+		}
+		res.Linked++
+	}
+	if res.Linked > 0 {
+		if _, err := s.Run(ctx); err != nil {
+			return res, err
+		}
+	}
+	return res, nil
 }
 
 // Issues lists issues with candidates for stream issues.

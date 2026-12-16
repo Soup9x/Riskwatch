@@ -62,6 +62,8 @@ type tsdbEvent struct {
 	AwayTeamID flexString `json:"idAwayTeam"`
 	HomeBadge  flexString `json:"strHomeTeamBadge"`
 	AwayBadge  flexString `json:"strAwayTeamBadge"`
+	HomeScore  flexString `json:"intHomeScore"`
+	AwayScore  flexString `json:"intAwayScore"`
 	Venue      flexString `json:"strVenue"`
 	City       flexString `json:"strCity"`
 	Country    flexString `json:"strCountry"`
@@ -178,6 +180,9 @@ func tsdbEventData(l League, ev tsdbEvent) (EventData, bool) {
 	}
 	if ev.AwayTeamID != "" && ev.AwayTeam != "" {
 		d.Away = &TeamData{ExtID: string(ev.AwayTeamID), Name: string(ev.AwayTeam), LogoURL: string(ev.AwayBadge)}
+	}
+	if d.Status == StatusLive || d.Status == StatusFinal {
+		d.HomeScore, d.AwayScore = string(ev.HomeScore), string(ev.AwayScore)
 	}
 	return d, true
 }

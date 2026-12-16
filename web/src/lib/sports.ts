@@ -62,3 +62,138 @@ export function startLabel(e: SportsEvent, timeZone?: string): string {
   if (e.time_tbd) return "TBD";
   return new Date(e.start_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone });
 }
+
+const HOUR = 3_600_000;
+
+/** isLive: the source says it is on, or it has started and should not be over yet. */
+export function isLive(e: SportsEvent, now: Date = new Date()): boolean {
+  if (e.status === "live") return true;
+  if (e.status !== "scheduled" || e.time_tbd) return false;
+  const t = now.getTime();
+  return new Date(e.start_at).getTime() <= t && t < new Date(e.estimated_end).getTime();
+}
+
+/** isOver: finished, called off, or past its (estimated) end. */
+export function isOver(e: SportsEvent, now: Date = new Date()): boolean {
+  if (e.status === "final" || e.status === "canceled" || e.status === "postponed") return true;
+  if (e.status === "live") return false;
+  return now.getTime() >= new Date(e.estimated_end).getTime();
+}
+
+export type HomeSections = { live: SportsEvent[]; soon: SportsEvent[]; today: SportsEvent[]; next: SportsEvent[] };
+
+/**
+ * homeSections sorts events for the Live Events page: on now, starting in the
+ * next soonHours, later today (user's day), and later. Finished and called-off
+ * events are left out.
+ */
+export function homeSections(events: SportsEvent[], now: Date = new Date(), soonHours = 3, timeZone?: string): HomeSections {
+  const out: HomeSections = { live: [], soon: [], today: [], next: [] };
+  const today = dayKey(now.toISOString(), timeZone);
+  const t = now.getTime();
+  for (const e of events) {
+    if (e.removed) continue;
+    if (isLive(e, now)) out.live.push(e);
+    else if (isOver(e, now)) continue;
+    else if (!e.time_tbd && new Date(e.start_at).getTime() - t <= soonHours * HOUR) out.soon.push(e);
+    else if (dayKey(e.start_at, timeZone) === today) out.today.push(e);
+    else out.next.push(e);
+  }
+  return out;
+}
+
+/** Follows is the part of the user's sports settings used to filter events. */
+export type FollowSet = { teams: { id: number }[]; leagues: { id: number }[] };
+
+/** isFollowed: the event is in a followed league or a followed team plays. */
+export function isFollowed(e: SportsEvent, f: FollowSet | undefined): boolean {
+  if (!f) return false;
+  if (f.leagues.some((l) => l.id === e.league_id)) return true;
+  return f.teams.some((t) => t.id === e.home?.id || t.id === e.away?.id);
+}
+
+/**
+ * scoreLine is "Hawks 99 · Owls 101" once a game has scores, or "" when
+ * there are none or spoiler-free mode hides them.
+ */
+export function scoreLine(e: SportsEvent, hide: boolean): string {
+  if (hide || !e.home_score || !e.away_score || !e.home || !e.away) return "";
+  const n = (t: { short_name: string; name: string }) => t.short_name || t.name;
+  return `${n(e.away)} ${e.away_score} · ${n(e.home)} ${e.home_score}`;
+}
+
+/**
+ * statusText is the badge text for an event that isn't simply scheduled.
+ * Spoiler-free mode never shows the detail of a live or finished game
+ * ("Final/OT", "4th 2:31" say too much), only that it is on or over.
+ */
+export function statusText(e: SportsEvent, spoilerFree: boolean, now: Date = new Date()): string {
+  switch (e.status) {
+    case "live":
+      return spoilerFree || !e.status_detail ? "Live" : e.status_detail;
+    case "final":
+      return spoilerFree || !e.status_detail ? "Ended" : e.status_detail;
+    case "postponed":
+      return "Postponed";
+    case "canceled":
+      return "Canceled";
+  }
+  if (isLive(e, now)) return "Live";
+  if (isOver(e, now)) return "Ended";
+  return "";
+}
+
+/** mainFeeds are an event's provider streams that show the event itself. */
+export function mainFeeds(e: SportsEvent) {
+  return e.streams.filter((s) => !s.alternate);
+}
+/** alternateFeeds are driver cams, trackers and other views of the event. */
+export function alternateFeeds(e: SportsEvent) {
+  return e.streams.filter((s) => s.alternate);
+}
+
+/** countdown is "in 25m", "in 2h 5m" or "" when it has started. */
+export function countdown(e: SportsEvent, now: Date = new Date()): string {
+  const ms = new Date(e.start_at).getTime() - now.getTime();
+  if (ms <= 0 || e.time_tbd) return "";
+  const m = Math.round(ms / 60_000);
+  if (m < 60) return `in ${Math.max(m, 1)}m`;
+  const h = Math.floor(m / 60);
+  return `in ${h}h${m % 60 ? ` ${m % 60}m` : ""}`;
+}
+
+/** monthGrid returns the weeks (7 YYYY-MM-DD days each) covering a month, weeks starting on weekStart (0 = Sunday). */
+export function monthGrid(year: number, month: number, weekStart = 0): string[][] {
+  const first = new Date(Date.UTC(year, month, 1, 12));
+  const offset = (first.getUTCDay() - weekStart + 7) % 7;
+  const days = new Date(Date.UTC(year, month + 1, 0, 12)).getUTCDate();
+  const cells = Math.ceil((offset + days) / 7) * 7;
+  const weeks: string[][] = [];
+  for (let i = 0; i < cells; i++) {
+    if (i % 7 === 0) weeks.push([]);
+    const d = new Date(first.getTime() + (i - offset) * 86_400_000);
+    weeks[weeks.length - 1]!.push(d.toISOString().slice(0, 10));
+  }
+  return weeks;
+}
+
+/** localDayStart is midnight of a YYYY-MM-DD day in the browser's zone. */
+export function localDayStart(day: string): Date {
+  const [y = 1970, m = 1, d = 1] = day.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+/** weekStartDay guesses the locale's first day of the week (0 = Sunday, 1 = Monday). */
+export function weekStartDay(locale?: string): number {
+  try {
+    const loc = new Intl.Locale(locale ?? navigator.language) as Intl.Locale & {
+      getWeekInfo?: () => { firstDay: number };
+      weekInfo?: { firstDay: number };
+    };
+    const info = loc.getWeekInfo?.() ?? loc.weekInfo;
+    if (info) return info.firstDay % 7;
+  } catch {
+    // fall through
+  }
+  return 0;
+}

@@ -92,6 +92,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SystemInfo"
+  /openapi.json:
+    get:
+      operationId: getOpenAPI
+      tags: [system]
+      summary: This API description, as JSON
+      description: The OpenAPI 3.1 document the in-app API docs page shows. Any signed-in user or API key.
+      responses:
+        "200":
+          description: The OpenAPI document.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /openapi.yaml:
+    get:
+      operationId: getOpenAPIYAML
+      tags: [system]
+      summary: This API description, as YAML
+      description: The same document as /openapi.json, as written in the repository (api/openapi.yaml).
+      responses:
+        "200":
+          description: The OpenAPI document.
+          content:
+            application/yaml:
+              schema:
+                type: string
   /providers:
     get:
       operationId: listProviders
@@ -287,11 +314,14 @@ paths:
     get:
       operationId: search
       tags: [search]
-      summary: Search channels and provider streams
+      summary: Search channels, provider streams and sports events
       description: >
         Every word must match (in any order) the channel's name, number, group or
         tvg-id, or the raw provider name or group of one of its streams.
         Punctuation is ignored, so "raptors hornets" finds "NBA 01: Raptors vs Hornets".
+        Events match teams (names, nicknames, abbreviations), leagues, meetings
+        and sessions; session codes work ("f1 fp2", "quali") and joining words
+        such as "vs" or "tonight" are ignored.
       parameters:
         - $ref: "#/components/parameters/Query"
         - name: limit
@@ -1067,6 +1097,33 @@ paths:
               schema: { $ref: "#/components/schemas/TranscodeStatus" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /me/sports:
+    get:
+      operationId: getMySports
+      tags: [sports]
+      summary: Teams and leagues you follow, and spoiler-free mode
+      responses:
+        "200":
+          description: Your sports settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MySports" }
+    patch:
+      operationId: updateMySports
+      tags: [sports]
+      summary: Follow teams and leagues, or turn spoiler-free mode on or off
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MySportsInput" }
+      responses:
+        "200":
+          description: Your sports settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MySports" }
+        "400": { $ref: "#/components/responses/BadRequest" }
   /me/outputs:
     get:
       operationId: getMyOutputs
@@ -1384,6 +1441,21 @@ paths:
           in: query
           description: Include events the source no longer lists.
           schema: { type: boolean }
+        - name: followed
+          in: query
+          description: Only events of the teams and leagues you follow.
+          schema: { type: boolean }
+        - name: meeting_of
+          in: query
+          description: Only the sessions of this event's meeting (the whole race weekend).
+          schema: { type: integer, format: int64 }
+        - name: watch
+          in: query
+          description: >
+            Also look up channels whose guide shows each event (where to watch).
+            Only done when the events span at most 4 days; automatic event
+            channels are always listed.
+          schema: { type: boolean }
         - $ref: "#/components/parameters/Query"
         - name: limit
           in: query
@@ -1402,7 +1474,8 @@ paths:
     get:
       operationId: getSportsEvent
       tags: [sports]
-      summary: One event
+      summary: One event, with where to watch it
+      description: Channels include those whose guide shows the event.
       responses:
         "200":
           description: The event.
@@ -1694,7 +1767,7 @@ paths:
         - name: kind
           in: query
           description: Only streams of this kind.
-          schema: { type: string, enum: [placeholder, event, alternate, camera, regular, ignored] }
+          schema: { type: string, enum: [placeholder, event, alternate, camera, regular, team, ignored] }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 1000, default: 300 }
@@ -1806,6 +1879,36 @@ paths:
       responses:
         "204": { description: Done. }
         "404": { $ref: "#/components/responses/NotFound" }
+  /auto/issues/link-suggested:
+    post:
+      operationId: linkSuggestedAutoIssues
+      tags: [auto]
+      summary: Link every open stream issue to its top suggestion
+      description: >
+        For each open "no matching event" or "weak match" issue, links the
+        stream to its best scheduled event when that suggestion's confidence
+        reaches min_confidence (default 0.6), as if picked on the Fix screen,
+        then runs automatic channels once. The rest are left for you.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                min_confidence: { type: number, minimum: 0, maximum: 1 }
+      responses:
+        "200":
+          description: How many were linked and left.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [linked, skipped]
+                properties:
+                  linked: { type: integer }
+                  skipped: { type: integer }
   /auto/ignored:
     get:
       operationId: listAutoIgnored
@@ -2233,13 +2336,18 @@ components:
         streams_linked: { type: integer }
     SearchResult:
       type: object
-      required: [query, channels, channels_total, streams, streams_total]
+      required: [query, channels, channels_total, streams, streams_total, events, events_total]
       properties:
         query: { type: string }
         channels: { type: array, items: { $ref: "#/components/schemas/Channel" } }
         channels_total: { type: integer }
         streams: { type: array, items: { $ref: "#/components/schemas/Stream" } }
         streams_total: { type: integer }
+        events:
+          type: array
+          description: Games and sessions from 3 days ago to 30 days ahead, live and upcoming first.
+          items: { $ref: "#/components/schemas/SportsEvent" }
+        events_total: { type: integer }
     GuideSourceKind:
       type: string
       enum: [xmltv_url, xmltv_upload, provider]
@@ -2484,12 +2592,18 @@ components:
         new_password: { type: string, minLength: 8 }
     Outputs:
       type: object
-      required: [base_url, token, m3u_url, xmltv_url, hdhomerun_url, stream_url_template, xtream]
+      required: [base_url, token, m3u_url, xmltv_url, calendar_url, hdhomerun_url, stream_url_template, xtream]
       properties:
         base_url: { type: string }
         token: { type: string, description: Secret in every output URL; rotate it to revoke them. }
         m3u_url: { type: string }
         xmltv_url: { type: string }
+        calendar_url:
+          type: string
+          description: >
+            iCalendar feed of the games and sessions you follow (everything
+            when you follow nothing). Add ?scope=all for every league or
+            ?league_id= for one.
         hdhomerun_url: { type: string, description: Add this as an HDHomeRun tuner in Plex, Jellyfin, Emby or Channels. }
         stream_url_template: { type: string, description: "Replace {channel_id} to play one channel." }
         xtream:
@@ -2689,7 +2803,7 @@ components:
       description: "team: home v away games. motorsport: sessions grouped by meeting. other: one named event (golf, fights)."
     SportsSession:
       type: string
-      enum: ["", practice, practice_1, practice_2, practice_3, sprint_qualifying, sprint, qualifying, race, pre_race, post_race]
+      enum: ["", practice, practice_1, practice_2, practice_3, sprint_qualifying, sprint, qualifying, race, pre_race, post_race, pre_qualifying, post_qualifying, warm_up]
     SportsEventStatus:
       type: string
       enum: [scheduled, live, final, postponed, canceled]
@@ -2800,11 +2914,52 @@ components:
         provider_id: { type: integer, format: int64 }
         provider_name: { type: string }
         feed: { type: string, description: "Bracketed feed label from the name, e.g. Main Broadcast." }
+        alternate: { type: boolean, description: "A driver cam, tracker or other alternate view." }
+    WatchChannel:
+      type: object
+      required: [channel_id, name, number, logo_url, kind, feed, programme, active_from, active_until]
+      properties:
+        channel_id: { type: integer, format: int64 }
+        name: { type: string }
+        number: { type: [integer, "null"] }
+        logo_url: { type: string }
+        kind:
+          type: string
+          enum: [event, guide]
+          description: "event: an automatic event channel. guide: a channel whose guide shows the event."
+        feed: { type: string, description: Feed label of an event channel (empty for the main feed). }
+        programme: { type: string, description: The guide title (guide channels). }
+        active_from: { type: [string, "null"], format: date-time, description: When an event channel appears in client playlists. }
+        active_until: { type: [string, "null"], format: date-time }
+    MySports:
+      type: object
+      required: [spoiler_free, teams, leagues]
+      properties:
+        spoiler_free: { type: boolean, description: Hide scores and results (on by default). }
+        teams: { type: array, items: { $ref: "#/components/schemas/SportsTeam" } }
+        leagues: { type: array, items: { $ref: "#/components/schemas/SportsLeagueRef" } }
+    MySportsInput:
+      type: object
+      additionalProperties: false
+      properties:
+        spoiler_free: { type: boolean }
+        team_ids: { type: array, maxItems: 500, items: { type: integer, format: int64 }, description: Replaces the followed teams. }
+        league_ids: { type: array, maxItems: 500, items: { type: integer, format: int64 }, description: Replaces the followed leagues. }
+    SportsLeagueRef:
+      type: object
+      required: [id, name, abbreviation, sport, kind, logo_url]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        abbreviation: { type: string }
+        sport: { type: string }
+        kind: { $ref: "#/components/schemas/SportsKind" }
+        logo_url: { type: string }
     SportsEvent:
       type: object
       required: [id, league_id, league_name, league_abbreviation, sport, source, kind, name, short_name, start_at, end_at,
         time_tbd, status, status_detail, home, away, meeting, session, session_label, venue, city, country, season, round,
-        removed, streams]
+        removed, home_score, away_score, estimated_end, streams, channels]
       properties:
         id: { type: integer, format: int64 }
         league_id: { type: integer, format: int64 }
@@ -2837,7 +2992,14 @@ components:
         season: { type: string }
         round: { type: string }
         removed: { type: boolean, description: The source no longer lists it. }
+        home_score: { type: string, description: Empty until the game starts. Hidden by clients in spoiler-free mode. }
+        away_score: { type: string }
+        estimated_end: { type: string, format: date-time, description: "end_at, or the start plus a typical length." }
         streams: { type: array, items: { $ref: "#/components/schemas/SportsEventStream" } }
+        channels:
+          type: array
+          description: Where to watch.
+          items: { $ref: "#/components/schemas/WatchChannel" }
     SportsEventPage:
       type: object
       required: [items, total]
@@ -2965,7 +3127,7 @@ components:
         reason: { type: string }
     AutoStreamKind:
       type: string
-      enum: [placeholder, event, alternate, camera, regular, ignored]
+      enum: [placeholder, event, alternate, camera, regular, team, ignored]
     AutoPreviewItem:
       type: object
       required: [stream_id, name, group, kind, parsed, channel, channel_kind, match, note, active_from, active_until]

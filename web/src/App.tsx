@@ -19,10 +19,14 @@ import RulesPage from "./pages/Rules";
 import SearchPage from "./pages/Search";
 import SportsPage from "./pages/Sports";
 import SystemPage from "./pages/System";
+import ApiDocsPage from "./pages/ApiDocs";
 import UsersPage from "./pages/Users";
 import WatchPage, { StreamWatchPage } from "./pages/Watch";
 import AutoChannelsPage from "./pages/AutoChannels";
 import FixPage from "./pages/Fix";
+import HomePage from "./pages/Home";
+import TeamsPage from "./pages/Teams";
+import CalendarPage from "./pages/Calendar";
 
 export default function App() {
   const status = useAuthStatus();
@@ -54,16 +58,9 @@ function AppRoutes() {
   return (
     <Routes>
       <Route element={<Layout />}>
-        <Route
-          index
-          element={
-            <Placeholder
-              title="Live Events"
-              milestone="M6"
-              text="Live now, starting soon and today's timeline for the sports you follow."
-            />
-          }
-        />
+        <Route index element={<HomePage />} />
+        <Route path="teams" element={<TeamsPage />} />
+        <Route path="calendar" element={<CalendarPage />} />
         <Route path="search" element={<SearchPage />} />
         <Route path="guide" element={<GuidePage />} />
         <Route path="sports" element={<SportsPage />} />
@@ -82,6 +79,7 @@ function AppRoutes() {
         <Route path="users" element={<AdminOnly><UsersPage /></AdminOnly>} />
         <Route path="notifications" element={<AdminOnly><NotificationsPage /></AdminOnly>} />
         <Route path="system" element={<AdminOnly><SystemPage /></AdminOnly>} />
+        <Route path="api-docs" element={<ApiDocsPage />} />
         <Route path="*" element={<Placeholder title="Not found" text="This page does not exist." />} />
       </Route>
     </Routes>

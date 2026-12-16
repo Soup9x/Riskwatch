@@ -1,9 +1,9 @@
+import { GroupPicker } from "../components/GroupPicker";
 import { useState, type FormEvent } from "react";
 import {
   useApplyRules,
   useChannelGroups,
   useDeleteRule,
-  useProviderGroups,
   useProviders,
   useRulePreview,
   useSaveRule,
@@ -93,7 +93,6 @@ function RuleDrawer({ rule, onClose }: { rule: SyncRule | null; onClose: () => v
   });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF({ ...f, [k]: v });
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const providerGroups = useProviderGroups(f.provider_id || null);
 
   const previewInput = useDebounced({ ...f, name: f.name || "preview", rule_id: rule?.id });
   const preview = useRulePreview(previewInput, true);
@@ -103,10 +102,6 @@ function RuleDrawer({ rule, onClose }: { rule: SyncRule | null; onClose: () => v
     save.mutate({ id: rule?.id, input: f }, { onSuccess: onClose });
   };
 
-  const addGroup = (g: string) => {
-    const esc = "^" + g.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$";
-    set("group_include", f.group_include ? `${f.group_include}|${esc}` : esc);
-  };
 
   return (
     <Modal title={rule ? `Rule: ${rule.name}` : "New sync rule"} onClose={onClose} wide>
@@ -128,12 +123,14 @@ function RuleDrawer({ rule, onClose }: { rule: SyncRule | null; onClose: () => v
         </div>
         <p className="-mt-2 text-xs text-muted">Patterns are case-insensitive regular expressions. Leave a box empty to skip it.</p>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Group matches">
-            <Input value={f.group_include} onChange={(e) => set("group_include", e.target.value)} placeholder="sports|nba" className="font-mono" />
-          </Field>
-          <Field label="Group does not match">
-            <Input value={f.group_exclude} onChange={(e) => set("group_exclude", e.target.value)} placeholder="adult|xxx" className="font-mono" />
-          </Field>
+          <GroupPicker label="Groups" providerId={f.provider_id} value={f.group_include} onChange={(v) => set("group_include", v)} emptyMeans="every group" />
+          <GroupPicker
+            label="Skip groups"
+            providerId={f.provider_id}
+            value={f.group_exclude}
+            onChange={(v) => set("group_exclude", v)}
+            emptyMeans="none skipped"
+          />
           <Field label="Name matches">
             <Input value={f.name_include} onChange={(e) => set("name_include", e.target.value)} placeholder="espn|fox" className="font-mono" />
           </Field>
@@ -141,18 +138,6 @@ function RuleDrawer({ rule, onClose }: { rule: SyncRule | null; onClose: () => v
             <Input value={f.name_exclude} onChange={(e) => set("name_exclude", e.target.value)} placeholder="\bSD\b" className="font-mono" />
           </Field>
         </div>
-        {providerGroups.data && providerGroups.data.length > 0 && (
-          <details className="text-sm">
-            <summary className="cursor-pointer text-muted">Pick from this provider's {providerGroups.data.length} groups</summary>
-            <div className="mt-2 flex max-h-40 flex-wrap gap-1 overflow-y-auto">
-              {providerGroups.data.map((g) => (
-                <button type="button" key={g.name} onClick={() => addGroup(g.name)} className="rounded bg-panel-hover px-1.5 py-0.5 text-xs hover:bg-border">
-                  {g.name || "(no group)"} <span className="text-muted">{g.count}</span>
-                </button>
-              ))}
-            </div>
-          </details>
-        )}
         <Field
           label="Clean up channel names (optional)"
           hint="Text matching this pattern is removed from the provider's name. Leave empty to keep provider names exactly as they are."

@@ -1,5 +1,6 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
+import type { Doc } from "../lib/openapi";
 import type {
   AutoSettingsInput,
   AutoSourceInput,
@@ -11,6 +12,7 @@ import type {
   NotificationDestinationInput,
   TranscodeSettingsInput,
   LeagueInput,
+  MySportsInput,
   ProviderInput,
   SyncRuleInput,
   UserInput,
@@ -58,6 +60,15 @@ export function useSystemInfo() {
   });
 }
 
+/** useOpenAPI loads this server's API description for the API docs page. */
+export function useOpenAPI() {
+  return useQuery({
+    queryKey: ["openapi"],
+    queryFn: async () => unwrap(await api.GET("/openapi.json")) as Doc,
+    staleTime: Infinity,
+  });
+}
+
 // ---- Providers ----
 
 export function useProviders() {
@@ -77,12 +88,19 @@ export function useProviderRefreshes(id: number | null) {
   });
 }
 
-export function useProviderGroups(id: number | null) {
-  return useQuery({
-    queryKey: ["providers", id, "groups"],
-    enabled: id !== null && id > 0,
-    queryFn: async () => unwrap(await api.GET("/providers/{id}/groups", { params: { path: { id: id! } } })),
+/** useGroupsOf lists the stream groups of one provider, or of every provider (id 0) added up. */
+export function useGroupsOf(providerId: number) {
+  const providers = useProviders();
+  const ids = providerId > 0 ? [providerId] : (providers.data ?? []).map((p) => p.id);
+  const results = useQueries({
+    queries: ids.map((id) => ({
+      queryKey: ["providers", id, "groups"],
+      queryFn: async () => unwrap(await api.GET("/providers/{id}/groups", { params: { path: { id } } })),
+    })),
   });
+  const pending = (providerId === 0 && providers.isPending) || results.some((r) => r.isPending);
+  const error = providers.error ?? results.find((r) => r.error)?.error ?? null;
+  return { lists: results.map((r) => r.data ?? []), pending, error };
 }
 
 /** useInvalidateCatalog refreshes everything derived from providers. */
@@ -643,6 +661,9 @@ export type SportsEventQuery = {
   team_id?: number;
   q?: string;
   status?: "scheduled" | "live" | "final" | "postponed" | "canceled";
+  followed?: boolean;
+  meeting_of?: number;
+  watch?: boolean;
   limit?: number;
   offset?: number;
 };
@@ -653,6 +674,41 @@ export function useSportsEvents(query: SportsEventQuery) {
     placeholderData: keepPreviousData,
     queryFn: async () => unwrap(await api.GET("/sports/events", { params: { query } })),
     refetchInterval: 60_000,
+  });
+}
+
+export function useSportsEvent(id: number | null) {
+  return useQuery({
+    queryKey: ["sports", "event", id],
+    enabled: id !== null,
+    queryFn: async () => unwrap(await api.GET("/sports/events/{id}", { params: { path: { id: id! } } })),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useSportsTeams(query: { league_id?: number; q?: string; limit?: number }, enabled = true) {
+  return useQuery({
+    queryKey: ["sports", "teams", query],
+    enabled,
+    placeholderData: keepPreviousData,
+    queryFn: async () => unwrap(await api.GET("/sports/teams", { params: { query } })),
+  });
+}
+
+/** useMySports is the user's followed teams and leagues and spoiler-free setting. */
+export function useMySports() {
+  return useQuery({ queryKey: ["me", "sports"], queryFn: async () => unwrap(await api.GET("/me/sports")), staleTime: 60_000 });
+}
+
+export function useUpdateMySports() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: MySportsInput) => unwrap(await api.PATCH("/me/sports", { body })),
+    onSuccess: (data) => {
+      qc.setQueryData(["me", "sports"], data);
+      // Followed-only lists change with the follows.
+      void qc.invalidateQueries({ queryKey: ["sports", "events"] });
+    },
   });
 }
 
@@ -798,6 +854,16 @@ export function useRunAuto() {
   const invalidate = useInvalidateAuto();
   return useMutation({
     mutationFn: async () => unwrap(await api.POST("/auto/run")),
+    onSuccess: invalidate,
+  });
+}
+
+/** useLinkSuggested links every open stream issue to its top suggestion. */
+export function useLinkSuggested() {
+  const invalidate = useInvalidateAuto();
+  return useMutation({
+    mutationFn: async (minConfidence: number) =>
+      unwrap(await api.POST("/auto/issues/link-suggested", { body: { min_confidence: minConfidence } })),
     onSuccess: invalidate,
   });
 }

@@ -139,6 +139,8 @@ func (s *server) routesV1(r chi.Router) {
 		r.Group(func(r chi.Router) {
 			r.Use(s.authenticate)
 			r.Get("/system/info", s.handleSystemInfo)
+			r.Get("/openapi.json", s.handleOpenAPI)
+			r.Get("/openapi.yaml", s.handleOpenAPI)
 			r.Post("/auth/logout", s.handleLogout)
 			r.Get("/me", s.handleMe)
 			r.Put("/me/password", s.handleChangePassword)
@@ -215,6 +217,8 @@ func (s *server) routesV1(r chi.Router) {
 				r.Get("/sports/events/{id}", s.handleGetSportsEvent)
 				r.Get("/sports/teams", s.handleListSportsTeams)
 				r.Get("/sports/leagues", s.handleListLeagues)
+				r.Get("/me/sports", s.handleGetMySports)
+				r.Patch("/me/sports", s.handleUpdateMySports)
 				r.Group(func(r chi.Router) {
 					r.Use(requireAdmin)
 					r.Get("/sports/catalog", s.handleSportsCatalog)
@@ -243,6 +247,7 @@ func (s *server) routesV1(r chi.Router) {
 				r.Post("/auto/run", s.handleRunAuto)
 				r.Get("/auto/issues", s.handleListAutoIssues)
 				r.Post("/auto/issues/{id}/dismiss", s.handleDismissAutoIssue)
+				r.Post("/auto/issues/link-suggested", s.handleLinkSuggested)
 				r.Get("/auto/ignored", s.handleListAutoIgnored)
 				r.Delete("/auto/ignored", s.handleRestoreAutoIgnored)
 				r.Get("/streams/{id}/event-candidates", s.handleStreamEventCandidates)

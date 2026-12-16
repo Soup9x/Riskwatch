@@ -3,8 +3,10 @@ package server
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
+	"github.com/Soup9x/Riskwatch/api"
 	"github.com/Soup9x/Riskwatch/internal/version"
 )
 
@@ -49,4 +51,21 @@ func (s *server) handleSystemInfo(w http.ResponseWriter, _ *http.Request) {
 		StartedAt:     s.started.UTC(),
 		UptimeSeconds: int64(s.now().Sub(s.started).Seconds()),
 	})
+}
+
+// handleOpenAPI serves the API description for the in-app API docs page and
+// for API clients.
+func (s *server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
+	if strings.HasSuffix(r.URL.Path, ".yaml") {
+		w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
+		_, _ = w.Write(api.YAML())
+		return
+	}
+	b, err := api.JSON()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", "the API description could not be read")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(b)
 }

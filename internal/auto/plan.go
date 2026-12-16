@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -33,6 +34,10 @@ type item struct {
 	feed       string
 	target     *target
 	note       string
+	best       []Match
+	// backup: a stream no source claims, added to a regular channel as a
+	// backup because it is the same channel (see addBackups).
+	backup bool
 }
 
 // target is a channel automatic management wants to exist.
@@ -60,11 +65,12 @@ type target struct {
 
 // issue is a problem for the Fix screen.
 type issue struct {
-	key       string
-	kind      string
-	streamID  *int64
-	channelID *int64
-	message   string
+	key        string
+	streamName string
+	kind       string
+	streamID   *int64
+	channelID  *int64
+	message    string
 }
 
 // Issue kinds.
@@ -73,6 +79,10 @@ const (
 	IssueLowConfidence = "low_confidence"
 	IssueNoGuide       = "no_guide"
 )
+
+// guideNameConfidence: a regular channel takes its guide channel's name only
+// for a tvg-id or exact name match, not a merely similar name.
+const guideNameConfidence = 0.88
 
 // lowConfidence: matches below this are linked but listed for review.
 const lowConfidence = 0.85
@@ -86,6 +96,9 @@ type plan struct {
 	issues   map[string]issue
 	matcher  *matcher
 	hasGuide bool
+	// pending are event and alternate feeds the schedule didn't match;
+	// they are settled once every feed has been seen (see settlePending).
+	pending []*item
 }
 
 type compiledSource struct {
@@ -205,6 +218,12 @@ func (s *Service) buildPlan(ctx context.Context) (*plan, error) {
 	for _, it := range pl.items {
 		it.p = sports.ParseName(it.Name, it.loc, now)
 		it.kind = classify(it.Name, it.p)
+		if it.kind == KindCamera && it.p.Series == "" {
+			// "Driver | Team | ABC" names no series; its group usually does.
+			if series := sports.SeriesOf(it.Group); series != "" {
+				it.p.Series, it.p.Motorsport = series, sports.IsMotorsport(series)
+			}
+		}
 		if l, ok := links[it.ID]; ok {
 			if l.mode == "ignored" {
 				it.ignored, it.note = true, "ignored: you marked it as not an event"
@@ -238,10 +257,157 @@ func (s *Service) buildPlan(ctx context.Context) (*plan, error) {
 			it.alternate, it.feed = true, feedLabel(it.Name, it.p)
 			pl.addEventTarget(it, it.match.cand)
 		case KindRegular:
+			if ids := pl.matcher.teamChannel(displayName(orDefault(it.p.Title, it.Name))); ids != nil {
+				it.kind = KindTeam
+				pl.addTeamFeed(it, ids)
+				continue
+			}
+			if network, nicks, call, market, ok := affiliate(it.Name); ok {
+				if ids := pl.matcher.teamsByNick(nicks); ids != nil {
+					// A local station: a backup for its teams' next game.
+					it.kind = KindTeam
+					pl.addTeamFeed(it, ids)
+					continue
+				}
+				it.p.Title = affiliateName(network, call, market)
+			}
 			pl.addRegular(it, names)
 		}
 	}
+	pl.settlePending()
+	if err := pl.addBackups(ctx, s.db); err != nil {
+		return nil, err
+	}
 	return pl, nil
+}
+
+// addBackups adds streams no source claims to regular channels as backups
+// when they are clearly the same channel: the same guide id, or the same
+// name once country and quality tags are dropped ("UK: Sample TV HD" for
+// "Sample TV"). That finds a channel's copies in a provider's other groups.
+// A source limited to one provider only takes backups from that provider;
+// its "skip stream names" pattern still applies. Nothing new is created.
+func (pl *plan) addBackups(ctx context.Context, db *sql.DB) error {
+	index := map[string]*target{}
+	claimed := map[int64]bool{}
+	for _, it := range pl.items {
+		claimed[it.ID] = true
+	}
+	for _, t := range pl.targets {
+		if t.kind != "regular" {
+			continue
+		}
+		if t.guided {
+			index["g:"+strings.ToLower(t.tvgID)] = t
+		}
+		for _, it := range t.streams {
+			if k := epg.NameKey(displayName(orDefault(it.p.Title, it.Name))); k != "" && index["n:"+k] == nil {
+				index["n:"+k] = t
+			}
+		}
+	}
+	if len(index) == 0 {
+		return nil
+	}
+	nameEx := map[*Source]*regexp.Regexp{}
+	for _, src := range pl.sources {
+		if src.NameExclude != "" {
+			nameEx[src], _ = regexp.Compile("(?i)" + src.NameExclude)
+		}
+	}
+	rows, err := db.QueryContext(ctx, `SELECT s.id, s.provider_id, s.name, s.group_title, s.tvg_id, s.tvg_logo
+		FROM streams s JOIN providers p ON p.id = s.provider_id
+		WHERE s.removed_at IS NULL AND p.enabled = ? ORDER BY s.provider_id, s.id`, true)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		it := &item{}
+		if err := rows.Scan(&it.ID, &it.ProviderID, &it.Name, &it.Group, &it.TvgID, &it.Logo); err != nil {
+			return err
+		}
+		if claimed[it.ID] {
+			continue
+		}
+		var t *target
+		if it.TvgID != "" {
+			t = index["g:"+strings.ToLower(it.TvgID)]
+		}
+		if t == nil {
+			it.p = sports.ParseName(it.Name, nil, pl.now)
+			if it.p.Placeholder || classify(it.Name, it.p) != KindRegular {
+				continue
+			}
+			if k := epg.NameKey(displayName(orDefault(it.p.Title, it.Name))); k != "" {
+				t = index["n:"+k]
+			}
+		}
+		if t == nil || (t.src.ProviderID != nil && *t.src.ProviderID != it.ProviderID) {
+			continue
+		}
+		if re := nameEx[t.src]; re != nil && re.MatchString(it.Name) {
+			continue
+		}
+		it.src, it.kind, it.target, it.backup = t.src, KindRegular, t, true
+		it.note = "backup stream from another group (same channel)"
+		t.streams = append(t.streams, it)
+	}
+	return rows.Err()
+}
+
+// addTeamFeed puts a team's own channel into its next game's event channel,
+// after the game's own feeds.
+func (pl *plan) addTeamFeed(it *item, teamIDs []int64) {
+	series := it.p.Series
+	if series == "" {
+		series = sports.SeriesOf(it.Group)
+	}
+	c := pl.matcher.nextGameOf(teamIDs, series)
+	if c == nil {
+		it.note = "team channel or local station; no upcoming game of its team in the schedule"
+		return
+	}
+	it.match = &Match{EventID: c.ID, EventName: c.Name, LeagueName: c.LeagueName, StartAt: c.Start, Confidence: 0.9,
+		Reason: "the team's own channel, used for its next game", cand: c}
+	pl.addEventTarget(it, c)
+	if it.target != nil {
+		it.note = "team channel: a backup feed of " + c.Name + ", listed only around game time"
+	}
+}
+
+// sessionKey groups the feeds of one event by their names alone (series,
+// race weekend, session, day; or teams and day), as provider leagues do.
+func sessionKey(it *item) string {
+	if it.p.Start == nil || it.p.Title == "" {
+		return ""
+	}
+	_, key := sports.DeriveEvent(it.p, it.loc)
+	return key
+}
+
+// settlePending handles feeds the schedule didn't match. A feed of the same
+// session as a matched one (an Apple main feed matched through the guide, a
+// driver feed of it) joins that match; the rest are named from the stream.
+func (pl *plan) settlePending() {
+	matched := map[string]*item{}
+	for _, it := range pl.items {
+		if it.match != nil && (it.kind == KindEvent || it.kind == KindAlternate) {
+			if k := sessionKey(it); k != "" && matched[k] == nil {
+				matched[k] = it
+			}
+		}
+	}
+	for _, it := range pl.pending {
+		if sib := matched[sessionKey(it)]; sib != nil && sessionKey(it) != "" {
+			m := *sib.match
+			m.Reason = "same session as " + strconv.Quote(sib.Name)
+			it.match = &m
+			pl.addEventTarget(it, m.cand)
+			continue
+		}
+		pl.unmatched(it)
+	}
 }
 
 func orDefault(s, d string) string {
@@ -277,24 +443,38 @@ func (s *Service) planEvent(ctx context.Context, pl *plan, it *item, lead time.D
 		if !it.manual && it.match.Confidence < lowConfidence {
 			id := it.ID
 			pl.issues["low:"+fmt.Sprint(it.ID)] = issue{key: "low:" + fmt.Sprint(it.ID), kind: IssueLowConfidence, streamID: &id,
-				message: fmt.Sprintf("%q was linked to %s with %d%% confidence (%s)", it.Name, it.match.EventName,
+				message: fmt.Sprintf("%s was linked to %s with %d%% confidence (%s)", quoteName(it.Name), it.match.EventName,
 					int(it.match.Confidence*100), it.match.Reason)}
 		}
 		pl.addEventTarget(it, it.match.cand)
 		return
 	}
+	it.best = best
+	pl.pending = append(pl.pending, it)
+}
 
-	// No scheduled event. A name with a time still makes a channel, named
-	// from the name; it is a problem only if a schedule should have had it.
+// unmatched handles a feed no scheduled event matches. A name with a time
+// still makes a channel, named from the name; it is a problem only if a
+// schedule should have had it.
+func (pl *plan) unmatched(it *item) {
+	best := it.best
 	recent := it.p.Start == nil || (it.p.Start.After(pl.now.Add(-12*time.Hour)) && it.p.Start.Before(pl.now.Add(matchAhead)))
-	if pl.matcher.scheduled[it.p.Series] && recent && !it.alternate {
+	// Shows (build-up, reviews, studio shows like "Countdown" or "Wrap Up",
+	// which name no teams) aren't in schedules: not a problem.
+	show := it.p.Session.IsShow() || (!it.p.Motorsport && (it.p.Home == "" || it.p.Away == ""))
+	// A dated name the schedule has nothing near (off-season, an old
+	// listing) is stale, not missing from the schedule.
+	if it.p.Start != nil && !pl.matcher.scheduledNear(it.p.Series, *it.p.Start, staleDateWindow) {
+		recent = false
+	}
+	if pl.matcher.scheduled[it.p.Series] && recent && !it.alternate && !show {
 		id := it.ID
-		msg := fmt.Sprintf("%q looks like a %s event, but no scheduled event matches it", it.Name, it.p.Series)
+		msg := fmt.Sprintf("%s looks like a %s event, but no scheduled event matches it", quoteName(it.Name), it.p.Series)
 		if len(best) > 0 {
 			msg += fmt.Sprintf(" (closest: %s, %d%%)", best[0].EventName, int(best[0].Confidence*100))
 		}
 		pl.issues["unmatched:"+fmt.Sprint(it.ID)] = issue{key: "unmatched:" + fmt.Sprint(it.ID), kind: IssueUnmatched,
-			streamID: &id, message: msg}
+			streamID: &id, streamName: it.Name, message: msg}
 	}
 	if it.p.Start == nil {
 		it.note = "no scheduled event matches and the name has no start time"
@@ -350,6 +530,23 @@ func prefixed(prefix, title string) string {
 	return prefix + ": " + title
 }
 
+// derivedTitle names an event from a stream name alone, the same way as
+// scheduled ones: "F1: Sample Bay Grand Prix - Practice 3",
+// "F2: Sample Bay Grand Prix - Sprint", "NBA: Away @ Home".
+func derivedTitle(p sports.ParsedName, eventName string) string {
+	title := eventName
+	switch {
+	case p.Home != "" && p.Away != "" && p.Series != "UFC": // fight cards keep "A vs B"
+		title = p.Away + " @ " + p.Home
+	case p.Motorsport && p.Meeting != "":
+		title = p.Meeting
+		if p.Session != sports.SessionNone {
+			title += " - " + p.Session.Label()
+		}
+	}
+	return prefixed(p.Series, displayName(title))
+}
+
 func timePtr(t time.Time) *time.Time { return &t }
 
 func (pl *plan) window(start, end time.Time, live bool) (from, until time.Time) {
@@ -386,6 +583,12 @@ func (pl *plan) addEventTarget(it *item, c *candidate) {
 		from, until := pl.window(start, end, c.Status == sports.StatusLive)
 		prefix := orDefault(c.Series, c.LeagueAbbr)
 		title := eventTitle(c)
+		if c.Session == sports.SessionPractice && strings.HasPrefix(string(it.p.Session), "practice_") {
+			// The schedule says "Practice"; the feed knows which one.
+			if base, ok := strings.CutSuffix(title, " - "+sports.SessionPractice.Label()); ok {
+				title = base + " - " + it.p.Session.Label()
+			}
+		}
 		desc := c.LeagueName
 		if place := strings.Trim(strings.Join([]string{c.Venue, c.City}, ", "), ", "); place != "" {
 			desc += " · " + place
@@ -411,11 +614,16 @@ func (pl *plan) addEventTarget(it *item, c *candidate) {
 
 // addDerivedTarget makes an event channel from a stream name alone.
 func (pl *plan) addDerivedTarget(it *item) {
-	if !it.src.EventChannels || (it.alternate && !it.src.AlternateFeeds) {
-		it.note = "no scheduled event; would get a channel named from the stream"
+	ev, dkey := sports.DeriveEvent(it.p, it.loc)
+	switch {
+	case it.alternate && !it.src.AlternateFeeds:
+		it.note = fmt.Sprintf("alternate feed (%s) of %s; no channel of its own (alternate feeds are off)", it.feed,
+			derivedTitle(it.p, ev.Name))
+		return
+	case !it.src.EventChannels:
+		it.note = "no scheduled event; event channels are off for this source"
 		return
 	}
-	ev, dkey := sports.DeriveEvent(it.p, it.loc)
 	key := "p:" + dkey
 	if it.alternate {
 		key += ":" + feedKey(it.feed)
@@ -429,11 +637,7 @@ func (pl *plan) addDerivedTarget(it *item) {
 		start := ev.Start
 		end := start.Add(typicalLength(kind, "", it.p.Session))
 		from, until := pl.window(start, end, false)
-		title := ev.Name
-		if it.p.Home != "" && it.p.Away != "" {
-			title = it.p.Away + " @ " + it.p.Home
-		}
-		t = &target{key: key, kind: "event", src: it.src, title: prefixed(it.p.Series, displayName(title)),
+		t = &target{key: key, kind: "event", src: it.src, title: derivedTitle(it.p, ev.Name),
 			description: "From the provider's stream name", category: "Sports", starts: timePtr(start),
 			ends: timePtr(end), from: timePtr(from), until: timePtr(until), logo: it.Logo,
 			groupLabel: it.p.Series, providerGrp: it.Group}
@@ -470,6 +674,10 @@ func (pl *plan) addRegular(it *item, names *epg.NameMatcher) {
 	if sg, ok := names.Best(it.TvgID, base, it.Name); ok {
 		key = "g:" + strings.ToLower(sg.GuideChannel.XMLTVID)
 		name, logo, tvg, guided = sg.GuideChannel.Name, sg.GuideChannel.IconURL, sg.GuideChannel.XMLTVID, true
+		if sg.Confidence < guideNameConfidence {
+			// A similar name gets the guide, not the guide's name.
+			name = base
+		}
 	} else {
 		k := epg.NameKey(base)
 		if k == "" {
@@ -502,6 +710,12 @@ func (pl *plan) sortStreams() {
 	for _, t := range pl.targets {
 		sort.SliceStable(t.streams, func(i, j int) bool {
 			a, b := t.streams[i], t.streams[j]
+			if a.backup != b.backup {
+				return !a.backup // the source's own streams first
+			}
+			if ta, tb := a.kind == KindTeam, b.kind == KindTeam; ta != tb {
+				return !ta // a team's channel after the game's own feeds
+			}
 			if ra, rb := qualityRank(a.Name), qualityRank(b.Name); ra != rb {
 				return ra < rb
 			}
@@ -511,7 +725,22 @@ func (pl *plan) sortStreams() {
 			return a.ID < b.ID
 		})
 		if t.kind == "regular" && !t.guided {
-			t.name = displayName(orDefault(t.streams[0].p.Title, t.streams[0].Name))
+			first := t.streams[0]
+			for _, it := range t.streams {
+				if !it.backup {
+					first = it
+					break
+				}
+			}
+			t.name = displayName(orDefault(first.p.Title, first.Name))
 		}
 	}
 }
+
+// staleDateWindow: a dated feed is only a schedule problem when the
+// schedule has an event of its series within this long of its time.
+const staleDateWindow = 36 * time.Hour
+
+// quoteName quotes a stream name for messages, without Go escapes for the
+// invisible characters some providers leave in names.
+func quoteName(s string) string { return "\"" + sports.CleanName(s) + "\"" }

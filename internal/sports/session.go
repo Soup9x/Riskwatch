@@ -2,6 +2,7 @@ package sports
 
 import (
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -22,6 +23,9 @@ const (
 	SessionRace             Session = "race"
 	SessionPreRace          Session = "pre_race"
 	SessionPostRace         Session = "post_race"
+	SessionPreQualifying    Session = "pre_qualifying"
+	SessionPostQualifying   Session = "post_qualifying"
+	SessionWarmUp           Session = "warm_up"
 )
 
 var sessionLabels = map[Session]string{
@@ -35,10 +39,57 @@ var sessionLabels = map[Session]string{
 	SessionRace:             "Race",
 	SessionPreRace:          "Pre-race",
 	SessionPostRace:         "Post-race",
+	SessionPreQualifying:    "Pre-qualifying",
+	SessionPostQualifying:   "Post-qualifying",
+	SessionWarmUp:           "Weekend warm-up",
 }
 
 // Label is the display name of a session.
 func (s Session) Label() string { return sessionLabels[s] }
+
+// IsShow reports whether the session is a studio show around the track
+// action (build-up, review, warm-up). Schedules rarely list those.
+func (s Session) IsShow() bool {
+	switch s {
+	case SessionPreRace, SessionPostRace, SessionPreQualifying, SessionPostQualifying, SessionWarmUp:
+		return true
+	}
+	return false
+}
+
+// numberPractices gives unnumbered practice sessions their number when a
+// race weekend has several of them ("Practice", "Practice", "Practice" become
+// Practice 1, 2 and 3 in start order), so a stream naming "Practice 3" finds
+// the right one. Weekends that already number a practice are left alone.
+func numberPractices(evs []EventData) {
+	byMeeting := map[string][]int{}
+	numbered := map[string]bool{}
+	for i, e := range evs {
+		key := e.MeetingExtID
+		if key == "" {
+			key = "m:" + MeetingKey(e.Meeting)
+		}
+		switch e.Session {
+		case SessionPractice:
+			byMeeting[key] = append(byMeeting[key], i)
+		case SessionPractice1, SessionPractice2, SessionPractice3:
+			numbered[key] = true
+		}
+	}
+	for key, idx := range byMeeting {
+		if numbered[key] || len(idx) < 2 || len(idx) > 3 {
+			continue
+		}
+		sort.SliceStable(idx, func(a, b int) bool { return evs[idx[a]].Start.Before(evs[idx[b]].Start) })
+		for n, i := range idx {
+			e := &evs[i]
+			e.Session = []Session{SessionPractice1, SessionPractice2, SessionPractice3}[n]
+			if base, ok := strings.CutSuffix(e.Name, " - "+SessionPractice.Label()); ok {
+				e.Name = base + " - " + e.Session.Label()
+			}
+		}
+	}
+}
 
 // sessionPatterns are tried in order, so the more specific phrases win
 // ("sprint qualifying" before "sprint" and "qualifying", "pre-race" before
@@ -47,6 +98,9 @@ var sessionPatterns = []struct {
 	re *regexp.Regexp
 	s  Session
 }{
+	{regexp.MustCompile(`(?i)\bpre[\s-]*(?:qualifying|quali)\b`), SessionPreQualifying},
+	{regexp.MustCompile(`(?i)\bpost[\s-]*(?:qualifying|quali)\b`), SessionPostQualifying},
+	{regexp.MustCompile(`(?i)\b(?:weekend\s*)?warm[\s-]*up\b`), SessionWarmUp},
 	{regexp.MustCompile(`(?i)\b(?:pre[\s-]*race|race\s*build[\s-]*up|grid\s*walk|pre[\s-]*show)\b`), SessionPreRace},
 	{regexp.MustCompile(`(?i)\b(?:post[\s-]*race|race\s*review|post[\s-]*show|podium)\b`), SessionPostRace},
 	{regexp.MustCompile(`(?i)\bsprint\s*(?:qualifying|quali|shoot[\s-]*out)\b|\bsq\b`), SessionSprintQualifying},

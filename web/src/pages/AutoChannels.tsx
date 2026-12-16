@@ -1,3 +1,4 @@
+import { GroupPicker } from "../components/GroupPicker";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import {
@@ -154,7 +155,7 @@ function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: (
   const [groupExclude, setGroupExclude] = useState(source?.group_exclude ?? "");
   const [nameExclude, setNameExclude] = useState(source?.name_exclude ?? "");
   const [timeZone, setTimeZone] = useState(source?.time_zone ?? "America/New_York");
-  const [regular, setRegular] = useState(source?.regular_channels ?? true);
+  const [regular, setRegular] = useState(source?.regular_channels ?? false);
   const [eventsOn, setEventsOn] = useState(source?.event_channels ?? true);
   const [alternates, setAlternates] = useState(source?.alternate_feeds ?? false);
   const [groupMode, setGroupMode] = useState<string>(source?.group_mode ?? "league");
@@ -200,12 +201,15 @@ function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: (
             ))}
           </Select>
         </Field>
-        <Field label="Provider groups" hint="A pattern, case-insensitive. Example: ^F1|Formula|Motorsport. Empty means every group.">
-          <Input value={groupInclude} onChange={(e) => setGroupInclude(e.target.value)} className="font-mono" />
-        </Field>
-        <Field label="Skip groups" hint="Optional pattern of groups to leave alone.">
-          <Input value={groupExclude} onChange={(e) => setGroupExclude(e.target.value)} className="font-mono" />
-        </Field>
+        <GroupPicker
+          label="Provider groups"
+          providerId={providerId}
+          value={groupInclude}
+          onChange={setGroupInclude}
+          emptyMeans="every group"
+          hint="Tick the groups to manage, or type a pattern (case-insensitive, e.g. ^F1|Formula) to also catch groups added later."
+        />
+        <GroupPicker label="Skip groups" providerId={providerId} value={groupExclude} onChange={setGroupExclude} emptyMeans="none skipped" />
         <Field label="Skip stream names" hint="Optional pattern, e.g. replay|radio.">
           <Input value={nameExclude} onChange={(e) => setNameExclude(e.target.value)} className="font-mono" />
         </Field>
@@ -222,6 +226,16 @@ function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: (
           />
           <p className="text-xs text-muted">
             Without that last option, alternate feeds are listed on the event in the sports schedule and can be watched in the browser.
+          </p>
+          <p className="text-xs text-muted">
+            Regular channels are off for new sources: turn them on for groups of 24/7 channels (news, entertainment, sports networks).
+            In a league's event group they mostly pick up local stations and unrelated channels. Team channels and local stations that
+            carry a team's games are always used as backups for that team's next game instead.
+          </p>
+          <p className="text-xs text-muted">
+            Regular channels also take backup streams from groups this source doesn't pick: streams with the same guide id, or the same
+            name once country and quality tags are dropped ("UK: Sample TV HD" for "Sample TV"). If the source is limited to one provider,
+            only that provider's. Each stream shows its provider and group in the channel editor.
           </p>
         </div>
         <Field label="Channel groups">
@@ -276,7 +290,7 @@ function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: (
   );
 }
 
-const kinds: AutoStreamKind[] = ["event", "alternate", "camera", "regular", "placeholder", "ignored"];
+const kinds: AutoStreamKind[] = ["event", "alternate", "camera", "team", "regular", "placeholder", "ignored"];
 
 function PreviewDrawer({ source, onClose }: { source: AutoSource; onClose: () => void }) {
   const [kind, setKind] = useState<string>("");

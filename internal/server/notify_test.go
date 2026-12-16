@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Soup9x/Riskwatch/internal/auto"
 	"github.com/Soup9x/Riskwatch/internal/notify"
+	"github.com/Soup9x/Riskwatch/internal/sports"
 )
 
 func TestNotificationsAPI(t *testing.T) {
@@ -91,4 +93,17 @@ func TestNotificationsNeedKey(t *testing.T) {
 	env := newEnv(t, "")
 	call(t, env.asAdmin(), "POST", "/api/v1/notifications/destinations",
 		`{"name":"n","kind":"ntfy","topic":"x"}`, 409, nil)
+}
+
+// TestSportsTopicKeys keeps notify's copies of other packages' event types in step.
+func TestSportsTopicKeys(t *testing.T) {
+	have := map[string]bool{}
+	for _, tp := range notify.Topics() {
+		have[tp.Key] = true
+	}
+	for _, k := range []string{auto.EventUnresolved, auto.EventSynced, sports.EventStarting, sports.EventNoStream} {
+		if !have[k] {
+			t.Errorf("no notification topic for %s", k)
+		}
+	}
 }

@@ -204,6 +204,11 @@ func (st *Store) DeleteSource(ctx context.Context, id int64) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	// Its channels go with it, except ones the user edited.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM channels WHERE id IN
+		(SELECT channel_id FROM channel_auto WHERE source_id = ? AND locked = '')`, id); err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx, `DELETE FROM auto_sources WHERE id = ?`, id)
 	if err != nil {
 		return err
@@ -211,7 +216,7 @@ func (st *Store) DeleteSource(ctx context.Context, id int64) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("source %d: %w", id, ErrNotFound)
 	}
-	// Channels whose source is gone are handed over to the user.
+	// Edited channels whose source is gone are handed over to the user.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM channel_auto WHERE source_id IS NULL`); err != nil {
 		return err
 	}

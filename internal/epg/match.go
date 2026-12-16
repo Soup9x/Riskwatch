@@ -130,6 +130,23 @@ func xmltvBase(id string) string {
 	return strings.ReplaceAll(id, ".", " ")
 }
 
+// thinMatch: two names that agree only on a short word once stop words
+// are dropped ("F1 TV" and "F1 Channel", "BT TV" and "BT Network") are
+// different channels more often than not, so they are not a fuzzy match.
+func thinMatch(a, b nameForm) bool {
+	if a.key == b.key || len(a.wordSt) != len(b.wordSt) {
+		return false
+	}
+	n := 0
+	for w := range a.wordSt {
+		if !b.wordSt[w] {
+			return false
+		}
+		n += len(w)
+	}
+	return n <= 3 // "f"+"1": too little left to tell channels apart
+}
+
 type nameForm struct {
 	raw    string
 	key    string
@@ -274,7 +291,7 @@ func (m *matcher) suggest(s subject, limit int) []Suggestion {
 					continue // "Sports 1" is never "Sports 2", "+1" never live
 				}
 				d := dice(f.wordSt, cf.wordSt)
-				if d < minFuzzyDice {
+				if d < minFuzzyDice || thinMatch(f, cf) {
 					continue
 				}
 				offer(c, d*confFuzzyMax, fmt.Sprintf("%q is similar to %q", f.raw, cf.raw))

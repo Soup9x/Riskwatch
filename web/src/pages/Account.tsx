@@ -1,6 +1,16 @@
 import { useState, type FormEvent } from "react";
-import { useAPIKeys, useChangePassword, useCreateAPIKey, useDeleteAPIKey, useMyOutputs, useRotateMyOutputs } from "../api/queries";
-import { Badge, Button, Card, CopyField, Empty, ErrorText, Field, Input, PageHeader } from "../components/ui";
+import { Link } from "react-router";
+import {
+  useAPIKeys,
+  useChangePassword,
+  useCreateAPIKey,
+  useDeleteAPIKey,
+  useMyOutputs,
+  useMySports,
+  useRotateMyOutputs,
+  useUpdateMySports,
+} from "../api/queries";
+import { Badge, Button, Card, Checkbox, CopyField, Empty, ErrorText, Field, Input, PageHeader } from "../components/ui";
 import { relativeTime } from "../lib/time";
 import { useUser } from "../lib/user";
 
@@ -17,10 +27,41 @@ export default function AccountPage() {
           </>
         }
       />
+      <SportsCard />
       <OutputsCard />
       <APIKeysCard />
       <PasswordCard />
     </section>
+  );
+}
+
+function SportsCard() {
+  const mine = useMySports();
+  const update = useUpdateMySports();
+  const n = mine.data ? mine.data.teams.length + mine.data.leagues.length : 0;
+  return (
+    <Card
+      title="Sports"
+      actions={
+        <Link to="/teams" className="text-xs text-muted hover:text-fg">
+          My teams
+        </Link>
+      }
+    >
+      <ErrorText error={mine.error ?? update.error} />
+      {mine.data && (
+        <div className="flex flex-col gap-2">
+          <Checkbox
+            label="Spoiler-free: hide scores and results"
+            checked={mine.data.spoiler_free}
+            onChange={(v) => update.mutate({ spoiler_free: v })}
+          />
+          <p className="text-sm text-muted">
+            You follow {n === 0 ? "nothing yet" : `${n} team${n === 1 ? "" : "s"} or series`}.
+          </p>
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -47,6 +88,11 @@ function OutputsCard() {
         <div className="flex flex-col gap-3">
           <CopyField label="M3U playlist" value={out.data.m3u_url} />
           <CopyField label="XMLTV guide" value={out.data.xmltv_url} hint="Most apps pick this up from the playlist automatically." />
+          <CopyField
+            label="Sports calendar (iCal)"
+            value={out.data.calendar_url}
+            hint="Subscribe in Google, Apple or Outlook calendar. Lists the teams you follow; add ?scope=all for every league."
+          />
           <CopyField
             label="HDHomeRun tuner"
             value={out.data.hdhomerun_url}
@@ -75,7 +121,11 @@ function APIKeysCard() {
   return (
     <Card title="API keys">
       <p className="mb-3 text-sm text-muted">
-        Keys act as you for scripts and integrations: send <code className="text-fg">Authorization: Bearer &lt;key&gt;</code>.
+        Keys act as you for scripts and integrations: send <code className="text-fg">Authorization: Bearer &lt;key&gt;</code>. Every endpoint is described on the{" "}
+        <Link className="text-accent-fg hover:underline" to="/api-docs">
+          API docs
+        </Link>{" "}
+        page.
       </p>
       <form onSubmit={submit} className="mb-3 flex gap-2">
         <Input placeholder="Key name, e.g. Home Assistant" value={name} onChange={(e) => setName(e.target.value)} className="flex-1" />

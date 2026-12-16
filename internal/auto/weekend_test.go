@@ -1,0 +1,410 @@
+package auto
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Soup9x/Riskwatch/internal/channels"
+	"github.com/Soup9x/Riskwatch/internal/sports"
+)
+
+// A race weekend listing shaped like a real provider's (synthetic names):
+// several providers' feeds of one practice session, driver feeds, driver
+// info streams, another broadcaster, shows and an unscheduled F2 session.
+func TestF1WeekendFeeds(t *testing.T) {
+	f := newFixture(t)
+	p3Start := time.Date(2026, 12, 5, 14, 5, 0, 0, time.UTC) // 09:05 US Eastern
+	f.now = p3Start.Add(-30 * time.Minute)
+	f1 := f.league("thesportsdb", "F1", "Formula 1", "motorsport", "motorsport")
+	// The schedule only says "Practice"; the feeds know it is Practice 3.
+	p3 := f.event(f1, "p3", "Sample Grand Prix - Practice", p3Start, "Sample Grand Prix", sports.SessionPractice, nil, nil)
+
+	names := []string{
+		"(Brand) (F1) 001 | Formula 1: Sample: Practice 3 [Main Broadcast] (UHD) (2026 12 05 09:05:00)",
+		"(F1TV 06) | 2623 Sample GP F1 Practice 3 (2026 12 05 09:30:00)",
+		"(Brand) (F1) 010 | Formula 1: Sample: Practice 3 [Driver One] (2026 12 05 09:05:45)",
+		"(Brand) (F1) 027 | Formula 1: Sample: Practice 3 (Other TV) [Other TV] (2026 12 05 09:10:00)",
+		"Driver One | Team Red | DRO",
+		"Driver Two | Team Blue | DRT",
+		"(F1TV 03) | 2623 Sample GP F2 Sprint Race (2026 12 05 10:15:00)",
+		"(Brand) (F2) 004 | Formula 2: Sample: Sprint [Driver Three] (2026 12 05 10:15:00)",
+		"(F1TV 07) | 2623 Sample GP F1 PreQualifying Show (2026 12 05 11:00:00)",
+		"(F1TV 08) | 2623 Sample GP F1 Weekend WarmUp (2026 12 05 08:00:00)",
+	}
+	ids := map[string]int64{}
+	for _, n := range names {
+		ids[n] = f.stream(f.provA, "F1 Weekend", n)
+	}
+	f.source(SourceInput{Name: ptr("F1"), GroupInclude: ptr("^F1 Weekend$")})
+	f.run()
+
+	got := f.channelsByKey()
+	want := map[string]int{ // channel name -> streams
+		"F1: Sample Grand Prix - Practice 3":      2,
+		"F2: Sample Grand Prix - Sprint":          1,
+		"F1: Sample Grand Prix - Pre-qualifying":  1,
+		"F1: Sample Grand Prix - Weekend warm-up": 1,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("channels = %v, want %v", got, want)
+	}
+	for name, n := range want {
+		if _, c := f.findByName(name); len(c.streams) != n {
+			t.Errorf("%s: streams = %v", name, c.streams)
+		}
+	}
+	if c := got["e:"+itoa(p3)]; c.name != "F1: Sample Grand Prix - Practice 3" {
+		t.Errorf("practice channel = %+v", c)
+	}
+
+	// Driver feeds, driver info streams and the other broadcaster are listed
+	// on the practice, not channels.
+	for _, n := range []string{names[2], names[3], names[4], names[5]} {
+		var alt bool
+		if err := f.db.QueryRowContext(f.ctx, `SELECT alternate FROM event_stream_links WHERE stream_id = ? AND event_id = ?`,
+			ids[n], p3).Scan(&alt); err != nil || !alt {
+			t.Errorf("%q not linked to the practice as an alternate: %v", n, err)
+		}
+	}
+
+	pv, err := f.svc.Preview(f.ctx, 1, "", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range pv.Items {
+		switch it.Name {
+		case names[4]:
+			if it.Kind != KindCamera {
+				t.Errorf("driver info stream kind = %s", it.Kind)
+			}
+		case names[3]:
+			if it.Parsed.Feed != "Other TV" || it.Parsed.Meeting != "Sample Grand Prix" {
+				t.Errorf("broadcaster feed parsed as %+v", it.Parsed)
+			}
+		case names[7]:
+			if it.Channel != "" || !strings.Contains(it.Note, "alternate feeds are off") ||
+				!strings.Contains(it.Note, "F2: Sample Grand Prix - Sprint") {
+				t.Errorf("unscheduled alternate: channel %q, note %q", it.Channel, it.Note)
+			}
+		}
+	}
+	// Shows aren't in schedules, so they aren't problems to fix.
+	if _, sum, _ := f.svc.Store.ListIssues(f.ctx, "", false); sum.Total != 0 {
+		t.Errorf("issues = %+v", sum)
+	}
+}
+
+// Changing a source's filters removes the channels it no longer produces,
+// except ones the user edited; a disabled provider pauses rather than removes.
+func TestSourceChangeCleansUp(t *testing.T) {
+	f := newFixture(t)
+	f.stream(f.provA, "Sports", "Sample Sports 1")
+	f.stream(f.provA, "Sports", "Sample Sports 2")
+	f.stream(f.provA, "Sports", "Sample Sports 3")
+	f.stream(f.provB, "Other", "Other Sports 1")
+	src := f.source(SourceInput{Name: ptr("All")})
+	f.run()
+	if n := len(f.channelsByKey()); n != 4 {
+		t.Fatalf("channels = %v", f.channelsByKey())
+	}
+	_, two := f.findByName("Sample Sports 2")
+	if _, err := f.chans.Update(f.ctx, two.id, channels.Input{Name: ptr("My Sports 2")}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Provider B switched off: its channel waits.
+	f.exec(`UPDATE providers SET enabled = ? WHERE id = ?`, false, f.provB)
+	if res := f.run(); res.ChannelsRemoved != 0 {
+		t.Fatalf("disabled provider removed channels: %+v", res)
+	}
+
+	// The source now skips Sample Sports 1-2: 1 goes, the edited 2 stays.
+	if _, err := f.svc.Store.UpdateSource(f.ctx, src.ID, SourceInput{NameExclude: ptr(`sports [12]$`)}); err != nil {
+		t.Fatal(err)
+	}
+	res := f.run()
+	got := f.channelsByKey()
+	if res.ChannelsRemoved != 1 || len(got) != 3 {
+		t.Fatalf("after filter change: %+v %v", res, got)
+	}
+	f.findByName("My Sports 2")
+	f.findByName("Sample Sports 3")
+	f.findByName("Other Sports 1")
+}
+
+// Regular channels pick up the same channel from groups no source claims as
+// backups, and a merely similar guide channel lends its guide, not its name.
+func TestRegularBackupsAndGuideNames(t *testing.T) {
+	f := newFixture(t)
+	src := f.exec(`INSERT INTO epg_sources (name, kind, generation, created_at, updated_at) VALUES ('Guide', 'xmltv_upload', 1, ?, ?)`, f.now, f.now)
+	f.exec(`INSERT INTO epg_channels (source_id, xmltv_id, name, icon_url, seen_generation, first_seen_at)
+		VALUES (?, 'samplechannel.us', 'F1 Channel', '', 1, ?)`, src, f.now)
+	f.exec(`INSERT INTO epg_channels (source_id, xmltv_id, name, icon_url, seen_generation, first_seen_at)
+		VALUES (?, 'SportsNet.us', 'Sample Regional Sports Net', '', 1, ?)`, src, f.now)
+
+	f.stream(f.provA, "Motor", "F1 TV")
+	f.stream(f.provA, "Motor", "Sample Sports 1")
+	f.stream(f.provA, "Motor", "Sample Regional Sports Net East") // similar to the guide channel
+	f.stream(f.provA, "UK Sports", "UK: Sample Sports 1 HD")      // same channel, other group
+	f.stream(f.provA, "UK Sports", "UK: F1 TV FHD")
+	f.stream(f.provA, "UK Sports", "UK: Sample Sports 1 Replay") // skipped by the source's pattern
+	f.stream(f.provA, "UK Sports", "NBA 01: Raptors vs Hornets 7:00 PM ET")
+	f.stream(f.provB, "Other", "Sample Sports 1") // another provider: the source is provider A only
+	f.source(SourceInput{Name: ptr("Motor"), ProviderID: &f.provA, GroupInclude: ptr("^Motor$"), NameExclude: ptr("replay")})
+	f.run()
+
+	got := f.channelsByKey()
+	if len(got) != 3 {
+		t.Fatalf("channels = %v", got)
+	}
+	if _, c := f.findByName("F1 TV"); len(c.streams) != 2 {
+		t.Errorf("F1 TV streams = %v", c.streams)
+	}
+	if _, c := f.findByName("Sample Sports 1"); len(c.streams) != 2 || c.streams[1] != "UK: Sample Sports 1 HD" {
+		t.Errorf("Sample Sports 1 streams = %v", c.streams)
+	}
+	// Fuzzy guide match: the guide is used, the stream keeps its name.
+	k, _ := f.findByName("Sample Regional Sports Net East")
+	if k != "g:sportsnet.us" {
+		t.Errorf("similar channel key = %q", k)
+	}
+	// Backups are not claimed: sync rules still see them.
+	claimed, err := f.svc.ClaimedStreams(f.ctx)
+	if err != nil || len(claimed) != 3 {
+		t.Errorf("claimed = %v %v", claimed, err)
+	}
+}
+
+// Team games listed days ahead as "NFL 08: Home vs Away (12.20 1:00PM ET)"
+// match the schedule's "Away at Home"; many new problems send one alert;
+// "Link all suggested" links weak suggestions in one go.
+func TestNFLSlotsDaysAhead(t *testing.T) {
+	f := newFixture(t)
+	kick := time.Date(2026, 12, 20, 18, 0, 0, 0, time.UTC) // 1:00 PM US Eastern
+	f.now = kick.Add(-5 * 24 * time.Hour)
+	nfl := f.league("espn", "NFL", "NFL", "football", "team")
+	pit := f.team(nfl, "Pittsburgh Steelers", "Steelers", "PIT", "Pittsburgh")
+	bal := f.team(nfl, "Baltimore Ravens", "Ravens", "BAL", "Baltimore")
+	ind := f.team(nfl, "Indianapolis Colts", "Colts", "IND", "Indianapolis")
+	ten := f.team(nfl, "Tennessee Titans", "Titans", "TEN", "Tennessee")
+	game := f.event(nfl, "g1", "Baltimore Ravens at Pittsburgh Steelers", kick, "", sports.SessionNone, pit, bal)
+	f.event(nfl, "g2", "Tennessee Titans at Indianapolis Colts", kick, "", sports.SessionNone, ind, ten)
+
+	f.stream(f.provA, "NFL", "NFL 08: Steelers vs Ravens (12.20 1:00PM ET)")
+	f.stream(f.provA, "NFL", "NFL 10: Titans vs Colts (12.20 1:00PM ET)")
+	for i, n := range []string{"Hawks vs Owls", "Bears vs Wolves", "Lions vs Tigers", "Sharks vs Jets"} {
+		f.stream(f.provA, "NFL", fmt.Sprintf("NFL %02d: %s (12.20 1:00PM ET)", 20+i, n))
+	}
+	f.source(SourceInput{Name: ptr("NFL"), GroupInclude: ptr("^NFL$")})
+	f.run()
+
+	if c := f.channelsByKey()["e:"+itoa(game)]; len(c.streams) != 1 || c.name != "NFL: Baltimore Ravens @ Pittsburgh Steelers" {
+		t.Fatalf("game channel = %+v (all %v)", c, f.channelsByKey())
+	}
+	if _, sum, _ := f.svc.Store.ListIssues(f.ctx, "", false); sum.Unmatched != 4 {
+		t.Fatalf("issues = %+v", sum)
+	}
+	alerts := 0
+	for _, e := range f.bus.Recent(0) {
+		if e.Type == EventUnresolved {
+			alerts++
+			if !strings.Contains(e.Message, "4 event streams") {
+				t.Errorf("summary = %q", e.Message)
+			}
+		}
+	}
+	if alerts != 1 {
+		t.Fatalf("alerts = %d, want one summary", alerts)
+	}
+
+	// Link all suggested: nothing here is close enough to link.
+	res, err := f.svc.LinkSuggested(f.ctx, 0)
+	if err != nil || res.Linked != 0 || res.Skipped != 4 {
+		t.Fatalf("link suggested = %+v %v", res, err)
+	}
+	// A closer schedule entry appears: it is suggested and linked.
+	f.event(nfl, "g3", "Owls at Hawks", kick, "", sports.SessionNone,
+		f.team(nfl, "Sample Hawks", "Hawks", "HAW", "Sample"), f.team(nfl, "Sample Owls", "Owl", "OWL", "Sample"))
+	res, err = f.svc.LinkSuggested(f.ctx, 0.5)
+	if err != nil || res.Linked != 1 {
+		t.Fatalf("link suggested = %+v %v", res, err)
+	}
+}
+
+// A team's own channel ("US NFL Sample Hawks") is a backup feed of the team's
+// next game, shown around game time, never a 24/7 regular channel.
+func TestTeamChannelsFollowGames(t *testing.T) {
+	f := newFixture(t)
+	kick := time.Date(2026, 12, 20, 18, 0, 0, 0, time.UTC)
+	f.now = kick.Add(-2 * time.Hour)
+	nfl := f.league("espn", "NFL", "NFL", "football", "team")
+	haw := f.team(nfl, "Sample Hawks", "Hawks", "HAW", "Sample")
+	owl := f.team(nfl, "Other Owls", "Owls", "OWL", "Other")
+	f.team(nfl, "Idle Lions", "Lions", "LIO", "Idle")
+	game := f.event(nfl, "g1", "Other Owls at Sample Hawks", kick, "", sports.SessionNone, haw, owl)
+
+	f.stream(f.provA, "NFL", "NFL 01: Hawks vs Owls (12.20 1:00PM ET)")
+	f.stream(f.provA, "NFL Teams", "US NFL Sample Hawks")
+	f.stream(f.provA, "NFL Teams", "Other Owls HD")
+	f.stream(f.provA, "NFL Teams", "US NFL Idle Lions") // no game: no channel
+	f.stream(f.provA, "NFL Teams", "Hawks")             // one word: just a name
+	f.source(SourceInput{Name: ptr("NFL"), GroupInclude: ptr("^NFL")})
+	res := f.run()
+
+	got := f.channelsByKey()
+	c, ok := got["e:"+itoa(game)]
+	if !ok || len(c.streams) != 3 || c.streams[0] != "NFL 01: Hawks vs Owls (12.20 1:00PM ET)" {
+		t.Fatalf("game channel = %+v (all %v)", c, got)
+	}
+	if len(got) != 2 { // the game, and "Hawks" as a regular channel
+		t.Fatalf("channels = %v", got)
+	}
+	if res.EventFeeds != 4 {
+		t.Errorf("counts = %+v", res)
+	}
+	pv, err := f.svc.Preview(f.ctx, 1, string(KindTeam), 10)
+	if err != nil || pv.Total != 3 {
+		t.Fatalf("team preview = %+v %v", pv, err)
+	}
+}
+
+// Real sports groups also hold slates, local stations and unrelated channels.
+func TestSportsGroupOddities(t *testing.T) {
+	f := newFixture(t)
+	kick := time.Date(2026, 12, 20, 18, 0, 0, 0, time.UTC)
+	f.now = kick.Add(-time.Hour)
+	nfl := f.league("espn", "NFL", "NFL", "football", "team")
+	haw := f.team(nfl, "Sample Hawks", "Hawks", "HAW", "Sample")
+	owl := f.team(nfl, "Other Owls", "Owls", "OWL", "Other")
+	game := f.event(nfl, "g1", "Other Owls at Sample Hawks", kick, "", sports.SessionNone, haw, owl)
+	mlb := f.league("espn", "MLB", "MLB", "baseball", "team")
+	f.team(mlb, "Sample Hawks Baseball", "Hawks", "HWB", "Sample") // same nickname, other league
+	f.event(mlb, "b1", "Sample Hawks Baseball game", kick.Add(-30*time.Minute), "", sports.SessionNone, nil, nil)
+
+	for _, n := range []string{"Offline", "Offline ", "No Event Scheduled", "COMING SOON"} {
+		f.stream(f.provA, "NFL", n)
+	}
+	f.stream(f.provA, "NFL", "NFL Teams: CBS Hawks (WAAA) Sample City ST")
+	f.stream(f.provA, "NFL", "NFL Teams: FOX Owls Bears (KBBB) Other Town ST")
+	f.stream(f.provA, "NFL", "NFL Teams: CBS Comets (WCCC) Far City ST") // unknown team
+	f.source(SourceInput{Name: ptr("NFL"), GroupInclude: ptr("^NFL$")})
+	res := f.run()
+
+	if res.Placeholders != 4 {
+		t.Errorf("slates = %+v", res)
+	}
+	got := f.channelsByKey()
+	if c := got["e:"+itoa(game)]; len(c.streams) != 2 {
+		t.Fatalf("game channel = %+v (all %v)", c, got)
+	}
+	f.findByName("CBS Far City ST (WCCC)")
+	if len(got) != 2 {
+		t.Fatalf("channels = %v", got)
+	}
+}
+
+// "Name @ Mon DD h:mm PM :MLS NN" listings: studio shows and games the
+// schedule has nothing near (an old listing, the off-season) are not
+// problems; a game the schedule should have had still is.
+func TestDatedSlotsAndShows(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 15, 20, 0, 0, 0, time.UTC)
+	mls := f.league("espn", "MLS", "MLS", "soccer", "team")
+	reds := f.team(mls, "Sample Reds", "Reds", "RED", "Sample")
+	blues := f.team(mls, "Other Blues", "Blues", "BLU", "Other")
+	kick := time.Date(2026, 12, 18, 0, 30, 0, 0, time.UTC) // Dec 17, 7:30 PM ET
+	f.event(mls, "m1", "Other Blues at Sample Reds", kick, "", sports.SessionNone, reds, blues)
+
+	f.stream(f.provA, "MLS", "MLS Countdown @ Dec 17 5:30 PM :MLS 01")
+	f.stream(f.provA, "MLS", "MLS Wrap Up\u2069 @ Dec 17 11:30 PM :MLS 04")
+	f.stream(f.provA, "MLS", "Hawks FC vs Owls SC @ Dec 12 6:30 PM :MLS 02")   // past, nothing scheduled then
+	f.stream(f.provA, "MLS", "Hawks FC vs Owls SC @ Dec 28 6:30 PM :MLS 05")   // off-season date
+	f.stream(f.provA, "MLS", "Lions FC vs Tigers SC @ Dec 17 7:30 PM :MLS 06") // the schedule should have it
+	f.stream(f.provA, "MLS", "Sample Reds vs Other Blues @ Dec 17 7:30 PM :MLS 03")
+	f.source(SourceInput{Name: ptr("MLS"), GroupInclude: ptr("^MLS$")})
+	f.run()
+
+	issues, sum, err := f.svc.Store.ListIssues(f.ctx, "", false)
+	if err != nil || sum.Unmatched != 1 {
+		t.Fatalf("issues = %+v %+v %v", sum, issues, err)
+	}
+	for _, is := range issues {
+		if strings.Contains(is.Message, `\u`) || !strings.Contains(is.Message, `"Lions FC vs Tigers SC @ Dec 17 7:30 PM :MLS 06"`) {
+			t.Errorf("issue message = %q", is.Message)
+		}
+	}
+	got := f.channelsByKey()
+	matched := false
+	for k, c := range got {
+		if strings.HasPrefix(k, "e:") && len(c.streams) == 1 {
+			matched = true
+		}
+	}
+	if !matched {
+		t.Fatalf("game not matched: %v", got)
+	}
+}
+
+// Disabling or deleting a source removes the channels it made, except ones
+// the user edited; a disabled provider only pauses them.
+func TestSourceOffOrDeletedRemovesChannels(t *testing.T) {
+	f := newFixture(t)
+	f.stream(f.provA, "Live", "Sample Sports 1")
+	f.stream(f.provA, "Live", "Sample Sports 2")
+	src := f.source(SourceInput{Name: ptr("Live")})
+	f.run()
+	if n := len(f.channelsByKey()); n != 2 {
+		t.Fatalf("channels = %v", f.channelsByKey())
+	}
+	_, two := f.findByName("Sample Sports 2")
+	if _, err := f.chans.Update(f.ctx, two.id, channels.Input{Name: ptr("My Sports 2")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Store.UpdateSource(f.ctx, src.ID, SourceInput{Enabled: ptr(false)}); err != nil {
+		t.Fatal(err)
+	}
+	if res := f.run(); res.ChannelsRemoved != 1 {
+		t.Fatalf("disabled source: %+v %v", res, f.channelsByKey())
+	}
+	if err := f.svc.Store.DeleteSource(f.ctx, src.ID); err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	rows, err := f.db.QueryContext(f.ctx, `SELECT name FROM channels`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var n string
+		_ = rows.Scan(&n)
+		left = append(left, n)
+	}
+	_ = rows.Close()
+	if len(left) != 1 || left[0] != "My Sports 2" {
+		t.Fatalf("after delete: %v", left)
+	}
+}
+
+// A PPV group: slots named only by a date are idle, never channels; fight
+// cards keep their own names.
+func TestPPVGroup(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 12, 20, 0, 0, 0, time.UTC)
+	f.stream(f.provA, "PPV Live Events", "PPV 01 | Sunday, 20 December 2026")
+	f.stream(f.provA, "PPV Live Events", "PPV 02 | Saturday, 28 February 2026")
+	f.stream(f.provA, "PPV Live Events", "UFC 04 :")
+	f.stream(f.provA, "PPV Live Events", "PPV 04 | 05:00PM UFC 335 SAMPLE V OTHER (DEC 12)")
+	f.source(SourceInput{Name: ptr("PPV"), GroupInclude: ptr("^PPV"), RegularChannels: ptr(true)})
+	res := f.run()
+	got := f.channelsByKey()
+	if res.Placeholders != 3 || len(got) != 1 {
+		t.Fatalf("res = %+v channels = %v", res, got)
+	}
+	for _, c := range got {
+		if c.name != "UFC 335 SAMPLE V OTHER" {
+			t.Errorf("name = %q", c.name)
+		}
+	}
+}

@@ -34,7 +34,7 @@ func TestParseName(t *testing.T) {
 			ParsedName{Series: "F1", Motorsport: true, Title: "Sample Bay GP Sprint Qualifying", Meeting: "Sample Bay Grand Prix",
 				Session: SessionSprintQualifying, Start: at("2026-12-05T09:30:00Z")}},
 		{"F2 feature race", "(F1TV 30) | Formula 2: Sample Bay: Feature Race (2026 12 06 04:15:00)",
-			ParsedName{Series: "F2", Motorsport: true, Title: "Formula 2: Sample Bay: Feature Race", Meeting: "Sample Bay",
+			ParsedName{Series: "F2", Motorsport: true, Title: "Formula 2: Sample Bay: Feature Race", Meeting: "Sample Bay Grand Prix",
 				Session: SessionRace, Start: at("2026-12-06T09:15:00Z")}},
 		{"pre race show", "(F1TV 22) | Sample Bay GP F1 Pre-Race Show (2026 12 06 07:00:00)",
 			ParsedName{Series: "F1", Motorsport: true, Title: "Sample Bay GP F1 Pre-Race Show", Meeting: "Sample Bay Grand Prix",
@@ -58,6 +58,42 @@ func TestParseName(t *testing.T) {
 		{"number is not a time", "Sample Sports 2", ParsedName{Title: "Sample Sports 2"}},
 		{"date only", "Cup Final: Reds vs Blues (2026-12-20)",
 			ParsedName{Title: "Cup Final: Reds vs Blues", Home: "Reds", Away: "Blues", Start: at("2026-12-20T05:00:00Z"), DateOnly: true}},
+		{"broadcaster tag before the feed label", "(Brand) (F1) 027 | Formula 1: Sample Bay: Practice 3 (Other TV) [Other TV] (2026 12 05 05:10:00)",
+			ParsedName{Series: "F1", Motorsport: true, Title: "Formula 1: Sample Bay: Practice 3", Meeting: "Sample Bay Grand Prix",
+				Session: SessionPractice3, Feed: "Other TV", Start: at("2026-12-05T10:10:00Z")}},
+		{"quality tag after the feed label", "(Brand) (F1) 001 | Formula 1: Sample Bay: Practice 3 [Main Broadcast] (UHD) (2026 12 05 05:05:00)",
+			ParsedName{Series: "F1", Motorsport: true, Title: "Formula 1: Sample Bay: Practice 3", Meeting: "Sample Bay Grand Prix",
+				Session: SessionPractice3, Feed: "Main Broadcast", Start: at("2026-12-05T10:05:00Z")}},
+		{"pre-qualifying show", "(F1TV 07) | 2623 Sample Bay GP F1 PreQualifying Show (2026 12 05 08:00:00)",
+			ParsedName{Series: "F1", Motorsport: true, Title: "Sample Bay GP F1 PreQualifying Show", Meeting: "Sample Bay Grand Prix",
+				Session: SessionPreQualifying, Start: at("2026-12-05T13:00:00Z")}},
+		{"post-qualifying show", "(F1TV 08) | 2623 Sample Bay GP F1 PostQualifying Show (2026 12 05 10:00:00)",
+			ParsedName{Series: "F1", Motorsport: true, Title: "Sample Bay GP F1 PostQualifying Show", Meeting: "Sample Bay Grand Prix",
+				Session: SessionPostQualifying, Start: at("2026-12-05T15:00:00Z")}},
+		{"weekend warm-up", "(F1TV 10) | 2623 Sample Bay GP F1 Weekend WarmUp (2026 12 04 07:00:00)",
+			ParsedName{Series: "F1", Motorsport: true, Title: "Sample Bay GP F1 Weekend WarmUp", Meeting: "Sample Bay Grand Prix",
+				Session: SessionWarmUp, Start: at("2026-12-04T12:00:00Z")}},
+		{"F2 on an F1 slot", "(F1TV 02) | 2623 Sample Bay GP F2 Practice (2026 12 04 02:05:00)",
+			ParsedName{Series: "F2", Motorsport: true, Title: "Sample Bay GP F2 Practice", Meeting: "Sample Bay Grand Prix",
+				Session: SessionPractice, Start: at("2026-12-04T07:05:00Z")}},
+		{"date and time in brackets", "NFL 08: Steelers vs Ravens (12.06 1:00PM ET)",
+			ParsedName{Series: "NFL", Title: "Steelers vs Ravens", Home: "Steelers", Away: "Ravens", Start: at("2026-12-06T18:00:00Z")}},
+		{"slash date in brackets", "NFL 10: Titans vs Colts (12/07 8:15 PM ET)",
+			ParsedName{Series: "NFL", Title: "Titans vs Colts", Home: "Titans", Away: "Colts", Start: at("2026-12-08T01:15:00Z")}},
+		{"date, time and slot at the end", "Reds FC vs Blues United @ Dec 12 6:30 PM :MLS 02",
+			ParsedName{Series: "MLS", Title: "Reds FC vs Blues United", Home: "Reds FC", Away: "Blues United", Start: at("2026-12-12T23:30:00Z")}},
+		{"studio show with an invisible mark", "MLS Wrap Up\u2069 @ Dec 12 11:30 PM :MLS 04",
+			ParsedName{Series: "MLS", Title: "MLS Wrap Up", Start: at("2026-12-13T04:30:00Z")}},
+		{"clock in front, date in brackets", "PPV 04 | 05:00PM UFC 335 SAMPLE V OTHER (DEC 12)",
+			ParsedName{Series: "UFC", Title: "UFC 335 SAMPLE V OTHER", Home: "335 SAMPLE", Away: "OTHER", Start: at("2026-12-12T22:00:00Z")}},
+		{"date only in brackets", "PPV 07 | Boxing: Reds vs Blues (DEC 20)",
+			ParsedName{Title: "Boxing: Reds vs Blues", Home: "Reds", Away: "Blues", Start: at("2026-12-20T05:00:00Z"), DateOnly: true}},
+		{"start and stop stamps", "UFC 03 : SAMPLE FIGHTS 159 start:2026 12 05 03:55:00 stop:2026 12 05 09:00:00",
+			ParsedName{Series: "UFC", Title: "SAMPLE FIGHTS 159", Start: at("2026-12-05T08:55:00Z")}},
+		{"a bare date is an idle slot", "PPV 09 | Sunday, 20 December 2026", ParsedName{Placeholder: true}},
+		{"a weekday in a title is not a date", "Monday Night Football", ParsedName{Title: "Monday Night Football"}},
+		{"colon inside a title is not a slot", "Cup: Sample Sports 2",
+			ParsedName{Title: "Cup: Sample Sports 2"}},
 		{"mojibake", "Formula 1: SÃ£o Paulo: Race (2026 11 08 12:00:00)",
 			ParsedName{Series: "F1", Motorsport: true, Title: "Formula 1: São Paulo: Race", Meeting: "São Paulo Grand Prix",
 				Session: SessionRace, Start: at("2026-11-08T17:00:00Z")}},
@@ -115,5 +151,37 @@ func TestFixMojibake(t *testing.T) {
 func TestMeetingKey(t *testing.T) {
 	if a, b := MeetingKey("Sample Bay GP"), MeetingKey("Sample Bay Grand Prix"); a != b || a != "sample bay" {
 		t.Errorf("MeetingKey mismatch: %q vs %q", a, b)
+	}
+}
+
+func TestNumberPractices(t *testing.T) {
+	day := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	ev := func(id string, start time.Time, s Session, meeting string) EventData {
+		name := "Sample Grand Prix"
+		if s != SessionNone {
+			name += " - " + s.Label()
+		}
+		return EventData{ExtID: id, Name: name, Start: start, Session: s, Meeting: meeting, MeetingExtID: meeting}
+	}
+	evs := []EventData{
+		ev("3", day.Add(24*time.Hour), SessionPractice, "a"),
+		ev("1", day, SessionPractice, "a"),
+		ev("2", day.Add(4*time.Hour), SessionPractice, "a"),
+		ev("r", day.Add(48*time.Hour), SessionRace, "a"),
+		ev("x", day, SessionPractice, "b"), // one practice (F2): left alone
+		ev("y", day, SessionPractice, "c"),
+		ev("z", day.Add(time.Hour), SessionPractice2, "c"), // already numbered
+	}
+	numberPractices(evs)
+	want := map[string]string{"1": "Sample Grand Prix - Practice 1", "2": "Sample Grand Prix - Practice 2",
+		"3": "Sample Grand Prix - Practice 3", "r": "Sample Grand Prix - Race", "x": "Sample Grand Prix - Practice",
+		"y": "Sample Grand Prix - Practice", "z": "Sample Grand Prix - Practice 2"}
+	for _, e := range evs {
+		if e.Name != want[e.ExtID] {
+			t.Errorf("%s: %q, want %q", e.ExtID, e.Name, want[e.ExtID])
+		}
+	}
+	if evs[0].Session != SessionPractice3 {
+		t.Errorf("session = %s", evs[0].Session)
 	}
 }

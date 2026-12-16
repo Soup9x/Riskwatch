@@ -46,6 +46,11 @@ export function LivePlayer({ channelId, streamId, externalHref }: { channelId: n
         streamId={streamId}
         preset={current.name}
         externalHref={externalHref}
+        onFixAudio={
+          available.has("audio-aac") && current.name === ""
+            ? () => setPreset({ channelId, streamId, name: "audio-aac", auto: true })
+            : undefined
+        }
         onRetry={() => setSession((n) => n + 1)}
         onUnsupported={(codecs) => {
           const next = fallbackPreset(codecs, available, current.name);
@@ -77,12 +82,44 @@ export function LivePlayer({ channelId, streamId, externalHref }: { channelId: n
   );
 }
 
+const VOLUME_KEY = "riskwatch.player.volume";
+
+function loadVolume(): { volume: number; muted: boolean } {
+  try {
+    const v = JSON.parse(localStorage.getItem(VOLUME_KEY) ?? "null") as { volume?: unknown; muted?: unknown } | null;
+    if (v && typeof v.volume === "number" && v.volume >= 0 && v.volume <= 1) return { volume: v.volume, muted: v.muted === true };
+  } catch {
+    // ignore a bad saved value
+  }
+  return { volume: 1, muted: false };
+}
+
+function saveVolume(volume: number, muted: boolean) {
+  try {
+    localStorage.setItem(VOLUME_KEY, JSON.stringify({ volume, muted }));
+  } catch {
+    // private mode: not remembered
+  }
+}
+
+/** decodesNoAudio: the browser has played video but decoded no audio at all
+ * (Chrome/Edge and Firefox expose counters for this; others are assumed fine). */
+function decodesNoAudio(v: HTMLVideoElement): boolean {
+  const c = v as HTMLVideoElement & { webkitAudioDecodedByteCount?: number; webkitVideoDecodedByteCount?: number; mozHasAudio?: boolean };
+  if (typeof c.webkitAudioDecodedByteCount === "number") {
+    return c.webkitAudioDecodedByteCount === 0 && (c.webkitVideoDecodedByteCount ?? 0) > 0;
+  }
+  if (typeof c.mozHasAudio === "boolean") return !c.mozHasAudio;
+  return false;
+}
+
 /** PlayerView plays a channel, or one feed of an event when streamId is set. */
 function PlayerView({
   channelId,
   streamId,
   preset,
   externalHref,
+  onFixAudio,
   onRetry,
   onUnsupported,
 }: {
@@ -90,6 +127,8 @@ function PlayerView({
   streamId?: number;
   preset: string;
   externalHref?: string;
+  /** Switches to a server preset that converts the audio, when one exists. */
+  onFixAudio?: () => void;
   onRetry: () => void;
   /** Called when the browser can't decode the stream; true if a converted stream will be tried instead. */
   onUnsupported: (codecs: Codecs) => boolean;
@@ -97,6 +136,10 @@ function PlayerView({
   const videoRef = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<State>({ kind: "loading" });
   const [codecs, setCodecs] = useState<string[]>([]);
+  // "none": the stream has no audio the browser could decode.
+  // "missing": no audio track at all; "silent": a track nothing could decode.
+  const [noAudio, setNoAudio] = useState<"" | "missing" | "silent">("");
+  const [muted, setMuted] = useState(false);
   // The error handler reads the latest codecs without restarting playback.
   const codecsRef = useRef<Codecs>({ video: "", audio: "" });
   const unsupportedRef = useRef(onUnsupported);
@@ -159,6 +202,7 @@ function PlayerView({
         const c = { video: codecName(info.videoCodec), audio: codecName(info.audioCodec) };
         codecsRef.current = c;
         setCodecs([c.video, c.audio].filter(Boolean));
+        if (info.hasAudio === false) setNoAudio("missing");
         // No video track usually means one mpegts.js can't read (MPEG-2).
         if (info.hasVideo === false && !stopped && unsupportedRef.current(c)) {
           stopped = true;
@@ -198,15 +242,27 @@ function PlayerView({
       }
     };
 
+    // Restore the volume and mute choice from the last stream.
+    const saved = loadVolume();
+    video.volume = saved.volume;
+    video.muted = saved.muted;
+    setMuted(saved.muted || saved.volume === 0);
+    let audioCheck: ReturnType<typeof setTimeout> | undefined;
     const onPlaying = () => {
       reconnects = 0;
       setState({ kind: "playing" });
+      clearTimeout(audioCheck);
+      // A few seconds in, check that sound is actually being decoded.
+      audioCheck = setTimeout(() => {
+        if (!stopped && video && !video.paused && decodesNoAudio(video)) setNoAudio((n) => n || "silent");
+      }, 6000);
     };
     video.addEventListener("playing", onPlaying);
     void start();
     return () => {
       stopped = true;
       clearTimeout(retryTimer);
+      clearTimeout(audioCheck);
       video.removeEventListener("playing", onPlaying);
       teardown();
       // Drop the media source so the browser releases the stream at once.
@@ -258,6 +314,11 @@ function PlayerView({
           className="h-full w-full"
           controls={state.kind === "playing"}
           playsInline
+          onVolumeChange={(e) => {
+            const v = e.currentTarget;
+            saveVolume(v.volume, v.muted);
+            setMuted(v.muted || v.volume === 0);
+          }}
           onPause={(e) => {
             // Live only: resuming jumps back to the live edge instead of
             // playing a stale buffer.
@@ -279,8 +340,48 @@ function PlayerView({
           {codecs.length > 0 && codecs.join(" · ")}
           {preset && <span className="ml-2 rounded bg-panel-hover px-1 text-[10px]">converted</span>}
         </span>
-        <span>Live only. Nothing is recorded.</span>
+        <span className="flex items-center gap-3">
+          {state.kind === "playing" && (
+            <button
+              type="button"
+              className={`rounded px-1.5 py-0.5 ${muted ? "bg-accent-soft text-accent-fg" : "hover:text-strong"}`}
+              onClick={() => {
+                const v = videoRef.current;
+                if (!v) return;
+                if (v.muted || v.volume === 0) {
+                  v.muted = false;
+                  if (v.volume === 0) v.volume = 1;
+                } else {
+                  v.muted = true;
+                }
+              }}
+              title={muted ? "Unmute" : "Mute"}
+            >
+              {muted ? "🔇 Muted: click to unmute" : "🔊 Sound on"}
+            </button>
+          )}
+          <span>Live only. Nothing is recorded.</span>
+        </span>
       </div>
+      {noAudio && state.kind === "playing" && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-xs">
+          <span>
+            No sound is coming through: this stream has no audio track the browser can play
+            {codecs.length > 1 ? ` (${codecs[codecs.length - 1]})` : ""}. Some providers send the sound separately, which
+            the browser player can&apos;t combine yet.
+          </span>
+          {onFixAudio && noAudio === "silent" && (
+            <Button className="!py-0.5 text-xs" onClick={onFixAudio}>
+              Convert the audio
+            </Button>
+          )}
+          {externalHref && (
+            <a href={externalHref} className="text-accent-fg hover:underline">
+              Open in external player
+            </a>
+          )}
+        </div>
+      )}
     </div>
   );
 }

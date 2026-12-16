@@ -147,15 +147,100 @@ func (s *server) handleListSportsEvents(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	q := r.URL.Query()
-	list, total, err := s.sports.Store.ListEvents(r.Context(), sports.EventFilter{From: from, To: to,
+	f := sports.EventFilter{From: from, To: to,
 		LeagueID: queryInt64(r, "league_id"), TeamID: queryInt64(r, "team_id"), Query: q.Get("q"),
-		Status: q.Get("status"), IncludeRemoved: queryBool(r, "include_removed"),
-		Limit: queryInt(r, "limit"), Offset: queryInt(r, "offset")})
+		Status: q.Get("status"), IncludeRemoved: queryBool(r, "include_removed"), MeetingOf: queryInt64(r, "meeting_of"),
+		Limit: queryInt(r, "limit"), Offset: queryInt(r, "offset")}
+	if queryBool(r, "followed") {
+		p, _ := principalFrom(r.Context())
+		f.FollowedBy = p.User.ID
+	}
+	list, total, err := s.sports.Store.ListEvents(r.Context(), f)
+	if err == nil {
+		err = s.sports.Store.WhereToWatch(r.Context(), list, queryBool(r, "watch"))
+	}
 	if err != nil {
 		s.writeDomainError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, page[sports.Event]{Items: list, Total: total})
+}
+
+// handleGetMySports returns the caller's followed teams and leagues and
+// spoiler-free setting.
+func (s *server) handleGetMySports(w http.ResponseWriter, r *http.Request) {
+	p, _ := principalFrom(r.Context())
+	f, err := s.sports.Store.GetFollows(r.Context(), p.User.ID)
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, f)
+}
+
+func (s *server) handleUpdateMySports(w http.ResponseWriter, r *http.Request) {
+	var in sports.FollowsInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	p, _ := principalFrom(r.Context())
+	f, err := s.sports.Store.UpdateFollows(r.Context(), p.User.ID, in)
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, f)
+}
+
+// Calendar feed window.
+const (
+	icalPast   = 7 * 24 * time.Hour
+	icalFuture = 60 * 24 * time.Hour
+)
+
+// handleSportsICal is a calendar feed of games and sessions for calendar
+// apps, authenticated by the output token like playlists. By default it
+// lists what the user follows (everything when they follow nothing);
+// ?scope=all lists every league, ?league_id= one league. Spoiler-free
+// users get no results in it.
+func (s *server) handleSportsICal(w http.ResponseWriter, r *http.Request) {
+	if s.sports == nil {
+		http.Error(w, "sports data is not configured", http.StatusServiceUnavailable)
+		return
+	}
+	u := outputUser(r.Context())
+	ctx := r.Context()
+	now := s.now()
+	f := sports.EventFilter{From: now.Add(-icalPast), To: now.Add(icalFuture), LeagueID: queryInt64(r, "league_id"),
+		Limit: sports.MaxEventLimit}
+	name := "Riskwatch sports"
+	if r.URL.Query().Get("scope") != "all" && f.LeagueID == 0 {
+		follows, err := s.sports.Store.GetFollows(ctx, u.ID)
+		if err != nil {
+			s.log.Error("ical follows", "err", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		if len(follows.Teams)+len(follows.Leagues) > 0 {
+			f.FollowedBy, name = u.ID, "Riskwatch: my teams"
+		}
+	}
+	spoilerFree, err := s.sports.Store.SpoilerFree(ctx, u.ID)
+	var list []sports.Event
+	if err == nil {
+		list, _, err = s.sports.Store.ListEvents(ctx, f)
+	}
+	if err == nil {
+		err = s.sports.Store.WhereToWatch(ctx, list, false)
+	}
+	if err != nil {
+		s.log.Error("ical", "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
+	w.Header().Set("Content-Disposition", `inline; filename="riskwatch-sports.ics"`)
+	_ = sports.WriteICal(w, list, sports.ICalOptions{Name: name, SpoilerFree: spoilerFree, Now: now})
 }
 
 func (s *server) handleGetSportsEvent(w http.ResponseWriter, r *http.Request) {
@@ -164,6 +249,11 @@ func (s *server) handleGetSportsEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	e, err := s.sports.Store.GetEvent(r.Context(), id)
+	if err == nil {
+		list := []sports.Event{e}
+		err = s.sports.Store.WhereToWatch(r.Context(), list, true)
+		e = list[0]
+	}
 	if err != nil {
 		s.writeDomainError(w, r, err)
 		return

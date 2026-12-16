@@ -402,3 +402,12 @@ func TestBuildFields(t *testing.T) {
 		}
 	}
 }
+
+func TestSportsTopics(t *testing.T) {
+	for _, key := range []string{"auto.unresolved", "auto.synced", "sports.starting", "sports.no_stream"} {
+		tp, ok := topicByKey(key)
+		if !ok || tp.Group != "Sports" || !tp.matches(events.Event{Type: key}) {
+			t.Errorf("topic %s = %+v, %v", key, tp, ok)
+		}
+	}
+}

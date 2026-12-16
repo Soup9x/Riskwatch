@@ -154,6 +154,21 @@ func (s *server) handleListAutoIssues(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, issueList{Items: list, Summary: sum})
 }
 
+func (s *server) handleLinkSuggested(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		MinConfidence float64 `json:"min_confidence"`
+	}
+	if r.ContentLength != 0 && !decodeJSON(w, r, &in) {
+		return
+	}
+	res, err := s.auto.LinkSuggested(r.Context(), in.MinConfidence)
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 func (s *server) handleDismissAutoIssue(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
 	if !ok {

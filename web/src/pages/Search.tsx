@@ -4,6 +4,8 @@ import { useSaveChannel, useSearch } from "../api/queries";
 import type { Stream } from "../api/types";
 import { Badge, Button, Empty, ErrorText, Highlight, Input, Logo, PageHeader } from "../components/ui";
 import { WatchButton, WatchLink } from "../components/WatchButton";
+import { EventRow } from "../components/sports";
+import { useOpenEvent, useSpoilerFree } from "../lib/sportsHooks";
 import { useDebounced } from "../lib/useDebounced";
 import { useUser } from "../lib/user";
 
@@ -31,20 +33,37 @@ export default function SearchPage() {
   }
 
   const isAdmin = useUser().role === "admin";
+  const spoilerFree = useSpoilerFree();
+  const openEvent = useOpenEvent();
   const data = result.data;
   return (
     <section>
-      <PageHeader title="Search" subtitle="Find any channel or provider stream. Words can be in any order; punctuation doesn't matter." />
+      <PageHeader
+        title="Search"
+        subtitle="Find games, channels and provider streams. Words can be in any order; punctuation doesn't matter."
+      />
       <Input
         autoFocus
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder="e.g. raptors hornets, espn, nba 01"
+        placeholder="e.g. lions bears, f1 quali, espn, nba 01"
         className="mb-5 w-full !py-2 !text-base"
         type="search"
       />
       <ErrorText error={result.error} />
-      {!query && <Empty>Type to search channels and every stream your providers list.</Empty>}
+      {!query && <Empty>Type to search games, race sessions, channels and every stream your providers list.</Empty>}
+      {query && data && data.events.length > 0 && (
+        <div className="mb-6">
+          <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
+            Games and sessions <span className="tabular-nums">({data.events_total})</span>
+          </h2>
+          <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-panel">
+            {data.events.map((e) => (
+              <EventRow key={e.id} e={e} spoilerFree={spoilerFree} onOpen={openEvent} showDay />
+            ))}
+          </div>
+        </div>
+      )}
       {query && data && (
         <div className="grid gap-6 lg:grid-cols-2">
           <div>

@@ -18,6 +18,7 @@ type existingEvent struct {
 	home, away                          sql.NullInt64
 	meeting, meetingExt, session        string
 	venue, city, country, season, round string
+	homeScore, awayScore                string
 	removed                             bool
 }
 
@@ -50,7 +51,7 @@ func (st *Store) apply(ctx context.Context, l League, sch Schedule, force bool, 
 	existing := map[string]existingEvent{}
 	rows, err := tx.QueryContext(ctx, `SELECT ext_id, id, name, short_name, status, status_detail, start_at, end_at,
 		time_tbd, home_team_id, away_team_id, meeting, meeting_ext_id, session, venue, city, country, season, round,
-		removed_at FROM sports_events WHERE league_id = ?`, l.ID)
+		home_score, away_score, removed_at FROM sports_events WHERE league_id = ?`, l.ID)
 	if err != nil {
 		return err
 	}
@@ -63,7 +64,7 @@ func (st *Store) apply(ctx context.Context, l League, sch Schedule, force bool, 
 		)
 		if err := rows.Scan(&ext, &e.id, &e.name, &e.shortName, &e.status, &e.detail, &e.start, &e.end, &e.tbd, &e.home,
 			&e.away, &e.meeting, &e.meetingExt, &e.session, &e.venue, &e.city, &e.country, &e.season, &e.round,
-			&removed); err != nil {
+			&e.homeScore, &e.awayScore, &removed); err != nil {
 			_ = rows.Close()
 			return err
 		}
@@ -152,18 +153,18 @@ func (st *Store) apply(ctx context.Context, l League, sch Schedule, force bool, 
 		next := existingEvent{name: e.Name, shortName: e.ShortName, status: e.Status, detail: e.StatusDetail,
 			start: e.Start.UTC(), end: end, tbd: e.TimeTBD, home: home, away: away, meeting: e.Meeting,
 			meetingExt: e.MeetingExtID, session: string(e.Session), venue: e.Venue, city: e.City, country: e.Country,
-			season: e.Season, round: e.Round}
+			season: e.Season, round: e.Round, homeScore: e.HomeScore, awayScore: e.AwayScore}
 		old, ok := existing[e.ExtID]
 		var id int64
 		switch {
 		case !ok:
 			res, err := tx.ExecContext(ctx, `INSERT INTO sports_events (league_id, ext_id, name, short_name, start_at,
 				end_at, time_tbd, status, status_detail, home_team_id, away_team_id, meeting, meeting_ext_id, session,
-				venue, city, country, season, round, first_seen_at, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				venue, city, country, season, round, home_score, away_score, first_seen_at, updated_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				l.ID, e.ExtID, next.name, next.shortName, next.start, next.end, next.tbd, next.status, next.detail,
 				next.home, next.away, next.meeting, next.meetingExt, next.session, next.venue, next.city, next.country,
-				next.season, next.round, now, now)
+				next.season, next.round, next.homeScore, next.awayScore, now, now)
 			if err != nil {
 				return err
 			}
@@ -176,10 +177,10 @@ func (st *Store) apply(ctx context.Context, l League, sch Schedule, force bool, 
 			if _, err := tx.ExecContext(ctx, `UPDATE sports_events SET name = ?, short_name = ?, start_at = ?,
 				end_at = ?, time_tbd = ?, status = ?, status_detail = ?, home_team_id = ?, away_team_id = ?, meeting = ?,
 				meeting_ext_id = ?, session = ?, venue = ?, city = ?, country = ?, season = ?, round = ?,
-				updated_at = ?, removed_at = NULL WHERE id = ?`,
+				home_score = ?, away_score = ?, updated_at = ?, removed_at = NULL WHERE id = ?`,
 				next.name, next.shortName, next.start, next.end, next.tbd, next.status, next.detail, next.home, next.away,
 				next.meeting, next.meetingExt, next.session, next.venue, next.city, next.country, next.season,
-				next.round, now, id); err != nil {
+				next.round, next.homeScore, next.awayScore, now, id); err != nil {
 				return err
 			}
 			if old.removed {
@@ -262,5 +263,6 @@ func sameEvent(a, b existingEvent) bool {
 		a.start.Equal(b.start) && a.end.Valid == b.end.Valid && (!a.end.Valid || a.end.Time.Equal(b.end.Time)) &&
 		a.tbd == b.tbd && a.home == b.home && a.away == b.away && a.meeting == b.meeting &&
 		a.meetingExt == b.meetingExt && a.session == b.session && a.venue == b.venue && a.city == b.city &&
-		a.country == b.country && a.season == b.season && a.round == b.round
+		a.country == b.country && a.season == b.season && a.round == b.round &&
+		a.homeScore == b.homeScore && a.awayScore == b.awayScore
 }
