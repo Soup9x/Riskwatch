@@ -192,12 +192,18 @@ func enabledSources(all []Source) []*Source {
 // buildPlan decides, for every claimed stream, which channel it belongs in.
 // It writes nothing.
 func (s *Service) buildPlan(ctx context.Context) (*plan, error) {
-	now := s.now().UTC()
-	set, err := s.Store.Settings(ctx)
+	all, err := s.Store.ListSources(ctx)
 	if err != nil {
 		return nil, err
 	}
-	all, err := s.Store.ListSources(ctx)
+	return s.buildPlanFor(ctx, all)
+}
+
+// buildPlanFor is buildPlan with the given sources (in claim order), so a
+// preview can plan with a source that isn't saved yet.
+func (s *Service) buildPlanFor(ctx context.Context, all []Source) (*plan, error) {
+	now := s.now().UTC()
+	set, err := s.Store.Settings(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -624,6 +630,9 @@ func (pl *plan) addEventTarget(it *item, c *candidate) {
 	it.target = t
 }
 
+// derivedAhead: name-only events further ahead get no channel yet.
+const derivedAhead = 7 * 24 * time.Hour
+
 // addDerivedTarget makes an event channel from a stream name alone.
 func (pl *plan) addDerivedTarget(it *item) {
 	ev, dkey := sports.DeriveEvent(it.p, it.loc)
@@ -634,6 +643,12 @@ func (pl *plan) addDerivedTarget(it *item) {
 		return
 	case !it.src.EventChannels:
 		it.note = "no scheduled event; event channels are off for this source"
+		return
+	case it.p.Start != nil && !it.p.TimeOnly && it.p.Start.After(pl.now.Add(derivedAhead)):
+		// A listing for months ahead is usually a stale slot; a schedule
+		// match would still make a channel.
+		it.note = fmt.Sprintf("no scheduled event; listed for %s, more than %d days ahead, so no channel yet",
+			it.p.Start.In(it.loc).Format("Jan 2, 2006"), int(derivedAhead.Hours()/24))
 		return
 	}
 	key := "p:" + dkey

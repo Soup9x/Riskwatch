@@ -12,8 +12,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Soup9x/Riskwatch/internal/health"
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/search"
+	"github.com/Soup9x/Riskwatch/internal/sports"
 )
 
 // Errors returned to API callers.
@@ -39,19 +41,22 @@ func (e *ConflictError) Is(target error) bool { return target == ErrConflict }
 
 // Channel is a channel as served by the API.
 type Channel struct {
-	ID                int64     `json:"id"`
-	Name              string    `json:"name"`
-	Number            *int      `json:"number"`
-	GroupID           *int64    `json:"group_id"`
-	GroupName         string    `json:"group_name"`
-	LogoURL           string    `json:"logo_url"`
-	TvgID             string    `json:"tvg_id"`
-	Enabled           bool      `json:"enabled"`
-	RuleID            *int64    `json:"rule_id"`
-	StreamCount       int       `json:"stream_count"`
-	ActiveStreamCount int       `json:"active_stream_count"`
-	CreatedAt         time.Time `json:"created_at"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	ID                int64  `json:"id"`
+	Name              string `json:"name"`
+	Number            *int   `json:"number"`
+	GroupID           *int64 `json:"group_id"`
+	GroupName         string `json:"group_name"`
+	LogoURL           string `json:"logo_url"`
+	TvgID             string `json:"tvg_id"`
+	Enabled           bool   `json:"enabled"`
+	RuleID            *int64 `json:"rule_id"`
+	StreamCount       int    `json:"stream_count"`
+	ActiveStreamCount int    `json:"active_stream_count"`
+	// StreamOrder is how failover orders the streams: health (pinned, then
+	// most reliable first) or manual (pinned, then as listed).
+	StreamOrder string    `json:"stream_order"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 	// Auto is set when automatic management (M5) owns the channel.
 	Auto    *AutoInfo       `json:"auto"`
 	Streams []ChannelStream `json:"streams,omitempty"`
@@ -71,12 +76,21 @@ type AutoInfo struct {
 	// Active is false for an event channel outside its window: outputs
 	// don't list it.
 	Active bool `json:"active"`
+	// League is an event channel's league (abbreviation, else name), or
+	// the series its name starts with when it has no scheduled event.
+	League string `json:"league"`
 }
 
 // ChannelStream is a stream linked to a channel, in priority order.
 type ChannelStream struct {
 	providers.Stream
 	Priority int `json:"priority"`
+	// Pinned streams are tried before all others, in listed order.
+	Pinned bool `json:"pinned"`
+	// FailoverRank is the 1-based position the proxy tries this stream in
+	// (0 when health scores are not available).
+	FailoverRank int             `json:"failover_rank"`
+	Health       *health.Summary `json:"health"`
 }
 
 // Input creates or updates a channel. Nil fields are unchanged on update.
@@ -89,6 +103,11 @@ type Input struct {
 	TvgID     *string  `json:"tvg_id"`
 	Enabled   *bool    `json:"enabled"`
 	StreamIDs *[]int64 `json:"stream_ids"`
+	// StreamOrder is health or manual.
+	StreamOrder *string `json:"stream_order"`
+	// PinnedStreamIDs replaces the pinned streams (each must be linked).
+	// Pins and the order mode don't lock an automatic channel's streams.
+	PinnedStreamIDs *[]int64 `json:"pinned_stream_ids"`
 	// Unlock hands fields of an automatic channel back to automatic
 	// management (name, number, group, logo, streams, tvg_id).
 	Unlock *[]string `json:"unlock"`
@@ -96,10 +115,45 @@ type Input struct {
 
 // Filter narrows List.
 type Filter struct {
-	GroupID       int64
-	Ungrouped     bool
-	Query         string
+	GroupID   int64
+	Ungrouped bool
+	Query     string
+	// States keeps channels in any of these states (empty keeps all):
+	// live, upcoming and ended event channels, and regular (every channel
+	// that isn't an automatic event channel).
+	States        []string
 	Limit, Offset int
+}
+
+// Channel states for Filter.States.
+const (
+	StateLive     = "live"
+	StateUpcoming = "upcoming"
+	StateEnded    = "ended"
+	StateRegular  = "regular"
+)
+
+// StateCounts counts channels per state (for the filter chips).
+type StateCounts struct {
+	Live     int `json:"live"`
+	Upcoming int `json:"upcoming"`
+	Ended    int `json:"ended"`
+	Regular  int `json:"regular"`
+}
+
+// stateCond is the SQL condition for a state; now is bound once per "?".
+func stateCond(state string) (string, int, error) {
+	switch state {
+	case StateLive:
+		return `(ca.kind = 'event' AND (ca.active_from IS NULL OR ca.active_from <= ?) AND (ca.active_until IS NULL OR ca.active_until > ?))`, 2, nil
+	case StateUpcoming:
+		return `(ca.kind = 'event' AND ca.active_from > ?)`, 1, nil
+	case StateEnded:
+		return `(ca.kind = 'event' AND ca.active_until <= ?)`, 1, nil
+	case StateRegular:
+		return `(ca.kind IS NULL OR ca.kind <> 'event')`, 0, nil
+	}
+	return "", 0, invalid("state must be live, upcoming, ended or regular")
 }
 
 // Store is the channel manager repository.
@@ -109,6 +163,9 @@ type Store struct {
 	// SkipStreams returns streams sync rules must leave alone because
 	// automatic management (M5) owns them. Nil skips nothing.
 	SkipStreams func(context.Context) (map[int64]bool, error)
+	// Health adds reliability scores and the failover order to Get. Nil
+	// leaves them out.
+	Health *health.Store
 }
 
 // NewStore returns a Store.
@@ -129,7 +186,10 @@ const channelCols = `c.id, c.name, c.number, c.group_id, COALESCE(g.name, ''), c
 	c.created_at, c.updated_at,
 	(SELECT COUNT(*) FROM channel_streams cs WHERE cs.channel_id = c.id),
 	(SELECT COUNT(*) FROM channel_streams cs JOIN streams s ON s.id = cs.stream_id WHERE cs.channel_id = c.id AND s.removed_at IS NULL),
-	ca.kind, COALESCE(ca.locked, ''), ca.event_id, COALESCE(ca.feed, ''), ca.starts_at, ca.active_from, ca.active_until`
+	ca.kind, COALESCE(ca.locked, ''), ca.event_id, COALESCE(ca.feed, ''), ca.starts_at, ca.active_from, ca.active_until,
+	COALESCE((SELECT CASE WHEN l.abbreviation <> '' THEN l.abbreviation ELSE l.name END
+		FROM sports_events e JOIN sports_leagues l ON l.id = e.league_id WHERE e.id = ca.event_id), ''),
+	c.stream_order`
 
 const channelFrom = ` FROM channels c LEFT JOIN channel_groups g ON g.id = c.group_id
 	LEFT JOIN channel_auto ca ON ca.channel_id = c.id`
@@ -145,13 +205,17 @@ func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
 		eventID  sql.NullInt64
 		feed     string
 		times    [3]sql.NullTime
+		league   string
 	)
 	err := row.Scan(&c.ID, &c.Name, &num, &groupID, &c.GroupName, &c.LogoURL, &c.TvgID, &c.Enabled, &ruleID,
 		&c.CreatedAt, &c.UpdatedAt, &c.StreamCount, &c.ActiveStreamCount,
-		&autoKind, &locked, &eventID, &feed, &times[0], &times[1], &times[2])
+		&autoKind, &locked, &eventID, &feed, &times[0], &times[1], &times[2], &league, &c.StreamOrder)
 	if autoKind.Valid {
 		a := &AutoInfo{Kind: autoKind.String, Locked: splitLocks(locked), EventID: int64Ptr(eventID), Feed: feed,
-			StartsAt: timePtr(times[0]), ActiveFrom: timePtr(times[1]), ActiveUntil: timePtr(times[2]), Active: true}
+			StartsAt: timePtr(times[0]), ActiveFrom: timePtr(times[1]), ActiveUntil: timePtr(times[2]), Active: true, League: league}
+		if a.Kind == "event" && a.League == "" {
+			a.League = sports.SeriesOf(c.Name)
+		}
 		c.Auto = a
 	}
 	if num.Valid {
@@ -240,8 +304,8 @@ func int64Ptr(v sql.NullInt64) *int64 {
 	return &v.Int64
 }
 
-// List returns a page of channels ordered by number, then name.
-func (st *Store) List(ctx context.Context, f Filter) ([]Channel, int, error) {
+// baseWhere is List's filter without states: group and search.
+func baseWhere(f Filter) ([]string, []any) {
 	var (
 		where []string
 		args  []any
@@ -261,6 +325,50 @@ func (st *Store) List(ctx context.Context, f Filter) ([]Channel, int, error) {
 			WHERE cs.channel_id = c.id AND (LOWER(s.name) LIKE ? OR LOWER(s.group_title) LIKE ?))`); cond != "" {
 		where = append(where, cond)
 		args = append(args, a...)
+	}
+	return where, args
+}
+
+// CountStates counts the channels List would return for each state, with
+// the same group and search.
+func (st *Store) CountStates(ctx context.Context, f Filter) (StateCounts, error) {
+	var out StateCounts
+	where, args := baseWhere(f)
+	cond := ""
+	if len(where) > 0 {
+		cond = " WHERE " + strings.Join(where, " AND ")
+	}
+	now := st.now().UTC()
+	live, _, _ := stateCond(StateLive)
+	up, _, _ := stateCond(StateUpcoming)
+	ended, _, _ := stateCond(StateEnded)
+	reg, _, _ := stateCond(StateRegular)
+	q := `SELECT COALESCE(SUM(CASE WHEN ` + live + ` THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN ` + up + ` THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN ` + ended + ` THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN ` + reg + ` THEN 1 ELSE 0 END), 0)` + channelFrom + cond
+	all := append([]any{now, now, now, now}, args...)
+	err := st.db.QueryRowContext(ctx, q, all...).Scan(&out.Live, &out.Upcoming, &out.Ended, &out.Regular)
+	return out, err
+}
+
+// List returns a page of channels ordered by number, then name.
+func (st *Store) List(ctx context.Context, f Filter) ([]Channel, int, error) {
+	where, args := baseWhere(f)
+	if len(f.States) > 0 {
+		now := st.now().UTC()
+		var ors []string
+		for _, state := range f.States {
+			c, n, err := stateCond(state)
+			if err != nil {
+				return nil, 0, err
+			}
+			ors = append(ors, c)
+			for range n {
+				args = append(args, now)
+			}
+		}
+		where = append(where, "("+strings.Join(ors, " OR ")+")")
 	}
 	cond := ""
 	if len(where) > 0 {
@@ -321,7 +429,79 @@ func (st *Store) Get(ctx context.Context, id int64) (Channel, error) {
 		cs.Stream, cs.Priority = s, prio
 		c.Streams = append(c.Streams, cs)
 	}
-	return c, rows.Err()
+	if err := rows.Err(); err != nil {
+		return c, err
+	}
+	_ = rows.Close()
+	if st.Health != nil && len(c.Streams) > 0 {
+		ids := make([]int64, len(c.Streams))
+		for i, cs := range c.Streams {
+			ids[i] = cs.ID
+		}
+		rank, err := st.Health.Rank(ctx, id, ids)
+		if err != nil {
+			return c, err
+		}
+		for pos, i := range rank.Order {
+			cs := &c.Streams[i]
+			h := rank.Health[cs.ID]
+			cs.Pinned, cs.FailoverRank, cs.Health = rank.Pinned[cs.ID], pos+1, &h
+		}
+	} else if len(c.Streams) > 0 {
+		pins, err := pinnedStreams(ctx, st.db, id)
+		if err != nil {
+			return c, err
+		}
+		for i := range c.Streams {
+			c.Streams[i].Pinned = pins[c.Streams[i].ID]
+		}
+	}
+	return c, nil
+}
+
+func pinnedStreams(ctx context.Context, q queryer, channelID int64) (map[int64]bool, error) {
+	rows, err := q.QueryContext(ctx, `SELECT stream_id FROM channel_stream_pins WHERE channel_id = ?`, channelID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// setPins replaces a channel's pinned streams; each must be linked to it.
+func setPins(ctx context.Context, tx *sql.Tx, channelID int64, ids []int64) error {
+	seen := map[int64]bool{}
+	for _, sid := range ids {
+		if seen[sid] {
+			return invalid("pinned stream %d is listed twice", sid)
+		}
+		seen[sid] = true
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM channel_streams WHERE channel_id = ? AND stream_id = ?`,
+			channelID, sid).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			return invalid("pinned stream %d is not one of this channel's streams", sid)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM channel_stream_pins WHERE channel_id = ?`, channelID); err != nil {
+		return err
+	}
+	for _, sid := range ids {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO channel_stream_pins (channel_id, stream_id) VALUES (?, ?)`, channelID, sid); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // scanStreamWithPriority scans providers.StreamColumns plus a priority.
@@ -347,7 +527,7 @@ func (st *Store) Create(ctx context.Context, in Input) (Channel, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	c := Channel{Enabled: true}
+	c := Channel{Enabled: true, StreamOrder: health.OrderHealth}
 	if err := applyInput(&c, in); err != nil {
 		return Channel{}, err
 	}
@@ -364,8 +544,8 @@ func (st *Store) Create(ctx context.Context, in Input) (Channel, error) {
 		return Channel{}, err
 	}
 	now := st.now().UTC()
-	res, err := tx.ExecContext(ctx, `INSERT INTO channels (name, number, group_id, logo_url, tvg_id, enabled, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, c.Name, c.Number, c.GroupID, c.LogoURL, c.TvgID, c.Enabled, now, now)
+	res, err := tx.ExecContext(ctx, `INSERT INTO channels (name, number, group_id, logo_url, tvg_id, enabled, stream_order, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, c.Name, c.Number, c.GroupID, c.LogoURL, c.TvgID, c.Enabled, c.StreamOrder, now, now)
 	if err != nil {
 		return Channel{}, err
 	}
@@ -375,6 +555,11 @@ func (st *Store) Create(ctx context.Context, in Input) (Channel, error) {
 	}
 	if in.StreamIDs != nil {
 		if err := setStreams(ctx, tx, id, nil, *in.StreamIDs); err != nil {
+			return Channel{}, err
+		}
+	}
+	if in.PinnedStreamIDs != nil {
+		if err := setPins(ctx, tx, id, *in.PinnedStreamIDs); err != nil {
 			return Channel{}, err
 		}
 	}
@@ -436,13 +621,19 @@ func (st *Store) Update(ctx context.Context, id int64, in Input) (Channel, error
 			return c, err
 		}
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE channels SET name = ?, number = ?, group_id = ?, logo_url = ?, tvg_id = ?, enabled = ?, updated_at = ?
-		WHERE id = ?`, c.Name, c.Number, c.GroupID, c.LogoURL, c.TvgID, c.Enabled, st.now().UTC(), id)
+	_, err = tx.ExecContext(ctx, `UPDATE channels SET name = ?, number = ?, group_id = ?, logo_url = ?, tvg_id = ?, enabled = ?,
+		stream_order = ?, updated_at = ? WHERE id = ?`, c.Name, c.Number, c.GroupID, c.LogoURL, c.TvgID, c.Enabled, c.StreamOrder,
+		st.now().UTC(), id)
 	if err != nil {
 		return c, err
 	}
 	if in.StreamIDs != nil {
 		if err := setStreams(ctx, tx, id, c.RuleID, *in.StreamIDs); err != nil {
+			return c, err
+		}
+	}
+	if in.PinnedStreamIDs != nil {
+		if err := setPins(ctx, tx, id, *in.PinnedStreamIDs); err != nil {
 			return c, err
 		}
 	}
@@ -497,6 +688,12 @@ func applyInput(c *Channel, in Input) error {
 	}
 	if in.Enabled != nil {
 		c.Enabled = *in.Enabled
+	}
+	if in.StreamOrder != nil {
+		if o := *in.StreamOrder; o != health.OrderHealth && o != health.OrderManual {
+			return invalid("stream_order must be health or manual")
+		}
+		c.StreamOrder = *in.StreamOrder
 	}
 	return nil
 }
@@ -611,6 +808,18 @@ func setStreams(ctx context.Context, tx *sql.Tx, channelID int64, ruleID *int64,
 	if _, err := tx.ExecContext(ctx, `DELETE FROM channel_streams WHERE channel_id = ?`, channelID); err != nil {
 		return err
 	}
+	// Pins of streams the user removed go with them.
+	pins, err := pinnedStreams(ctx, tx, channelID)
+	if err != nil {
+		return err
+	}
+	for sid := range pins {
+		if !want[sid] {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM channel_stream_pins WHERE channel_id = ? AND stream_id = ?`, channelID, sid); err != nil {
+				return err
+			}
+		}
+	}
 	for i, sid := range ids {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO channel_streams (channel_id, stream_id, priority) VALUES (?, ?, ?)`, channelID, sid, i); err != nil {
 			return err
@@ -701,7 +910,8 @@ func (st *Store) Bulk(ctx context.Context, b BulkAction) (BulkResult, error) {
 		}
 	case "update":
 		s := b.Set
-		if s.Name != nil || s.Number != nil || s.TvgID != nil || s.StreamIDs != nil || s.Unlock != nil {
+		if s.Name != nil || s.Number != nil || s.TvgID != nil || s.StreamIDs != nil || s.Unlock != nil ||
+			s.StreamOrder != nil || s.PinnedStreamIDs != nil {
 			return BulkResult{}, invalid("bulk update can only set group_id, logo_url and enabled")
 		}
 		if s.GroupID == nil && s.LogoURL == nil && s.Enabled == nil {

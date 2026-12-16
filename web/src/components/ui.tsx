@@ -193,7 +193,9 @@ export function Logo({ src, name }: { src: string; name: string }) {
       alt=""
       loading="lazy"
       referrerPolicy="no-referrer"
-      className="h-7 w-10 shrink-0 rounded-md bg-panel-hover object-contain"
+      // A light halo keeps dark logos (dark purple, navy, black) visible on
+      // the black theme without washing out white ones.
+      className="h-7 w-10 shrink-0 rounded-md bg-[#3a3a42] object-contain p-0.5 [filter:drop-shadow(0_0_1px_rgba(255,255,255,0.9))_drop-shadow(0_0_3px_rgba(255,255,255,0.35))]"
       onError={(e) => (e.currentTarget.style.visibility = "hidden")}
     />
   );
@@ -258,6 +260,57 @@ export function Toggle<T>({ options, value, onChange }: { options: { v: T; label
           {o.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** Chip is a pill-shaped filter toggle (league chips, state filters). */
+export function Chip({ on, onClick, title, children }: { on: boolean; onClick: () => void; title?: string; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={on}
+      title={title}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium transition-colors ${
+        on ? "border-accent-line bg-accent-soft text-accent-fg" : "border-border text-fg hover:border-accent-line"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** SectionToggle is the header of a collapsible section: chevron, label, count and extras. */
+export function SectionToggle({
+  open,
+  onToggle,
+  label,
+  count,
+  children,
+  actions,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  label: ReactNode;
+  count?: number;
+  children?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1 py-1 text-left text-sm font-medium text-strong hover:bg-panel-hover"
+      >
+        <span className={`inline-block w-3 shrink-0 text-muted transition-transform ${open ? "rotate-90" : ""}`}>›</span>
+        <span className="truncate">{label}</span>
+        {count !== undefined && <span className="text-xs font-normal tabular-nums text-muted">{count}</span>}
+        {children}
+      </button>
+      {actions && <div className="flex flex-wrap items-center gap-1.5">{actions}</div>}
     </div>
   );
 }

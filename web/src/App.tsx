@@ -19,6 +19,7 @@ import RulesPage from "./pages/Rules";
 import SearchPage from "./pages/Search";
 import SportsPage from "./pages/Sports";
 import SystemPage from "./pages/System";
+import StreamHealthPage from "./pages/StreamHealth";
 import ApiDocsPage from "./pages/ApiDocs";
 import UsersPage from "./pages/Users";
 import WatchPage, { StreamWatchPage } from "./pages/Watch";
@@ -27,6 +28,7 @@ import FixPage from "./pages/Fix";
 import HomePage from "./pages/Home";
 import TeamsPage from "./pages/Teams";
 import CalendarPage from "./pages/Calendar";
+import UpdatesPage from "./pages/Updates";
 
 export default function App() {
   const status = useAuthStatus();
@@ -69,6 +71,7 @@ function AppRoutes() {
         <Route path="watch/stream/:id" element={<StreamWatchPage />} />
         <Route path="account" element={<AccountPage />} />
         <Route path="dashboard" element={<AdminOnly><DashboardPage /></AdminOnly>} />
+        <Route path="stream-health" element={<AdminOnly><StreamHealthPage /></AdminOnly>} />
         <Route path="channels" element={<AdminOnly><ChannelsPage /></AdminOnly>} />
         <Route path="auto" element={<AdminOnly><AutoChannelsPage /></AdminOnly>} />
         <Route path="fix" element={<AdminOnly><FixPage /></AdminOnly>} />
@@ -79,6 +82,7 @@ function AppRoutes() {
         <Route path="users" element={<AdminOnly><UsersPage /></AdminOnly>} />
         <Route path="notifications" element={<AdminOnly><NotificationsPage /></AdminOnly>} />
         <Route path="system" element={<AdminOnly><SystemPage /></AdminOnly>} />
+        <Route path="system/updates" element={<AdminOnly><UpdatesPage /></AdminOnly>} />
         <Route path="api-docs" element={<ApiDocsPage />} />
         <Route path="*" element={<Placeholder title="Not found" text="This page does not exist." />} />
       </Route>

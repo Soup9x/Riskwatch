@@ -65,9 +65,12 @@ export function startLabel(e: SportsEvent, timeZone?: string): string {
 
 const HOUR = 3_600_000;
 
+/** staleLive: hours past the estimated end after which a "live" status is not trusted (missed update). */
+const STALE_LIVE = 3 * HOUR;
+
 /** isLive: the source says it is on, or it has started and should not be over yet. */
 export function isLive(e: SportsEvent, now: Date = new Date()): boolean {
-  if (e.status === "live") return true;
+  if (e.status === "live") return now.getTime() < new Date(e.estimated_end).getTime() + STALE_LIVE;
   if (e.status !== "scheduled" || e.time_tbd) return false;
   const t = now.getTime();
   return new Date(e.start_at).getTime() <= t && t < new Date(e.estimated_end).getTime();
@@ -76,7 +79,7 @@ export function isLive(e: SportsEvent, now: Date = new Date()): boolean {
 /** isOver: finished, called off, or past its (estimated) end. */
 export function isOver(e: SportsEvent, now: Date = new Date()): boolean {
   if (e.status === "final" || e.status === "canceled" || e.status === "postponed") return true;
-  if (e.status === "live") return false;
+  if (e.status === "live") return now.getTime() >= new Date(e.estimated_end).getTime() + STALE_LIVE;
   return now.getTime() >= new Date(e.estimated_end).getTime();
 }
 

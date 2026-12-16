@@ -1,0 +1,84 @@
+{
+ "leagues": [
+  {
+   "id": "46",
+   "name": "Sample Basketball League",
+   "abbreviation": "SBL",
+   "logos": [
+    {
+     "href": "https://example.test/sbl.png"
+    }
+   ]
+  }
+ ],
+ "events": [
+  {
+   "id": "9001",
+   "date": "2026-12-16T00:00Z",
+   "name": "Away Hawks at Home Owls",
+   "shortName": "AWH @ HMO",
+   "season": {
+    "year": 2027
+   },
+   "status": {
+    "type": {
+     "name": "STATUS_FINAL",
+     "state": "post",
+     "completed": true,
+     "detail": "Final",
+     "shortDetail": "Final"
+    }
+   },
+   "competitions": [
+    {
+     "id": "9001",
+     "date": "2026-12-16T00:00Z",
+     "timeValid": true,
+     "venue": {
+      "fullName": "Sample Arena",
+      "address": {
+       "city": "Sampleton",
+       "state": "ST",
+       "country": "USA"
+      }
+     },
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "id": "1",
+        "displayName": "Home Owls",
+        "shortDisplayName": "Owls",
+        "abbreviation": "HMO",
+        "location": "Home",
+        "color": "112233",
+        "logo": "https://example.test/owls.png"
+       },
+       "score": "101"
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "id": "2",
+        "displayName": "Away Hawks",
+        "shortDisplayName": "Hawks",
+        "abbreviation": "AWH",
+        "location": "Away"
+       },
+       "score": "99"
+      }
+     ],
+     "status": {
+      "type": {
+       "name": "STATUS_FINAL",
+       "state": "post",
+       "completed": true,
+       "detail": "Final",
+       "shortDetail": "Final"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

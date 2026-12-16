@@ -18,11 +18,13 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/channels"
 	"github.com/Soup9x/Riskwatch/internal/epg"
 	"github.com/Soup9x/Riskwatch/internal/events"
+	"github.com/Soup9x/Riskwatch/internal/health"
 	"github.com/Soup9x/Riskwatch/internal/notify"
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/sports"
 	"github.com/Soup9x/Riskwatch/internal/stream"
 	"github.com/Soup9x/Riskwatch/internal/transcode"
+	"github.com/Soup9x/Riskwatch/internal/updater"
 )
 
 // Options are the dependencies of the HTTP server.
@@ -46,6 +48,9 @@ type Options struct {
 	Sports *sports.Service
 	// Auto runs automatic channels (M5). Nil makes those routes answer 503.
 	Auto *auto.Service
+	// Health holds stream reliability scores. Nil makes /stream-health
+	// answer 503.
+	Health *health.Store
 	// Events receives sign-in and user events and feeds the dashboard.
 	Events *events.Bus
 	// Notify sends admin notifications (M7). Nil makes its routes answer 503.
@@ -54,6 +59,9 @@ type Options struct {
 	// store makes /transcode answer 503 and apps get original streams.
 	FFmpeg    transcode.Info
 	Transcode *transcode.Store
+	// Updater reaches the host updater for updates from the web UI. Nil
+	// makes /system/update report that updates are unavailable.
+	Updater *updater.Service
 	// BaseURL overrides the scheme and host used in output URLs.
 	BaseURL string
 	// TrustedProxies may set forwarding headers.
@@ -70,12 +78,14 @@ type server struct {
 	epg            *epg.Service
 	auth           *auth.Store
 	streams        *stream.Manager
+	health         *health.Store
 	events         *events.Bus
 	notify         *notify.Service
 	ffmpeg         transcode.Info
 	transcode      *transcode.Store
 	sports         *sports.Service
 	auto           *auto.Service
+	updater        *updater.Service
 	baseURL        string
 	trustedProxies []netip.Prefix
 	loginLimit     *auth.Limiter
@@ -98,7 +108,7 @@ func New(opts Options) http.Handler {
 		now = time.Now
 	}
 	s := &server{log: opts.Logger, db: opts.DB, providers: opts.Providers, channels: opts.Channels, epg: opts.EPG,
-		auth: opts.Auth, streams: opts.Streams, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, auto: opts.Auto, baseURL: opts.BaseURL, trustedProxies: opts.TrustedProxies,
+		auth: opts.Auth, streams: opts.Streams, health: opts.Health, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, auto: opts.Auto, updater: opts.Updater, baseURL: opts.BaseURL, trustedProxies: opts.TrustedProxies,
 		started: now(), now: now}
 	s.loginLimit, s.tokenLimit = newLimiters(now)
 
@@ -152,6 +162,7 @@ func (s *server) routesV1(r chi.Router) {
 			r.Post("/me/api-keys", s.handleCreateAPIKey)
 			r.Delete("/me/api-keys/{id}", s.handleDeleteAPIKey)
 			r.With(s.requireCatalog).Post("/watch/plan", s.handleWatchPlan)
+			r.With(s.requireNotify).Group(s.routesMyNotify)
 
 			r.Group(func(r chi.Router) {
 				r.Use(requireAdmin)
@@ -164,6 +175,10 @@ func (s *server) routesV1(r chi.Router) {
 				r.Get("/dashboard", s.handleDashboard)
 				r.Delete("/dashboard/viewers/{id}", s.handleKickViewer)
 				r.With(s.requireNotify).Group(s.routesNotify)
+				r.Get("/system/update", s.handleUpdateStatus)
+				r.Post("/system/update", s.handleStartUpdate)
+				r.Post("/system/update/check", s.handleCheckUpdate)
+				r.Get("/system/update/log", s.handleUpdateLog)
 			})
 
 			r.Group(func(r chi.Router) {
@@ -179,6 +194,8 @@ func (s *server) routesV1(r chi.Router) {
 					r.Get("/providers/{id}/refreshes", s.handleListRefreshes)
 					r.Get("/providers/{id}/groups", s.handleProviderGroups)
 					r.Get("/streams", s.handleListStreams)
+					r.Get("/stream-health", s.handleListStreamHealth)
+					r.Delete("/stream-health/{id}", s.handleResetStreamHealth)
 				})
 				r.Get("/search", s.handleSearch)
 
@@ -243,6 +260,7 @@ func (s *server) routesV1(r chi.Router) {
 				r.Patch("/auto/sources/{id}", s.handleUpdateAutoSource)
 				r.Delete("/auto/sources/{id}", s.handleDeleteAutoSource)
 				r.Get("/auto/sources/{id}/preview", s.handlePreviewAutoSource)
+				r.Post("/auto/sources/preview", s.handlePreviewAutoSourceDraft)
 				r.Get("/auto/settings", s.handleGetAutoSettings)
 				r.Patch("/auto/settings", s.handleUpdateAutoSettings)
 				r.Get("/auto/status", s.handleAutoStatus)
@@ -250,6 +268,7 @@ func (s *server) routesV1(r chi.Router) {
 				r.Get("/auto/issues", s.handleListAutoIssues)
 				r.Post("/auto/issues/{id}/dismiss", s.handleDismissAutoIssue)
 				r.Post("/auto/issues/link-suggested", s.handleLinkSuggested)
+				r.Post("/auto/issues/bulk", s.handleBulkAutoIssues)
 				r.Get("/auto/ignored", s.handleListAutoIgnored)
 				r.Delete("/auto/ignored", s.handleRestoreAutoIgnored)
 				r.Get("/streams/{id}/event-candidates", s.handleStreamEventCandidates)

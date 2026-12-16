@@ -1,10 +1,11 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { Link } from "react-router";
+import { useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router";
 import { useLeagues, useMySports, useSportsEvents, useUpdateMySports } from "../api/queries";
 import type { SportsEvent } from "../api/types";
-import { EventCard, EventRow, NoLeagues } from "../components/sports";
-import { useOpenEvent, useSpoilerFree } from "../lib/sportsHooks";
-import { Empty, ErrorText, PageHeader, Toggle } from "../components/ui";
+import { EventCard, EventRow, GameLayout, NoLeagues } from "../components/sports";
+import { useDetailsPane, useOpenGame, useSpoilerFree } from "../lib/sportsHooks";
+import { useWide } from "../lib/useWide";
+import { Chip, Empty, ErrorText, PageHeader, Toggle } from "../components/ui";
 import { dayLabel, groupByDay, groupByLeague, homeSections, hourBuckets, isFollowed, isWatchable, leagueCounts, leagueLabel } from "../lib/sports";
 import { useMinute } from "../lib/useMinute";
 
@@ -38,11 +39,24 @@ function savedView(): View {
  * of today and the next days, with where to watch each.
  */
 export default function HomePage() {
+  // The details pane lives around the page so the page's links open it.
+  return (
+    <GameLayout>
+      <LiveEvents />
+    </GameLayout>
+  );
+}
+
+function LiveEvents() {
   const leagues = useLeagues();
   const mine = useMySports();
   const spoilerFree = useSpoilerFree();
   const update = useUpdateMySports();
-  const open = useOpenEvent();
+  const open = useOpenGame();
+  const wide = useWide();
+  const [pane, setPane] = useDetailsPane();
+  const [params] = useSearchParams();
+  const selected = Number(params.get("game")) || null;
   const [onlyMine, setOnlyMine] = useState(savedMine);
   const [view, setViewState] = useState(savedView);
   const setView = (patch: Partial<View>) =>
@@ -85,7 +99,15 @@ export default function HomePage() {
   const toggleLeague = (l: string) => setView({ leagues: picked.includes(l) ? picked.filter((x) => x !== l) : [...picked, l] });
   const toggleCollapsed = (key: string) =>
     setView({ collapsed: view.collapsed.includes(key) ? view.collapsed.filter((x) => x !== key) : [...view.collapsed, key] });
-  const listProps = { spoilerFree, onOpen: open, byLeague: view.byLeague, followed: followedFn, collapsed: view.collapsed, onToggle: toggleCollapsed };
+  const listProps = {
+    spoilerFree,
+    onOpen: open,
+    byLeague: view.byLeague,
+    followed: followedFn,
+    collapsed: view.collapsed,
+    onToggle: toggleCollapsed,
+    selected,
+  };
   const nextDays = useMemo(() => groupByDay(s.next), [s.next]);
 
   const setMine = (v: boolean) => {
@@ -98,7 +120,7 @@ export default function HomePage() {
   };
 
   return (
-    <section className="flex flex-col gap-8">
+    <section className="@container flex flex-col gap-8">
       <PageHeader
         title="Live Events"
         subtitle="What's on now and next, and where to watch it. Times are in your time zone."
@@ -112,6 +134,16 @@ export default function HomePage() {
                 ]}
                 value={onlyMine && hasFollows}
                 onChange={setMine}
+              />
+            )}
+            {wide && (
+              <Toggle
+                options={[
+                  { v: true, label: "Details beside" },
+                  { v: false, label: "In a window" },
+                ]}
+                value={pane}
+                onChange={setPane}
               />
             )}
             <button
@@ -176,8 +208,8 @@ export default function HomePage() {
             )}
             <Timeline buckets={buckets} />
           </div>
-          <Cards title="Live now" events={s.live} spoilerFree={spoilerFree} onOpen={open} live empty="Nothing is on right now." />
-          <Cards title="Starting soon" events={s.soon} spoilerFree={spoilerFree} onOpen={open} empty="Nothing starts in the next 3 hours." />
+          <Cards title="Live now" events={s.live} spoilerFree={spoilerFree} onOpen={open} selected={selected} live empty="Nothing is on right now." />
+          <Cards title="Starting soon" events={s.soon} spoilerFree={spoilerFree} onOpen={open} selected={selected} empty="Nothing starts in the next 3 hours." />
           {s.today.length > 0 && <List id="today" title="Later today" events={s.today} {...listProps} />}
           {nextDays.map((g) => (
             <List key={g.day} id={g.day} title={dayLabel(g.day, now)} events={g.events} {...listProps} />
@@ -202,6 +234,7 @@ function Cards({
   events,
   spoilerFree,
   onOpen,
+  selected,
   live,
   empty,
 }: {
@@ -209,6 +242,7 @@ function Cards({
   events: SportsEvent[];
   spoilerFree: boolean;
   onOpen: (id: number) => void;
+  selected: number | null;
   live?: boolean;
   empty: string;
 }) {
@@ -222,9 +256,9 @@ function Cards({
       {events.length === 0 ? (
         <p className="text-sm text-muted">{empty}</p>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[2200px]:grid-cols-5">
+        <div className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3 @[96rem]:grid-cols-4 @[128rem]:grid-cols-5 @[160rem]:grid-cols-6">
           {events.map((e) => (
-            <div key={e.id} id={`ev-${e.id}`} className="scroll-mt-4">
+            <div key={e.id} id={`ev-${e.id}`} className={`scroll-mt-4 ${e.id === selected ? "rounded-2xl ring-2 ring-accent-line" : ""}`}>
               <EventCard e={e} spoilerFree={spoilerFree} onOpen={onOpen} />
             </div>
           ))}
@@ -244,6 +278,7 @@ function List({
   followed,
   collapsed,
   onToggle,
+  selected,
 }: {
   id: string;
   title: string;
@@ -254,11 +289,22 @@ function List({
   followed: (e: SportsEvent) => boolean;
   collapsed: string[];
   onToggle: (key: string) => void;
+  selected: number | null;
 }) {
-  const rows = (list: SportsEvent[]) => (
-    <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-panel">
+  // Rows flow into columns when the page is wide (an ultrawide monitor),
+  // filling down each column first so time order still reads top to bottom.
+  const rows = (list: SportsEvent[], columns: boolean) => (
+    <div
+      className={`overflow-hidden rounded-2xl border border-border bg-panel ${
+        columns && list.length > 6 ? "gap-0 @[90rem]:columns-2 @[140rem]:columns-3 [column-rule:1px_solid_var(--color-border)]" : ""
+      }`}
+    >
       {list.map((e) => (
-        <div key={e.id} id={`ev-${e.id}`} className="scroll-mt-4">
+        <div
+          key={e.id}
+          id={`ev-${e.id}`}
+          className={`scroll-mt-4 break-inside-avoid border-b border-border last:border-b-0 ${e.id === selected ? "bg-accent-soft" : ""}`}
+        >
           <EventRow e={e} spoilerFree={spoilerFree} onOpen={onOpen} />
         </div>
       ))}
@@ -270,9 +316,9 @@ function List({
         {title} <span className="font-normal normal-case">· {events.length}</span>
       </h2>
       {!byLeague ? (
-        rows(events)
+        rows(events, true)
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className="grid items-start gap-x-4 gap-y-2 @[90rem]:grid-cols-2 @[140rem]:grid-cols-3">
           {groupByLeague(events, followed).map((g) => {
             // Collapsed leagues are remembered by name, for every day.
             const shut = collapsed.includes(g.label);
@@ -289,7 +335,7 @@ function List({
                   <span className="text-xs font-normal text-muted">{g.events.length}</span>
                   {g.followed && <span className="text-xs text-accent-fg">★ your teams</span>}
                 </button>
-                {!shut && rows(g.events)}
+                {!shut && rows(g.events, false)}
               </div>
             );
           })}
@@ -305,22 +351,6 @@ function Stat({ label, value, live }: { label: string; value: number; live?: boo
       <span className={`font-display text-2xl font-bold tabular-nums ${live && value > 0 ? "text-live" : "text-strong"}`}>{value}</span>
       <span className="text-xs uppercase tracking-wide text-muted">{label}</span>
     </div>
-  );
-}
-
-function Chip({ on, onClick, title, children }: { on: boolean; onClick: () => void; title?: string; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={on}
-      title={title}
-      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium transition-colors ${
-        on ? "border-accent-line bg-accent-soft text-accent-fg" : "border-border text-fg hover:border-accent-line"
-      }`}
-    >
-      {children}
-    </button>
   );
 }
 
