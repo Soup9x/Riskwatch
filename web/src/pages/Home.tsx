@@ -1,14 +1,15 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useLeagues, useMySports, useSportsEvents, useUpdateMySports } from "../api/queries";
 import type { SportsEvent } from "../api/types";
 import { EventCard, EventRow, NoLeagues } from "../components/sports";
 import { useOpenEvent, useSpoilerFree } from "../lib/sportsHooks";
 import { Empty, ErrorText, PageHeader, Toggle } from "../components/ui";
-import { dayLabel, groupByDay, homeSections, isFollowed } from "../lib/sports";
+import { dayLabel, groupByDay, groupByLeague, homeSections, hourBuckets, isFollowed, isWatchable, leagueCounts, leagueLabel } from "../lib/sports";
 import { useMinute } from "../lib/useMinute";
 
 const ONLY_MINE_KEY = "riskwatch.home.mine";
+const VIEW_KEY = "riskwatch.home.view";
 const HOUR = 3_600_000;
 
 function savedMine(): boolean {
@@ -16,6 +17,18 @@ function savedMine(): boolean {
     return localStorage.getItem(ONLY_MINE_KEY) === "1";
   } catch {
     return false;
+  }
+}
+
+/** The page's filters, remembered between visits. */
+type View = { leagues: string[]; watchable: boolean; byLeague: boolean; collapsed: string[] };
+
+function savedView(): View {
+  const def: View = { leagues: [], watchable: false, byLeague: false, collapsed: [] };
+  try {
+    return { ...def, ...(JSON.parse(localStorage.getItem(VIEW_KEY) ?? "{}") as Partial<View>) };
+  } catch {
+    return def;
   }
 }
 
@@ -31,6 +44,17 @@ export default function HomePage() {
   const update = useUpdateMySports();
   const open = useOpenEvent();
   const [onlyMine, setOnlyMine] = useState(savedMine);
+  const [view, setViewState] = useState(savedView);
+  const setView = (patch: Partial<View>) =>
+    setViewState((v) => {
+      const next = { ...v, ...patch };
+      try {
+        localStorage.setItem(VIEW_KEY, JSON.stringify(next));
+      } catch {
+        // not remembered
+      }
+      return next;
+    });
   const now = useMinute();
   // The window moves by the hour so the query key (and cache) stays stable.
   const hour = Math.floor(now.getTime() / HOUR) * HOUR;
@@ -39,11 +63,29 @@ export default function HomePage() {
 
   const follows = mine.data;
   const hasFollows = !!follows && follows.teams.length + follows.leagues.length > 0;
-  const filtered = useMemo(() => {
-    const all = events.data?.items ?? [];
-    return onlyMine && hasFollows ? all.filter((e) => isFollowed(e, follows)) : all;
-  }, [events.data, onlyMine, hasFollows, follows]);
+  // Mine and watchable first: the league chips count what is left after them.
+  const base = useMemo(() => {
+    let all = events.data?.items ?? [];
+    if (onlyMine && hasFollows) all = all.filter((e) => isFollowed(e, follows));
+    if (view.watchable) all = all.filter(isWatchable);
+    return all;
+  }, [events.data, onlyMine, hasFollows, follows, view.watchable]);
+  const upcoming = useMemo(() => {
+    const s = homeSections(base, now);
+    return [...s.live, ...s.soon, ...s.today, ...s.next];
+  }, [base, now]);
+  const chips = useMemo(() => leagueCounts(upcoming), [upcoming]);
+  // A remembered league that has nothing now doesn't hide everything else.
+  const picked = view.leagues.filter((l) => chips.some((c) => c.label === l));
+  const filtered = useMemo(() => (picked.length > 0 ? base.filter((e) => picked.includes(leagueLabel(e))) : base), [base, picked]);
   const s = useMemo(() => homeSections(filtered, now), [filtered, now]);
+  const withinHour = s.soon.filter((e) => new Date(e.start_at).getTime() - now.getTime() <= HOUR).length;
+  const buckets = useMemo(() => hourBuckets(filtered, now, 24), [filtered, now]);
+  const followedFn = (e: SportsEvent) => isFollowed(e, follows);
+  const toggleLeague = (l: string) => setView({ leagues: picked.includes(l) ? picked.filter((x) => x !== l) : [...picked, l] });
+  const toggleCollapsed = (key: string) =>
+    setView({ collapsed: view.collapsed.includes(key) ? view.collapsed.filter((x) => x !== key) : [...view.collapsed, key] });
+  const listProps = { spoilerFree, onOpen: open, byLeague: view.byLeague, followed: followedFn, collapsed: view.collapsed, onToggle: toggleCollapsed };
   const nextDays = useMemo(() => groupByDay(s.next), [s.next]);
 
   const setMine = (v: boolean) => {
@@ -100,15 +142,50 @@ export default function HomePage() {
 
       {events.data && leagues.data?.length !== 0 && (
         <>
+          <div className="flex flex-col gap-4 rounded-2xl border border-border bg-panel p-4">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              <Stat label="Live now" value={s.live.length} live />
+              <Stat label="Within the hour" value={withinHour} />
+              <Stat label="Later today" value={s.soon.length - withinHour + s.today.length} />
+              <Stat label="Next days" value={s.next.length} />
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                <Chip on={view.watchable} onClick={() => setView({ watchable: !view.watchable })} title="Hide games no channel or feed carries">
+                  Watchable only
+                </Chip>
+                <Toggle
+                  options={[
+                    { v: false, label: "By time" },
+                    { v: true, label: "By league" },
+                  ]}
+                  value={view.byLeague}
+                  onChange={(v) => setView({ byLeague: v })}
+                />
+              </div>
+            </div>
+            {chips.length > 1 && (
+              <div className="flex flex-wrap gap-1.5">
+                <Chip on={picked.length === 0} onClick={() => setView({ leagues: [] })}>
+                  All <span className="text-muted">{upcoming.length}</span>
+                </Chip>
+                {chips.map((c) => (
+                  <Chip key={c.label} on={picked.includes(c.label)} onClick={() => toggleLeague(c.label)}>
+                    {c.label} <span className="text-muted">{c.count}</span>
+                  </Chip>
+                ))}
+              </div>
+            )}
+            <Timeline buckets={buckets} />
+          </div>
           <Cards title="Live now" events={s.live} spoilerFree={spoilerFree} onOpen={open} live empty="Nothing is on right now." />
           <Cards title="Starting soon" events={s.soon} spoilerFree={spoilerFree} onOpen={open} empty="Nothing starts in the next 3 hours." />
-          {s.today.length > 0 && <List title="Later today" events={s.today} spoilerFree={spoilerFree} onOpen={open} />}
+          {s.today.length > 0 && <List id="today" title="Later today" events={s.today} {...listProps} />}
           {nextDays.map((g) => (
-            <List key={g.day} title={dayLabel(g.day, now)} events={g.events} spoilerFree={spoilerFree} onOpen={open} />
+            <List key={g.day} id={g.day} title={dayLabel(g.day, now)} events={g.events} {...listProps} />
           ))}
           {s.live.length + s.soon.length + s.today.length + s.next.length === 0 && (
             <Empty>
-              Nothing scheduled in the next two days{onlyMine && hasFollows ? " for your teams" : ""}.{" "}
+              Nothing scheduled in the next two days{onlyMine && hasFollows ? " for your teams" : ""}
+              {view.watchable || picked.length > 0 ? " with these filters" : ""}.{" "}
               <Link to="/calendar" className="underline">
                 Open the calendar
               </Link>
@@ -147,7 +224,9 @@ function Cards({
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 min-[2200px]:grid-cols-5">
           {events.map((e) => (
-            <EventCard key={e.id} e={e} spoilerFree={spoilerFree} onOpen={onOpen} />
+            <div key={e.id} id={`ev-${e.id}`} className="scroll-mt-4">
+              <EventCard e={e} spoilerFree={spoilerFree} onOpen={onOpen} />
+            </div>
           ))}
         </div>
       )}
@@ -155,15 +234,121 @@ function Cards({
   );
 }
 
-function List({ title, events, spoilerFree, onOpen }: { title: string; events: SportsEvent[]; spoilerFree: boolean; onOpen: (id: number) => void }) {
+function List({
+  id,
+  title,
+  events,
+  spoilerFree,
+  onOpen,
+  byLeague,
+  followed,
+  collapsed,
+  onToggle,
+}: {
+  id: string;
+  title: string;
+  events: SportsEvent[];
+  spoilerFree: boolean;
+  onOpen: (id: number) => void;
+  byLeague: boolean;
+  followed: (e: SportsEvent) => boolean;
+  collapsed: string[];
+  onToggle: (key: string) => void;
+}) {
+  const rows = (list: SportsEvent[]) => (
+    <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-panel">
+      {list.map((e) => (
+        <div key={e.id} id={`ev-${e.id}`} className="scroll-mt-4">
+          <EventRow e={e} spoilerFree={spoilerFree} onOpen={onOpen} />
+        </div>
+      ))}
+    </div>
+  );
   return (
     <div>
-      <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">{title}</h2>
-      <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-panel">
-        {events.map((e) => (
-          <EventRow key={e.id} e={e} spoilerFree={spoilerFree} onOpen={onOpen} />
-        ))}
-      </div>
+      <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+        {title} <span className="font-normal normal-case">· {events.length}</span>
+      </h2>
+      {!byLeague ? (
+        rows(events)
+      ) : (
+        <div className="flex flex-col gap-2">
+          {groupByLeague(events, followed).map((g) => {
+            // Collapsed leagues are remembered by name, for every day.
+            const shut = collapsed.includes(g.label);
+            return (
+              <div key={`${id}-${g.label}`}>
+                <button
+                  type="button"
+                  onClick={() => onToggle(g.label)}
+                  aria-expanded={!shut}
+                  className="mb-1 flex w-full items-center gap-2 rounded-lg px-1 py-1 text-left text-sm font-medium text-strong hover:bg-panel-hover"
+                >
+                  <span className={`inline-block w-3 text-muted transition-transform ${shut ? "" : "rotate-90"}`}>›</span>
+                  {g.label}
+                  <span className="text-xs font-normal text-muted">{g.events.length}</span>
+                  {g.followed && <span className="text-xs text-accent-fg">★ your teams</span>}
+                </button>
+                {!shut && rows(g.events)}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Stat({ label, value, live }: { label: string; value: number; live?: boolean }) {
+  return (
+    <div className="flex items-baseline gap-2">
+      <span className={`font-display text-2xl font-bold tabular-nums ${live && value > 0 ? "text-live" : "text-strong"}`}>{value}</span>
+      <span className="text-xs uppercase tracking-wide text-muted">{label}</span>
+    </div>
+  );
+}
+
+function Chip({ on, onClick, title, children }: { on: boolean; onClick: () => void; title?: string; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={on}
+      title={title}
+      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium transition-colors ${
+        on ? "border-accent-line bg-accent-soft text-accent-fg" : "border-border text-fg hover:border-accent-line"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Timeline: games starting in each of the next 24 hours; a bar jumps to that hour's first game. */
+function Timeline({ buckets }: { buckets: { start: Date; count: number; firstId: number | null }[] }) {
+  const max = Math.max(1, ...buckets.map((b) => b.count));
+  if (buckets.every((b) => b.count === 0)) return null;
+  return (
+    <div className="flex h-16 items-end gap-0.5" aria-label="Games starting per hour, next 24 hours">
+      {buckets.map((b, i) => {
+        const label = b.start.toLocaleTimeString(undefined, { hour: "numeric" });
+        return (
+          <button
+            key={b.start.getTime()}
+            type="button"
+            disabled={b.firstId === null}
+            onClick={() => b.firstId !== null && document.getElementById(`ev-${b.firstId}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+            title={`${label}: ${b.count} game${b.count === 1 ? "" : "s"}`}
+            className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1 disabled:cursor-default"
+          >
+            <span
+              className={`w-full rounded-t ${b.count > 0 ? (i === 0 ? "bg-live/70" : "bg-accent/70 group-hover:bg-accent") : "bg-border/40"}`}
+              style={{ height: `${b.count > 0 ? Math.max(12, (b.count / max) * 100) : 4}%` }}
+            />
+            <span className={`text-[10px] tabular-nums text-muted ${i % 3 === 0 ? "" : "invisible"}`}>{label}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

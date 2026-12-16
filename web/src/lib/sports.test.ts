@@ -7,7 +7,11 @@ import {
   eventSubtitle,
   eventTitle,
   groupByDay,
+  groupByLeague,
   homeSections,
+  hourBuckets,
+  isWatchable,
+  leagueCounts,
   isFollowed,
   isLive,
   isOver,
@@ -172,5 +176,36 @@ describe("M6 helpers", () => {
     const mon = monthGrid(2026, 11, 1);
     expect(mon[0]![0]).toBe("2026-11-30");
     expect(monthGrid(2027, 1, 0).flat().includes("2027-02-28")).toBe(true);
+  });
+});
+
+describe("Live Events grouping", () => {
+  const now = new Date("2026-12-16T18:20:00Z");
+  const end = { estimated_end: "2026-12-17T03:00:00Z" };
+  const list = [
+    ev({ ...end, id: 1, league_abbreviation: "NBA", start_at: "2026-12-16T18:00:00Z", status: "live" }),
+    ev({ ...end, id: 2, league_abbreviation: "NHL", start_at: "2026-12-16T19:00:00Z" }),
+    ev({ ...end, id: 3, league_abbreviation: "NBA", start_at: "2026-12-16T19:30:00Z", channels: [{ channel_id: 9 } as unknown as SportsEvent["channels"][number]] }),
+    ev({ ...end, id: 4, league_abbreviation: "", league_name: "AHL", start_at: "2026-12-16T21:00:00Z", time_tbd: true }),
+  ];
+  it("counts leagues, most first", () => {
+    expect(leagueCounts(list)).toEqual([
+      { label: "NBA", count: 2 },
+      { label: "AHL", count: 1 },
+      { label: "NHL", count: 1 },
+    ]);
+  });
+  it("groups by league with followed leagues first, keeping time order", () => {
+    const g = groupByLeague(list, (e) => e.id === 2);
+    expect(g.map((x) => x.label)).toEqual(["NHL", "NBA", "AHL"]);
+    expect(g[1]!.events.map((e) => e.id)).toEqual([1, 3]);
+  });
+  it("knows watchable games", () => {
+    expect(list.filter(isWatchable).map((e) => e.id)).toEqual([3]);
+  });
+  it("buckets starts by hour, live in the first, TBD left out", () => {
+    const b = hourBuckets(list, now, 4);
+    expect(b.map((x) => x.count)).toEqual([1, 2, 0, 0]);
+    expect(b[1]!.firstId).toBe(2);
   });
 });
