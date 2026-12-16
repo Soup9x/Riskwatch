@@ -310,6 +310,41 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/StreamPage" }
+  /stream-health:
+    get:
+      operationId: listStreamHealth
+      tags: [providers]
+      summary: Reliability of streams that have played
+      description: >
+        The proxy records every upstream connection: time to the first byte,
+        failures to start, stalls, drops and reconnects. Counts decay with a
+        3-day half-life, so they describe recent behaviour. Only streams with
+        a history are listed, worst first unless sort=best.
+      parameters:
+        - name: provider_id
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [worst, best], default: worst }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: A page of rated streams.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StreamHealthPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /stream-health/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      operationId: resetStreamHealth
+      tags: [providers]
+      summary: Forget a stream's history (it starts again unrated)
+      responses:
+        "204": { description: Reset. }
   /search:
     get:
       operationId: search
@@ -2216,12 +2251,58 @@ components:
       allOf:
         - $ref: "#/components/schemas/Stream"
         - type: object
-          required: [priority]
+          required: [priority, pinned, failover_rank, health]
           properties:
-            priority: { type: integer, description: 0 is tried first. }
+            priority: { type: integer, description: Listed position; 0 is first. }
+            pinned: { type: boolean, description: Tried before every unpinned stream. }
+            failover_rank:
+              type: integer
+              description: 1-based position the proxy tries this stream in (0 when scores are unavailable).
+            health:
+              oneOf:
+                - $ref: "#/components/schemas/HealthSummary"
+                - type: "null"
+    HealthSummary:
+      type: object
+      description: >
+        A stream's recent reliability. Counts are decayed (3-day half-life).
+        score is 0-100; a stream with no history is unrated at 75.
+      required: [score, rated, attempts, failures, stalls, drops, reconnects, play_hours, avg_startup_seconds,
+        last_problem, last_problem_at, last_played_at]
+      properties:
+        score: { type: number }
+        rated: { type: boolean }
+        attempts: { type: number }
+        failures: { type: number, description: Attempts that never delivered data. }
+        stalls: { type: number }
+        drops: { type: number }
+        reconnects: { type: number }
+        play_hours: { type: number }
+        avg_startup_seconds: { type: [number, "null"] }
+        last_problem: { type: string, enum: ["", failed, stall, drop] }
+        last_problem_at: { type: [string, "null"], format: date-time }
+        last_played_at: { type: [string, "null"], format: date-time }
+    StreamHealth:
+      type: object
+      required: [stream_id, stream_name, group_title, provider_id, provider_name, removed, channels, health]
+      properties:
+        stream_id: { type: integer, format: int64 }
+        stream_name: { type: string }
+        group_title: { type: string }
+        provider_id: { type: integer, format: int64 }
+        provider_name: { type: string }
+        removed: { type: boolean }
+        channels: { type: integer, description: Channels that list the stream. }
+        health: { $ref: "#/components/schemas/HealthSummary" }
+    StreamHealthPage:
+      type: object
+      required: [items, total]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/StreamHealth" } }
+        total: { type: integer }
     Channel:
       type: object
-      required: [id, name, number, group_id, group_name, logo_url, tvg_id, enabled, rule_id, stream_count, active_stream_count, created_at, updated_at]
+      required: [id, name, number, group_id, group_name, logo_url, tvg_id, enabled, rule_id, stream_count, active_stream_count, stream_order, created_at, updated_at]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
@@ -2234,6 +2315,13 @@ components:
         rule_id: { type: [integer, "null"], format: int64, description: The sync rule that created it. }
         stream_count: { type: integer }
         active_stream_count: { type: integer, description: Streams the provider still lists. }
+        stream_order:
+          type: string
+          enum: [health, manual]
+          description: >
+            Failover order: health tries pinned streams, then the most reliable
+            (streams within 10 points keep their listed order); manual tries
+            pinned streams, then as listed.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         auto:
@@ -2264,6 +2352,13 @@ components:
         stream_ids:
           type: array
           description: Streams in priority order (replaces the current list).
+          items: { type: integer, format: int64 }
+        stream_order: { type: string, enum: [health, manual] }
+        pinned_stream_ids:
+          type: array
+          description: >
+            Replaces the pinned streams; each must be linked to the channel.
+            Pins and stream_order don't lock an automatic channel's streams.
           items: { type: integer, format: int64 }
         unlock:
           type: array

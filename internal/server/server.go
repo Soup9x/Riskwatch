@@ -18,6 +18,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/channels"
 	"github.com/Soup9x/Riskwatch/internal/epg"
 	"github.com/Soup9x/Riskwatch/internal/events"
+	"github.com/Soup9x/Riskwatch/internal/health"
 	"github.com/Soup9x/Riskwatch/internal/notify"
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/sports"
@@ -46,6 +47,9 @@ type Options struct {
 	Sports *sports.Service
 	// Auto runs automatic channels (M5). Nil makes those routes answer 503.
 	Auto *auto.Service
+	// Health holds stream reliability scores. Nil makes /stream-health
+	// answer 503.
+	Health *health.Store
 	// Events receives sign-in and user events and feeds the dashboard.
 	Events *events.Bus
 	// Notify sends admin notifications (M7). Nil makes its routes answer 503.
@@ -70,6 +74,7 @@ type server struct {
 	epg            *epg.Service
 	auth           *auth.Store
 	streams        *stream.Manager
+	health         *health.Store
 	events         *events.Bus
 	notify         *notify.Service
 	ffmpeg         transcode.Info
@@ -98,7 +103,7 @@ func New(opts Options) http.Handler {
 		now = time.Now
 	}
 	s := &server{log: opts.Logger, db: opts.DB, providers: opts.Providers, channels: opts.Channels, epg: opts.EPG,
-		auth: opts.Auth, streams: opts.Streams, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, auto: opts.Auto, baseURL: opts.BaseURL, trustedProxies: opts.TrustedProxies,
+		auth: opts.Auth, streams: opts.Streams, health: opts.Health, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, auto: opts.Auto, baseURL: opts.BaseURL, trustedProxies: opts.TrustedProxies,
 		started: now(), now: now}
 	s.loginLimit, s.tokenLimit = newLimiters(now)
 
@@ -178,6 +183,8 @@ func (s *server) routesV1(r chi.Router) {
 					r.Get("/providers/{id}/refreshes", s.handleListRefreshes)
 					r.Get("/providers/{id}/groups", s.handleProviderGroups)
 					r.Get("/streams", s.handleListStreams)
+					r.Get("/stream-health", s.handleListStreamHealth)
+					r.Delete("/stream-health/{id}", s.handleResetStreamHealth)
 				})
 				r.Get("/search", s.handleSearch)
 

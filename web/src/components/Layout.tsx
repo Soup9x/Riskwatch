@@ -54,6 +54,7 @@ const sections: Section[] = [
     admin: true,
     items: [
       { to: "/dashboard", label: "Dashboard" },
+      { to: "/stream-health", label: "Stream health" },
       { to: "/users", label: "Users" },
       { to: "/notifications", label: "Notifications" },
       { to: "/system", label: "System" },

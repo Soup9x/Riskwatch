@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/Soup9x/Riskwatch/internal/events"
+	"github.com/Soup9x/Riskwatch/internal/health"
 	"github.com/Soup9x/Riskwatch/internal/transcode"
 )
 
@@ -90,9 +91,15 @@ type Options struct {
 	// MaxTranscodes limits concurrent FFmpeg processes; it is read on every
 	// new transcode so settings apply at once. Nil or <= 0 means unlimited.
 	MaxTranscodes func() int
+	// Health receives every upstream attempt for reliability scores (nil
+	// records nothing). Record must not block.
+	Health Recorder
 	// Command starts FFmpeg (tests replace it).
 	Command func(ctx context.Context, path string, args []string) *exec.Cmd
 }
+
+// Recorder receives upstream attempts (see package health).
+type Recorder interface{ Record(health.Attempt) }
 
 // relayKey identifies a relay: a channel, transcoded or not.
 type relayKey struct {
@@ -540,23 +547,41 @@ func (r *relay) run(sources []Source) error {
 		src := sources[j]
 		began := m.opt.Now()
 		body, err := m.openUpstream(r.ctx, src)
-		var n int64
+		var p pumped
 		if err == nil {
-			n, err = r.pump(body)
+			p, err = r.pump(body)
 		}
 		m.mu.Lock()
 		m.releaseLocked(r)
 		m.mu.Unlock()
+		ended := m.opt.Now()
+		att := health.Attempt{StreamID: src.StreamID, At: ended}
+		if p.n > 0 {
+			att.Startup, att.Played = p.first.Sub(began), ended.Sub(p.first)
+		}
 		if r.ctx.Err() != nil {
+			att.End = health.Stopped
+			m.record(att)
 			return ErrStopped
 		}
+		switch {
+		case p.n == 0:
+			att.End = health.Failed
+		case p.stalled:
+			att.End = health.Stall
+		default:
+			att.End = health.Drop
+		}
 		lastErr = err
-		if n > 0 && m.opt.Now().Sub(began) >= healthyAfter {
+		if p.n > 0 && ended.Sub(began) >= healthyAfter {
 			// It played for a while: reconnect to the same stream first.
+			att.Reconnect = true
+			m.record(att)
 			failures = 0
 			m.log.Info("stream upstream ended; reconnecting", "channel_id", r.channelID, "provider_id", src.ProviderID, "err", errString(err))
 			continue
 		}
+		m.record(att)
 		failures++
 		idx = (j + 1) % len(sources)
 		m.log.Warn("stream upstream failed", "channel_id", r.channelID, "stream_id", src.StreamID, "provider_id", src.ProviderID, "err", errString(err))
@@ -573,6 +598,12 @@ func (r *relay) run(sources []Source) error {
 	}
 }
 
+func (m *Manager) record(a health.Attempt) {
+	if m.opt.Health != nil {
+		m.opt.Health.Record(a)
+	}
+}
+
 func errString(err error) string {
 	if err == nil {
 		return ""
@@ -580,28 +611,42 @@ func errString(err error) string {
 	return err.Error()
 }
 
+// pumped is what one upstream connection delivered.
+type pumped struct {
+	n       int64
+	first   time.Time // when the first byte arrived
+	stalled bool      // closed by the stall timer
+}
+
 // pump copies upstream into the ring until it ends, stalls or is stopped.
-func (r *relay) pump(body io.ReadCloser) (int64, error) {
-	stall := time.AfterFunc(r.m.opt.StallTimeout, func() { _ = body.Close() })
+func (r *relay) pump(body io.ReadCloser) (pumped, error) {
+	var (
+		p       pumped
+		stalled atomic.Bool
+	)
+	stall := time.AfterFunc(r.m.opt.StallTimeout, func() { stalled.Store(true); _ = body.Close() })
 	defer stall.Stop()
 	defer func() { _ = body.Close() }()
 	stop := context.AfterFunc(r.ctx, func() { _ = body.Close() })
 	defer stop()
-	var total int64
 	for {
 		buf := make([]byte, r.m.opt.ChunkSize)
 		n, err := io.ReadAtLeast(body, buf, min(4096, len(buf)))
 		if n > 0 {
 			stall.Reset(r.m.opt.StallTimeout)
+			if p.n == 0 {
+				p.first = r.m.opt.Now()
+			}
 			r.append(buf[:n])
-			total += int64(n)
+			p.n += int64(n)
 			r.bytesIn.Add(int64(n))
 		}
 		if err != nil {
+			p.stalled = stalled.Load()
 			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-				return total, errors.New("upstream ended")
+				return p, errors.New("upstream ended")
 			}
-			return total, err
+			return p, err
 		}
 	}
 }
