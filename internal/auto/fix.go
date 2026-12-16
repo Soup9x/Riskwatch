@@ -103,6 +103,12 @@ type Issue struct {
 	FirstSeenAt  time.Time  `json:"first_seen_at"`
 	LastSeenAt   time.Time  `json:"last_seen_at"`
 	AlertedAt    *time.Time `json:"alerted_at"`
+	// StreamGroup is the provider's group of the stream, if any.
+	StreamGroup string `json:"stream_group"`
+	// League is the series the stream name (or its group, or its best
+	// candidate) points to, such as "NFL" or "NCAAF"; empty when unknown.
+	// The Fix screen groups issues by it.
+	League string `json:"league"`
 	// Candidates are the closest scheduled events (stream issues only).
 	Candidates []Match `json:"candidates"`
 }
@@ -130,7 +136,7 @@ func (st *Store) ListIssues(ctx context.Context, kind string, withDismissed bool
 		return nil, sum, err
 	}
 	q := `SELECT i.id, i.kind, i.message, i.stream_id, COALESCE(s.name, ''), COALESCE(p.name, ''), i.channel_id,
-		COALESCE(c.name, ''), i.dismissed, i.first_seen_at, i.last_seen_at, i.alerted_at
+		COALESCE(c.name, ''), i.dismissed, i.first_seen_at, i.last_seen_at, i.alerted_at, COALESCE(s.group_title, '')
 		FROM auto_issues i LEFT JOIN streams s ON s.id = i.stream_id LEFT JOIN providers p ON p.id = s.provider_id
 		LEFT JOIN channels c ON c.id = i.channel_id WHERE 1 = 1`
 	var args []any
@@ -158,7 +164,7 @@ func (st *Store) ListIssues(ctx context.Context, kind string, withDismissed bool
 			alerted          sql.NullTime
 		)
 		if err := rows.Scan(&is.ID, &is.Kind, &is.Message, &streamID, &is.StreamName, &is.ProviderName, &chanID,
-			&is.ChannelName, &is.Dismissed, &is.FirstSeenAt, &is.LastSeenAt, &alerted); err != nil {
+			&is.ChannelName, &is.Dismissed, &is.FirstSeenAt, &is.LastSeenAt, &alerted, &is.StreamGroup); err != nil {
 			return nil, sum, err
 		}
 		if streamID.Valid {

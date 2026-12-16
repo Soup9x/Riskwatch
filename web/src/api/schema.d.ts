@@ -1370,6 +1370,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auto/sources/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dry-run unsaved source settings (the Add/Edit form)
+         * @description Plans with the given settings as if saved and enabled, every other source as it is, and shows what happens to each stream. Nothing is written. source_id names the source being edited; without it the settings are a new source (claiming after sources of the same order).
+         */
+        post: operations["previewAutoSourceDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auto/settings": {
         parameters: {
             query?: never;
@@ -1472,6 +1492,26 @@ export interface paths {
          * @description For each open "no matching event" or "weak match" issue, links the stream to its best scheduled event when that suggestion's confidence reaches min_confidence (default 0.6), as if picked on the Fix screen, then runs automatic channels once. The rest are left for you.
          */
         post: operations["linkSuggestedAutoIssues"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auto/issues/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss, restore or mark "not an event" many issues at once
+         * @description Used by the Fix screen's per-league actions. not_event marks each issue's stream as not an event (issues without a stream, and no-guide issues, are skipped) and then runs automatic channels once.
+         */
+        post: operations["bulkAutoIssues"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1706,6 +1746,14 @@ export interface components {
         ChannelPage: {
             items: components["schemas"]["Channel"][];
             total: number;
+            states?: components["schemas"]["ChannelStateCounts"];
+        };
+        /** @description Channels per state, with ?counts=true. */
+        ChannelStateCounts: {
+            live: number;
+            upcoming: number;
+            ended: number;
+            regular: number;
         };
         ChannelInput: {
             name?: string;
@@ -2698,6 +2746,10 @@ export interface components {
             last_seen_at: string;
             /** Format: date-time */
             alerted_at: string | null;
+            /** @description The provider's group of the stream. */
+            stream_group: string;
+            /** @description Series the stream name, its group or its best candidate points to (NFL, NCAAF, F1…); empty when unknown. */
+            league: string;
             candidates: components["schemas"]["AutoMatch"][];
         };
         AutoIssueSummary: {
@@ -2729,6 +2781,8 @@ export interface components {
             active_until: string | null;
             /** @description False outside an event channel's window (not in outputs). */
             active: boolean;
+            /** @description An event channel's league (abbreviation, else name), or the series its name starts with; empty for regular channels. */
+            league: string;
         };
         EventGuide: {
             title: string;
@@ -3198,6 +3252,10 @@ export interface operations {
                 ungrouped?: boolean;
                 /** @description Search words; all must match, in any order, ignoring punctuation. */
                 q?: components["parameters"]["Query"];
+                /** @description Only channels in these states (comma-separated or repeated): live, upcoming and ended automatic event channels, and regular (every channel that isn't an automatic event channel). Empty keeps all. */
+                state?: ("live" | "upcoming" | "ended" | "regular")[];
+                /** @description Also count channels per state (same group and search, any state). */
+                counts?: boolean;
                 limit?: number;
                 offset?: components["parameters"]["Offset"];
             };
@@ -3216,6 +3274,7 @@ export interface operations {
                     "application/json": components["schemas"]["ChannelPage"];
                 };
             };
+            400: components["responses"]["BadRequest"];
         };
     };
     createChannel: {
@@ -5366,6 +5425,37 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    previewAutoSourceDraft: {
+        parameters: {
+            query?: {
+                source_id?: number;
+                /** @description Only streams of this kind. */
+                kind?: "placeholder" | "event" | "alternate" | "camera" | "regular" | "team" | "ignored";
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoSourceInput"];
+            };
+        };
+        responses: {
+            /** @description The dry run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoPreview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     getAutoSettings: {
         parameters: {
             query?: never;
@@ -5535,6 +5625,38 @@ export interface operations {
                     };
                 };
             };
+        };
+    };
+    bulkAutoIssues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: number[];
+                    /** @enum {string} */
+                    action: "dismiss" | "restore" | "not_event";
+                };
+            };
+        };
+        responses: {
+            /** @description How many were changed and skipped. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        updated: number;
+                        skipped: number;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
         };
     };
     listAutoIgnored: {

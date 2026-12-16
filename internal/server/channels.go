@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/Soup9x/Riskwatch/internal/channels"
@@ -17,12 +18,35 @@ func (s *server) handleListChannels(w http.ResponseWriter, r *http.Request) {
 		Limit:     queryInt(r, "limit"),
 		Offset:    queryInt(r, "offset"),
 	}
+	for _, v := range r.URL.Query()["state"] {
+		for part := range strings.SplitSeq(v, ",") {
+			if part = strings.TrimSpace(part); part != "" {
+				f.States = append(f.States, part)
+			}
+		}
+	}
 	items, total, err := s.channels.List(r.Context(), f)
 	if err != nil {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, page[channels.Channel]{Items: items, Total: total})
+	resp := channelPage{Items: items, Total: total}
+	if queryBool(r, "counts") {
+		c, err := s.channels.CountStates(r.Context(), f)
+		if err != nil {
+			s.writeDomainError(w, r, err)
+			return
+		}
+		resp.States = &c
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// channelPage is a page of channels, with per-state counts when asked.
+type channelPage struct {
+	Items  []channels.Channel    `json:"items"`
+	Total  int                   `json:"total"`
+	States *channels.StateCounts `json:"states,omitempty"`
 }
 
 func (s *server) handleCreateChannel(w http.ResponseWriter, r *http.Request) {

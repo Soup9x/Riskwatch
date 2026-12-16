@@ -806,6 +806,74 @@ func (s *Service) Preview(ctx context.Context, sourceID int64, kind string, limi
 	if err != nil {
 		return Preview{}, err
 	}
+	return previewOf(pl, sourceID, kind, limit), nil
+}
+
+// draftSourceID stands for an unsaved source in a draft preview.
+const draftSourceID = -1
+
+// PreviewDraft previews unsaved settings: a new source (sourceID 0) or an
+// edit of a saved one, planned with every other source as it is, and
+// treated as enabled. Nothing is written.
+func (s *Service) PreviewDraft(ctx context.Context, sourceID int64, in SourceInput, kind string, limit int) (Preview, error) {
+	all, err := s.Store.ListSources(ctx)
+	if err != nil {
+		return Preview{}, err
+	}
+	var draft Source
+	rest := make([]Source, 0, len(all)+1)
+	if sourceID != 0 {
+		found := false
+		for _, src := range all {
+			if src.ID == sourceID {
+				draft, found = src, true
+				continue
+			}
+			rest = append(rest, src)
+		}
+		if !found {
+			return Preview{}, fmt.Errorf("source %d: %w", sourceID, ErrNotFound)
+		}
+	} else {
+		draft = Source{TimeZone: DefaultTimeZone, RegularChannels: true, EventChannels: true, GroupMode: GroupLeague}
+		rest = append(rest, all...)
+	}
+	if in.Name == nil || strings.TrimSpace(*in.Name) == "" {
+		// A preview doesn't need a name yet.
+		name := draft.Name
+		if name == "" {
+			name = "Preview"
+		}
+		in.Name = &name
+	}
+	if err := s.Store.applyInput(ctx, &draft, in); err != nil {
+		return Preview{}, err
+	}
+	if sourceID == 0 {
+		draft.ID = draftSourceID
+	}
+	draft.Enabled = true
+	// Keep claim order: sort order, then id (a new source would come last
+	// among equal sort orders).
+	pos := len(rest)
+	for i, src := range rest {
+		if src.SortOrder > draft.SortOrder || (src.SortOrder == draft.SortOrder && sourceID != 0 && src.ID > sourceID) {
+			pos = i
+			break
+		}
+	}
+	list := append(rest[:pos:pos], append([]Source{draft}, rest[pos:]...)...)
+	s.mu.Lock()
+	pl, err := s.buildPlanFor(ctx, list)
+	s.mu.Unlock()
+	if err != nil {
+		return Preview{}, err
+	}
+	return previewOf(pl, draft.ID, kind, limit), nil
+}
+
+// previewOf lists what a plan does with one source's streams.
+func previewOf(pl *plan, sourceID int64, kind string, limit int) Preview {
 	pl.sortStreams()
 	if limit <= 0 || limit > 1000 {
 		limit = 300
@@ -839,7 +907,7 @@ func (s *Service) Preview(ctx context.Context, sourceID int64, kind string, limi
 		out.Items = append(out.Items, pi)
 	}
 	out.Channels = len(chans)
-	return out, nil
+	return out
 }
 
 // Candidates returns the scheduled events closest to a stream's name, for
@@ -959,6 +1027,7 @@ func (s *Service) Issues(ctx context.Context, kind string, withDismissed bool) (
 				list[i].Candidates = c
 			}
 		}
+		list[i].League = issueLeague(list[i], m.now)
 	}
 	return list, sum, nil
 }

@@ -85,6 +85,21 @@ func (s *server) handleDeleteAutoSource(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// handlePreviewAutoSourceDraft previews unsaved source settings (the
+// Add/Edit form): ?source_id= names the source being edited, none is a new one.
+func (s *server) handlePreviewAutoSourceDraft(w http.ResponseWriter, r *http.Request) {
+	var in auto.SourceInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	p, err := s.auto.PreviewDraft(r.Context(), queryInt64(r, "source_id"), in, r.URL.Query().Get("kind"), queryInt(r, "limit"))
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
 func (s *server) handlePreviewAutoSource(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
 	if !ok {
@@ -162,6 +177,25 @@ func (s *server) handleLinkSuggested(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.auto.LinkSuggested(r.Context(), in.MinConfidence)
+	if err != nil {
+		s.writeDomainError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// handleBulkAutoIssues dismisses, restores or marks "not an event" many
+// Fix screen issues at once (one league group), running automatic channels
+// once at the end.
+func (s *server) handleBulkAutoIssues(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		IDs    []int64 `json:"ids"`
+		Action string  `json:"action"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	res, err := s.auto.BulkIssues(r.Context(), in.IDs, in.Action)
 	if err != nil {
 		s.writeDomainError(w, r, err)
 		return
