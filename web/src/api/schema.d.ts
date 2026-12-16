@@ -1170,6 +1170,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sports/thesportsdb/leagues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find TheSportsDB leagues by name
+         * @description Catalog leagues first, then TheSportsDB's list of every league (cached for a day; up to 50 results). TheSportsDB's free key lists only about ten leagues, so `limited` is true and a personal key (RISKWATCH_THESPORTSDB_API_KEY) is needed to search them all.
+         */
+        get: operations["searchTheSportsDBLeagues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sports/parse": {
         parameters: {
             query?: never;
@@ -4925,6 +4945,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SportsCatalogItem"][];
+                };
+            };
+        };
+    };
+    searchTheSportsDBLeagues: {
+        parameters: {
+            query?: {
+                /** @description Words to match in the name */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching leagues. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["SportsCatalogItem"][];
+                        limited: boolean;
+                    };
                 };
             };
         };

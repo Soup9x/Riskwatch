@@ -27,6 +27,8 @@ type TheSportsDB struct {
 	BaseURL string
 	APIKey  string
 	HTTP    *http.Client
+
+	cache tsdbLeagueCache // all_leagues.php, for the league search
 }
 
 // flexString accepts a JSON string, number or null.

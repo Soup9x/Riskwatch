@@ -8,8 +8,10 @@ import {
   useProviders,
   useRefreshLeague,
   useSaveLeague,
+  useSearchTSDBLeagues,
   useSportsCatalog,
 } from "../api/queries";
+import { useDebounced } from "../lib/useDebounced";
 import type { League, LeagueInput, NamePreview, SportsKind, SportsSource } from "../api/types";
 import { Badge, Button, Checkbox, Modal, Empty, ErrorText, Field, Input, Logo, PageHeader, Select } from "../components/ui";
 import { formatDateTime, relativeTime } from "../lib/time";
@@ -155,6 +157,10 @@ function LeagueForm({ league, onClose }: { league: League | null; onClose: () =>
   const [interval, setRefreshEvery] = useState(league?.refresh_interval_minutes ?? 60);
   const [enabled, setEnabled] = useState(league?.enabled ?? true);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [picked, setPicked] = useState(false);
+  const [leagueQ, setLeagueQ] = useState("");
+  const leagueQuery = useDebounced(leagueQ.trim());
+  const tsdb = useSearchTSDBLeagues(leagueQuery, isNew && source === "thesportsdb");
   const known = catalog.data?.filter((c) => c.source === source) ?? [];
 
   const pick = (key: string) => {
@@ -164,6 +170,13 @@ function LeagueForm({ league, onClose }: { league: League | null; onClose: () =>
       setName(c.name);
       setKind(c.kind);
     }
+    setPicked(!!c);
+  };
+  const pickFound = (c: { source_key: string; name: string; kind: SportsKind }) => {
+    setSourceKey(c.source_key);
+    setName(c.name);
+    setKind(c.kind);
+    setPicked(true);
   };
 
   const submit = (e: FormEvent) => {
@@ -180,7 +193,8 @@ function LeagueForm({ league, onClose }: { league: League | null; onClose: () =>
       if (source !== "provider") input.source_key = sourceKey;
     }
     // New ESPN/TheSportsDB leagues take their kind from the catalog or slug.
-    if (!isNew || source === "provider") input.kind = kind;
+    // A league picked from TheSportsDB search has a kind guessed from its sport.
+    if (!isNew || source === "provider" || (source === "thesportsdb" && picked)) input.kind = kind;
     if (source === "provider") {
       input.provider_id = providerId;
       input.group_filter = groupFilter;
@@ -208,7 +222,38 @@ function LeagueForm({ league, onClose }: { league: League | null; onClose: () =>
         )}
         {isNew && source !== "provider" && (
           <>
-            {known.length > 0 && (
+            {source === "thesportsdb" && (
+              <Field
+                label="Find a league"
+                hint={
+                  tsdb.data?.limited
+                    ? "TheSportsDB's free key lists only a few leagues beyond these. Set RISKWATCH_THESPORTSDB_API_KEY to a personal key to search them all."
+                    : undefined
+                }
+              >
+                <Input value={leagueQ} onChange={(e) => setLeagueQ(e.target.value)} type="search" placeholder="AHL, Liga MX, darts, KHL…" />
+                <ul className="mt-2 max-h-56 overflow-y-auto rounded-xl border border-border bg-field">
+                  {tsdb.data?.items.map((c) => (
+                    <li key={c.source_key}>
+                      <button
+                        type="button"
+                        onClick={() => pickFound(c)}
+                        className={`flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-sm hover:bg-panel ${
+                          c.source_key === sourceKey ? "bg-accent-soft text-accent-fg" : "text-strong"
+                        }`}
+                      >
+                        <span className="truncate">{c.name}</span>
+                        <span className="shrink-0 text-xs text-muted">
+                          {c.sport} · {c.source_key}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                  {tsdb.data?.items.length === 0 && <li className="px-3 py-2 text-sm text-muted">No leagues match.</li>}
+                </ul>
+              </Field>
+            )}
+            {source === "espn" && known.length > 0 && (
               <Field label="Popular">
                 <Select value={known.some((c) => c.source_key === sourceKey) ? sourceKey : ""} onChange={(e) => pick(e.target.value)}>
                   <option value="">Choose, or type below…</option>
@@ -224,7 +269,13 @@ function LeagueForm({ league, onClose }: { league: League | null; onClose: () =>
               label={source === "espn" ? "ESPN league slug" : "TheSportsDB league id"}
               hint={source === "espn" ? "<sport>/<league>, e.g. basketball/nba, soccer/eng.1, racing/f1" : "The number in the league's thesportsdb.com address, e.g. 4486 for Formula 2"}
             >
-              <Input value={sourceKey} onChange={(e) => setSourceKey(e.target.value)} required placeholder={source === "espn" ? "basketball/nba" : "4486"} />
+              <Input
+                value={sourceKey}
+                onChange={(e) => {
+                  setSourceKey(e.target.value);
+                  setPicked(false);
+                }}
+                required placeholder={source === "espn" ? "basketball/nba" : "4486"} />
             </Field>
           </>
         )}

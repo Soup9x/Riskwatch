@@ -1518,6 +1518,31 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/SportsCatalogItem" }
+  /sports/thesportsdb/leagues:
+    get:
+      operationId: searchTheSportsDBLeagues
+      tags: [sports]
+      summary: Find TheSportsDB leagues by name
+      description: >
+        Catalog leagues first, then TheSportsDB's list of every league
+        (cached for a day; up to 50 results). TheSportsDB's free key lists
+        only about ten leagues, so `limited` is true and a personal key
+        (RISKWATCH_THESPORTSDB_API_KEY) is needed to search them all.
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: Words to match in the name, short name or sport. }
+      responses:
+        "200":
+          description: Matching leagues.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, limited]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/SportsCatalogItem" }
+                  limited: { type: boolean }
   /sports/parse:
     post:
       operationId: parseStreamNames
