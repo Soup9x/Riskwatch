@@ -2,6 +2,7 @@ import { GroupPicker } from "../components/GroupPicker";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import {
+  useLeagues,
   useAutoIgnored,
   useAutoDraftPreview,
   useAutoPreview,
@@ -156,6 +157,7 @@ function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: (
   const [groupExclude, setGroupExclude] = useState(source?.group_exclude ?? "");
   const [nameInclude, setNameInclude] = useState(source?.name_include ?? "");
   const [nameExclude, setNameExclude] = useState(source?.name_exclude ?? "");
+  const [leagueIds, setLeagueIds] = useState<number[]>(source?.leagues ?? []);
   const [timeZone, setTimeZone] = useState(source?.time_zone ?? "America/New_York");
   const [regular, setRegular] = useState(source?.regular_channels ?? false);
   const [eventsOn, setEventsOn] = useState(source?.event_channels ?? true);
@@ -176,6 +178,7 @@ function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: (
       group_exclude: groupExclude,
       name_include: nameInclude,
       name_exclude: nameExclude,
+      leagues: leagueIds,
       time_zone: timeZone,
       regular_channels: regular,
       event_channels: eventsOn,
@@ -221,6 +224,7 @@ function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: (
         <Field label="Skip stream names" hint="Optional pattern, e.g. replay|radio.">
           <Input value={nameExclude} onChange={(e) => setNameExclude(e.target.value)} className="font-mono" />
         </Field>
+        <LeaguePicker value={leagueIds} onChange={setLeagueIds} />
         <Field label="Time zone of times in stream names">
           <Input value={timeZone} onChange={(e) => setTimeZone(e.target.value)} />
         </Field>
@@ -467,5 +471,49 @@ function IgnoredCard() {
         ))}
       </ul>
     </Card>
+  );
+}
+
+/**
+ * LeaguePicker limits a source to games of some leagues. Leagues with the
+ * same name from two data sources show as one chip (the server counts both).
+ */
+function LeaguePicker({ value, onChange }: { value: number[]; onChange: (ids: number[]) => void }) {
+  const leagues = useLeagues();
+  const byName = new Map<string, number[]>();
+  for (const l of leagues.data ?? []) {
+    const ids = byName.get(l.name) ?? [];
+    ids.push(l.id);
+    byName.set(l.name, ids);
+  }
+  const names = [...byName.keys()].sort((a, b) => a.localeCompare(b));
+  const toggle = (ids: number[]) => {
+    const on = ids.some((id) => value.includes(id));
+    onChange(on ? value.filter((id) => !ids.includes(id)) : [...value, ids[0]!]);
+  };
+  return (
+    <Field
+      label="Only games of these leagues"
+      hint="Optional. Pick leagues to keep only their games, e.g. AHL in a streaming service's hockey group that also carries junior games. Other event listings get no channel and no Fix issue. None picked keeps every game."
+    >
+      <div className="flex flex-wrap gap-1.5">
+        {names.length === 0 && <span className="text-xs text-muted">No leagues added yet (Sports leagues page).</span>}
+        {names.map((n) => {
+          const ids = byName.get(n)!;
+          const on = ids.some((id) => value.includes(id));
+          return (
+            <button
+              key={n}
+              type="button"
+              aria-pressed={on}
+              onClick={() => toggle(ids)}
+              className={`rounded-full border px-2.5 py-1 text-xs ${on ? "border-accent bg-accent-soft text-strong" : "border-border text-muted hover:text-strong"}`}
+            >
+              {n}
+            </button>
+          );
+        })}
+      </div>
+    </Field>
   );
 }

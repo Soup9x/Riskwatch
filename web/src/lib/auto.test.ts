@@ -67,7 +67,10 @@ describe("channel states and sections", () => {
   it("knows live, upcoming, ended and regular", () => {
     expect(channelState(ch(1, "a", null), now)).toBe("regular");
     expect(channelState(ch(1, "a", { kind: "regular" }), now)).toBe("regular");
-    expect(channelState(ch(1, "a", {}), now)).toBe("live");
+    // 12:00 is inside the window's lead time, before the 13:00 start.
+    expect(channelState(ch(1, "a", {}), now)).toBe("upcoming");
+    expect(channelState(ch(1, "a", {}), new Date("2026-12-06T13:30:00Z"))).toBe("live");
+    expect(channelState(ch(1, "a", { starts_at: null }), now)).toBe("live");
     expect(channelState(ch(1, "a", {}), new Date("2026-12-06T09:00:00Z"))).toBe("upcoming");
     expect(channelState(ch(1, "a", {}), new Date("2026-12-06T17:00:00Z"))).toBe("ended");
   });
@@ -77,7 +80,7 @@ describe("channel states and sections", () => {
       [
         ch(1, "News", null, "News"),
         ch(2, "NHL: A @ B", { league: "NHL", ...later }),
-        ch(3, "NFL: C @ D", { league: "NFL" }),
+        ch(3, "NFL: C @ D", { league: "NFL", starts_at: "2026-12-06T11:30:00Z" }),
         ch(4, "Sports TV", { kind: "regular", league: "" }, "Sports"),
         ch(5, "NHL: E @ F", { league: "NHL", ...later, starts_at: "2026-12-07T12:00:00Z" }),
       ],

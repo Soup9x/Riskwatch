@@ -127,8 +127,9 @@ http://provider.example.test/live/u/p/15.ts
 		Total  int                   `json:"total"`
 		States *channels.StateCounts `json:"states"`
 	}
-	call(t, viewer, "GET", "/api/v1/channels?state=live,regular&counts=true", "", 200, &states)
-	if states.States == nil || states.States.Live != 1 || states.Total != states.States.Live+states.States.Regular {
+	// The session is about to start: listed already, but upcoming until it starts.
+	call(t, viewer, "GET", "/api/v1/channels?state=upcoming,regular&counts=true", "", 200, &states)
+	if states.States == nil || states.States.Live != 0 || states.States.Upcoming != 1 || states.Total != states.States.Upcoming+states.States.Regular {
 		t.Fatalf("states = %+v", states)
 	}
 	call(t, viewer, "GET", "/api/v1/channels?state=bogus", "", 400, nil)

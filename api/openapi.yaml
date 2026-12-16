@@ -3723,7 +3723,7 @@ components:
     AutoSource:
       type: object
       required: [id, name, enabled, sort_order, provider_id, provider_name, group_include, group_exclude, name_include,
-        name_exclude, time_zone, regular_channels, event_channels, alternate_feeds, group_mode, target_group_id, number_start,
+        name_exclude, leagues, time_zone, regular_channels, event_channels, alternate_feeds, group_mode, target_group_id, number_start,
         channel_count, created_at, updated_at]
       properties:
         id: { type: integer, format: int64 }
@@ -3736,6 +3736,13 @@ components:
         group_exclude: { type: string }
         name_include: { type: string, description: "Case-insensitive pattern; only streams whose names match are used (empty: every name)." }
         name_exclude: { type: string }
+        leagues:
+          type: array
+          items: { type: integer, format: int64 }
+          description: >
+            Keep only games of these leagues (and same-named leagues from another
+            data source). Other event listings get no channel and raise no issue.
+            Empty keeps every game.
         time_zone: { type: string, description: Zone of times embedded in stream names. }
         regular_channels: { type: boolean }
         event_channels: { type: boolean }
@@ -3758,6 +3765,7 @@ components:
         group_exclude: { type: string, maxLength: 500 }
         name_include: { type: string, maxLength: 500 }
         name_exclude: { type: string, maxLength: 500 }
+        leagues: { type: array, maxItems: 50, items: { type: integer, format: int64 } }
         time_zone: { type: string }
         regular_channels: { type: boolean }
         event_channels: { type: boolean }
