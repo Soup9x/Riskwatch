@@ -34,6 +34,9 @@ type ParsedName struct {
 	Start *time.Time `json:"start"`
 	// DateOnly means the name had a date but no time of day.
 	DateOnly bool `json:"date_only"`
+	// TimeOnly means the name had a time of day but no date ("1pm A At B"):
+	// Start is the next such time, but the game may be days later.
+	TimeOnly bool `json:"time_only"`
 }
 
 // placeholderYear: providers park empty event slots at dates like
@@ -57,7 +60,10 @@ var (
 	stopStampRe = regexp.MustCompile(`(?i)\s*\b(?:stop|end)\s*:\s*\d{4}[ ./-]\d{1,2}[ ./-]\d{1,2}(?:[ T]+\d{1,2}:\d{2}(?::\d{2})?)?`)
 	startWordRe = regexp.MustCompile(`(?i)\bstart\s*:\s*`)
 	// A clock at the front: "05:00PM UFC 335 ... (DEC 12)".
-	leadClockRe = regexp.MustCompile(`(?i)^(\d{1,2}:\d{2}\s*(?:am|pm)?(?:\s*(?:et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest))?)\s+`)
+	// An optional tag ("MNF", "SAT") may come before it: "MNF 8:15pm A At B".
+	leadClockRe = regexp.MustCompile(`(?i)^(?:([a-z]{2,4})\s+)?(\d{1,2}:\d{2}\s*(?:am|pm)?(?:\s*(?:et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest))?|\d{1,2}\s*(?:am|pm)(?:\s*(?:et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest))?)\s+`)
+	// A slot number without a separator: "UEFA 04 Home Vs Away 5:45 PM".
+	bareSlotRe = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+&']{1,11}(?:\s[A-Za-z]{2,3})?)\s+\d{2,3}\s+`)
 	// A title that is only a date: "Sunday, 20 December 2026", "12/20/2026".
 	dateWordsRe = regexp.MustCompile(`(?i)\b(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day|nesday|sday|rsday|urday)?\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b|\b\d{1,4}(?:st|nd|rd|th)?\b|\bof\b|\bthe\b`)
 	bracketRe   = regexp.MustCompile(`\[([^\]]*)\]`)
@@ -67,7 +73,7 @@ var (
 	// A numbered slot prefix: "NBA 01:", "F1 07:", "EPL 12 -".
 	slotRe = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+&' ]{0,24}?)\s+\d{2,3}\s*(?::|-|\||$)\s*`)
 	// The same slot at the end: "Reds vs Blues @ Dec 12 6:30 PM :MLS 02".
-	tailSlotRe = regexp.MustCompile(`\s+:\s*([A-Za-z][A-Za-z0-9+&']{0,11})\s+\d{1,3}\s*$`)
+	tailSlotRe = regexp.MustCompile(`(?:^|\s+):\s*([A-Za-z][A-Za-z0-9+&']{0,11})\s+\d{1,3}\s*$`)
 	vsRe       = regexp.MustCompile(`(?i)\s+(?:vs\.?|v\.?|x)\s+`)
 	atRe       = regexp.MustCompile(`(?i)\s+(?:@|at)\s+`)
 	gpRe       = regexp.MustCompile(`(?i)\bgp\b`)
@@ -109,7 +115,7 @@ var seriesDefs = []seriesDef{
 	{"NCAAF", regexp.MustCompile(`(?i)\bncaaf\b|\bcollege\s*football\b`), false},
 	{"NCAAB", regexp.MustCompile(`(?i)\bncaab\b|\bcollege\s*basketball\b`), false},
 	{"Premier League", regexp.MustCompile(`(?i)\bepl\b|\bpremier\s*league\b`), false},
-	{"Champions League", regexp.MustCompile(`(?i)\bucl\b|\bchampions\s*league\b`), false},
+	{"Champions League", regexp.MustCompile(`(?i)\bucl\b|\buefa\s*cl\b|\bchampions\s*league\b`), false},
 	{"UFC", regexp.MustCompile(`(?i)\bufc\b`), false},
 }
 
@@ -214,6 +220,12 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		hints = append(hints, slot)
 		s = s[:m[0]]
 	}
+	if m := bareSlotRe.FindStringSubmatch(s); m != nil && slot == "" && !slotRe.MatchString(s) &&
+		(vsRe.MatchString(s[len(m[0]):]) || atRe.MatchString(s[len(m[0]):])) {
+		slot = strings.TrimSpace(m[1])
+		hints = append(hints, slot)
+		s = s[len(m[0]):]
+	}
 	if m := slotRe.FindStringSubmatch(s); m != nil && slot == "" {
 		slot = strings.TrimSpace(m[1])
 		hints = append(hints, slot)
@@ -223,13 +235,22 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 
 	if pendingDate != "" {
 		if m := leadClockRe.FindStringSubmatch(s); m != nil && p.Start == nil {
-			s = s[len(m[0]):] + " " + pendingDate + " " + m[1]
+			s = s[len(m[0]):] + " " + pendingDate + " " + m[2]
 		} else if p.Start == nil {
 			// Only a date: the day is known, not the time.
 			if rest := p.parseClock(s+" "+pendingDate+" 12:00 AM", loc, ref); p.Start != nil {
 				s, p.DateOnly = strings.TrimSpace(rest), true
 			}
 		}
+	}
+
+	// A clock at the front ("1pm A At B", "MNF 8:15pm A At B") moves to the
+	// end, where step 3 reads it.
+	if m := leadClockRe.FindStringSubmatch(s); m != nil && p.Start == nil {
+		if m[1] != "" {
+			hints = append(hints, m[1])
+		}
+		s = s[len(m[0]):] + " " + m[2]
 	}
 
 	// 3. A clock time (and maybe a month-name date) at the end.
@@ -355,6 +376,7 @@ func (p *ParsedName) parseClock(s string, loc *time.Location, ref time.Time) str
 		return rest[:len(rest)-dateLen]
 	}
 
+	p.TimeOnly = true
 	// No date: listed games are on now or coming up, so take the first
 	// occurrence of that clock time from 6 hours before ref.
 	r := ref.In(loc)

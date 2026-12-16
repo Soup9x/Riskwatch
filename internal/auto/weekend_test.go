@@ -408,3 +408,46 @@ func TestPPVGroup(t *testing.T) {
 		}
 	}
 }
+
+// More real listing shapes (synthetic names): broadcast feed tags share the
+// game's channel, a clock in front of the teams matches a game days ahead,
+// slot numbers without a colon, bare slots, and team channels with a team
+// code or a league pass prefix.
+func TestListingShapes(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 16, 3, 0, 0, 0, time.UTC) // Dec 15, 10 PM ET
+	nba := f.league("espn", "NBA", "NBA", "basketball", "team")
+	hawks := f.team(nba, "Sample Hawks", "Hawks", "SHK", "Sample")
+	owls := f.team(nba, "Other Owls", "Owls", "OOW", "Other")
+	tonight := time.Date(2026, 12, 16, 1, 0, 0, 0, time.UTC) // 8 PM ET
+	game := f.event(nba, "n1", "Sample Hawks at Other Owls", tonight, "", sports.SessionNone, owls, hawks)
+	nfl := f.league("espn", "NFL", "NFL", "football", "team")
+	bears := f.team(nfl, "Sample Bears", "Bears", "SBR", "Sample")
+	wolves := f.team(nfl, "Other Wolves", "Wolves", "OWV", "Other")
+	sunday := time.Date(2026, 12, 20, 18, 0, 0, 0, time.UTC) // Sun 1 PM ET
+	nflGame := f.event(nfl, "f1", "Sample Bears at Other Wolves", sunday, "", sports.SessionNone, wolves, bears)
+
+	f.stream(f.provA, "NBA", "NBA 01: Sample Hawks @ Other Owls [National Feed] (12.15 8:00 PM ET)")
+	f.stream(f.provA, "NBA", "NBA 02: Sample Hawks @ Other Owls [Owls Feed] (12.15 8:00 PM ET)")
+	f.stream(f.provA, "NBA", "NBA 11:")
+	f.stream(f.provA, "NBA", "No Games Scheduled")
+	f.stream(f.provA, "NBA", "US NBA (SHK) Sample Hawks (A)")
+	f.stream(f.provA, "NBA", "NBALP: Other Owls")
+	f.stream(f.provA, "NFL", "NFL | 11 1pm Bears At Wolves")
+	f.stream(f.provA, "NFL", "(NFL) Sample Bears (P)")
+	f.stream(f.provA, "MiLB", ":Milb 23")
+	f.stream(f.provA, "MiLB", "US (MiLB 035) | (2098 12 31 08:00:27)")
+	f.source(SourceInput{Name: ptr("Sports"), RegularChannels: ptr(true)})
+	res := f.run()
+
+	got := f.channelsByKey()
+	if c := got["e:"+itoa(game)]; len(c.streams) != 4 {
+		t.Errorf("NBA game channel = %+v (want both feeds and both team channels)", c)
+	}
+	if c := got["e:"+itoa(nflGame)]; len(c.streams) != 2 {
+		t.Errorf("NFL game channel = %+v", c)
+	}
+	if len(got) != 2 || res.Placeholders != 4 {
+		t.Fatalf("res = %+v channels = %v", res, got)
+	}
+}

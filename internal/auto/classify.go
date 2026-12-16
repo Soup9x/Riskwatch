@@ -36,6 +36,9 @@ var (
 	cameraRe = regexp.MustCompile(`(?i)\b(?:cams?|camera|on[\s-]?board|driver\s*tracker|tracker|pit\s*lane|heli\s*cam|data\s*channel|live\s*timing)\b`)
 	// Feed labels that mean "the main broadcast".
 	mainFeedRe = regexp.MustCompile(`(?i)^\s*(?:main(?:\s*(?:broadcast|feed|event))?|broadcast|live|english|eng?|world\s*feed|international|intl|u?hd|fhd|sd|4k)?\s*$`)
+	// Team sports' broadcast feeds ("[NBC Feed]", "[Home Feed]") are the
+	// game itself, so they share the game's channel as more streams.
+	teamFeedRe = regexp.MustCompile(`(?i)\bfeed\b|\bbroadcast\b`)
 	// Quality tags and decorations dropped from display names.
 	qualityRe = regexp.MustCompile(`(?i)\s*[\[(]?\b(?:uhd|fhd|hd|sd|hq|hevc|h\.?26[45]|[48]k|1080[pi]|720p|2160p|\d{2,3}\s?fps|hdr|backup|raw)\b[\])]?`)
 	// Quality rank: lower first among a channel's streams.
@@ -66,7 +69,7 @@ func classify(raw string, p sports.ParsedName) Kind {
 	eventish := p.Title != "" && (p.Start != nil || (p.Home != "" && p.Away != "") ||
 		(p.Meeting != "" && p.Session != sports.SessionNone))
 	switch {
-	case eventish && (camera || !mainFeed(p.Feed)):
+	case eventish && (camera || !isMainFeed(p)):
 		return KindAlternate
 	case eventish:
 		return KindEvent
@@ -77,6 +80,11 @@ func classify(raw string, p sports.ParsedName) Kind {
 }
 
 func mainFeed(feed string) bool { return mainFeedRe.MatchString(feed) }
+
+// isMainFeed: the main broadcast, or a team sport's broadcast feed.
+func isMainFeed(p sports.ParsedName) bool {
+	return mainFeed(p.Feed) || (!p.Motorsport && teamFeedRe.MatchString(p.Feed))
+}
 
 // qualityRank orders a channel's streams: FHD, UHD, HD, unlabelled, SD.
 func qualityRank(name string) int {
