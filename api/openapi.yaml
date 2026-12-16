@@ -142,20 +142,39 @@ paths:
     post:
       operationId: checkForUpdates
       tags: [system]
-      summary: Look for new code now
-      description: The host updater also checks every 6 hours by itself.
+      summary: Check for updates now
+      description: >
+        Riskwatch asks GitHub (repository and branch from the host updater, else
+        RISKWATCH_UPDATE_REPO / RISKWATCH_UPDATE_BRANCH) what is new since the
+        running build, and asks the host updater to fetch too when it is
+        installed. Works without the host updater. Riskwatch also checks by
+        itself every 6 hours; it never updates on its own.
       responses:
-        "202":
-          description: Check queued; the status as it is now.
+        "200":
+          description: The status after the check (a failed check has `remote.error`).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/UpdateStatus" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "503":
-          description: No host updater is installed (code updater_unavailable).
+          description: Checking is turned off and no host updater is installed (code updater_unavailable).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /system/update/history:
+    get:
+      operationId: getUpdateHistory
+      tags: [system]
+      summary: Builds this server ran and update runs, newest first
+      responses:
+        "200":
+          description: Up to 100 entries.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/UpdateHistoryEntry" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /system/update/log:
     get:
       operationId: getUpdateLog
@@ -2431,8 +2450,16 @@ components:
             type: string
     UpdateStatus:
       type: object
-      required: [available, changelog, running]
+      required: [repo, branch, update_available, available, changelog, running]
       properties:
+        repo: { type: string, description: 'GitHub repository followed ("owner/name").' }
+        branch: { type: string }
+        repo_url: { type: string }
+        update_available:
+          type: boolean
+          description: GitHub or the host updater saw newer commits on the branch.
+        remote:
+          $ref: "#/components/schemas/UpdateRemoteCheck"
         available:
           type: boolean
           description: A host updater is installed and its inbox is writable.
@@ -2476,6 +2503,46 @@ components:
         commit: { type: string }
         build_date: { type: string }
         go_version: { type: string }
+    UpdateRemoteCheck:
+      type: object
+      description: The last check against GitHub, made by Riskwatch itself.
+      required: [checked_at, repo, branch, running, latest, behind, commits, changelog]
+      properties:
+        checked_at: { type: string, format: date-time }
+        repo: { type: string }
+        branch: { type: string }
+        running: { $ref: "#/components/schemas/UpdateCommit" }
+        latest: { $ref: "#/components/schemas/UpdateCommit" }
+        behind: { type: integer, description: Changes (merged PRs and direct commits) on the branch since this build. }
+        commits: { type: integer, description: All commits since this build, including those inside PRs. }
+        compare_url: { type: string, description: The full comparison on GitHub. }
+        changelog:
+          type: array
+          items: { $ref: "#/components/schemas/UpdateChange" }
+        error: { type: string }
+    UpdateCommit:
+      type: object
+      required: [sha]
+      properties:
+        sha: { type: string }
+        date: { type: string, format: date-time }
+    UpdateHistoryEntry:
+      type: object
+      required: [at, kind]
+      properties:
+        at: { type: string, format: date-time }
+        kind:
+          type: string
+          enum: [started, update]
+          description: started = this build began running; update = an update run.
+        commit: { type: string }
+        version: { type: string }
+        from_commit: { type: string }
+        to_commit: { type: string }
+        state: { type: string, description: "succeeded, failed or rolled_back" }
+        requested_by: { type: string }
+        via: { type: string, description: "web or shell" }
+        message: { type: string }
     UpdateChange:
       type: object
       required: [sha, title, author, date]

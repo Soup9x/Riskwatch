@@ -179,6 +179,7 @@ func (s *server) routesV1(r chi.Router) {
 				r.Post("/system/update", s.handleStartUpdate)
 				r.Post("/system/update/check", s.handleCheckUpdate)
 				r.Get("/system/update/log", s.handleUpdateLog)
+				r.Get("/system/update/history", s.handleUpdateHistory)
 			})
 
 			r.Group(func(r chi.Router) {

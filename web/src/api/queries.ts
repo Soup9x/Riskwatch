@@ -111,6 +111,14 @@ export function useCheckForUpdates() {
   });
 }
 
+export function useUpdateHistory(enabled: boolean) {
+  return useQuery({
+    queryKey: ["system-update-history"],
+    queryFn: async () => unwrap(await api.GET("/system/update/history")),
+    enabled,
+  });
+}
+
 /**
  * useUpdateLog follows the update log: it reads it once, then keeps reading
  * new lines every 1.5 s while follow is true. Errors (the server restarting)

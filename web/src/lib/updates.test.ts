@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { active, appendLog, maxLogChars, updateStep } from "./updates";
+import { active, appendLog, checkState, maxLogChars, updateStep } from "./updates";
 
 describe("updateStep", () => {
   it.each([
@@ -36,5 +36,14 @@ describe("appendLog", () => {
     const long = "x".repeat(maxLogChars) + "\n";
     const out = appendLog(long, { text: "tail\n", reset: false });
     expect(out).toBe("tail\n");
+  });
+});
+
+describe("checkState", () => {
+  it("prefers update available, then errors", () => {
+    expect(checkState({ update_available: true, remote: { error: "x", checked_at: "" } })).toBe("available");
+    expect(checkState({ update_available: false })).toBe("unchecked");
+    expect(checkState({ update_available: false, remote: { error: "rate", checked_at: "" } })).toBe("error");
+    expect(checkState({ update_available: false, remote: { checked_at: "" } })).toBe("current");
   });
 });

@@ -74,6 +74,9 @@ Everything is set by environment variables, and every one has a default.
 | `RISKWATCH_SHUTDOWN_TIMEOUT` | `15s` | Grace period for open connections on shutdown |
 | `RISKWATCH_FFMPEG_PATH` | `ffmpeg` | FFmpeg for transcoding presets. Found automatically in the FFmpeg image; `off` disables presets. Without FFmpeg, everything else works and presets are just unavailable |
 | `RISKWATCH_THESPORTSDB_API_KEY` | *(free test key)* | Your [TheSportsDB](https://www.thesportsdb.com) API key. The free key returns only a few events per call; a personal key gives full seasons. ESPN needs no key |
+| `RISKWATCH_UPDATE_REPO` | `Soup9x/Riskwatch` | GitHub repository the Updates page compares the running build with (`off` stops Riskwatch from asking GitHub). The host updater's repository wins when installed |
+| `RISKWATCH_UPDATE_BRANCH` | `main` | Branch it follows (the host updater's `RISKWATCH_REF` wins) |
+| `RISKWATCH_GITHUB_TOKEN` | *(none)* | Optional, for a private fork or more than 60 checks an hour |
 | `RISKWATCH_TRUSTED_PROXIES` | loopback and private networks | Comma-separated IPs/CIDRs of reverse proxies or tunnels (cloudflared, Caddy) whose `CF-Connecting-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` headers are believed. Used for sign-in rate limits, the dashboard and secure cookies. `none` trusts nobody |
 
 ## Providers and channels

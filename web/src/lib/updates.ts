@@ -44,3 +44,29 @@ export function appendLog(prev: string, chunk: { text: string; reset: boolean })
   const nl = next.indexOf("\n", cut);
   return next.slice(nl >= 0 ? nl + 1 : cut);
 }
+
+/** formatStamp shows an instant like "12/15/2026, 2:12 PM EST" in the user's time zone. */
+export function formatStamp(iso: string | null | undefined, timeZone?: string): string {
+  if (!iso) return "unknown";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "unknown";
+  return d.toLocaleString(undefined, { year: "numeric", month: "2-digit", day: "2-digit", hour: "numeric", minute: "2-digit", timeZoneName: "short", timeZone });
+}
+
+/** formatDay shows the date only, for changelog rows. */
+export function formatDay(iso: string | null | undefined, timeZone?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString(undefined, { year: "numeric", month: "2-digit", day: "2-digit", timeZone });
+}
+
+export type CheckState = "available" | "current" | "unchecked" | "error";
+
+/** checkState is the badge next to "Riskwatch version". */
+export function checkState(st: { update_available: boolean; remote?: { error?: string; checked_at: string } | null }): CheckState {
+  if (st.update_available) return "available";
+  if (!st.remote) return "unchecked";
+  if (st.remote.error) return "error";
+  return "current";
+}

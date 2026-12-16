@@ -13,6 +13,7 @@ services:
       args:
         VERSION: ${VERSION:-dev}
         COMMIT: ${COMMIT:-unknown}
+        BUILD_DATE: ${BUILD_DATE:-unknown}
     image: riskwatch:${RISKWATCH_IMAGE_TAG:-local}
     container_name: riskwatch
     restart: unless-stopped
@@ -30,6 +31,8 @@ services:
       # Encrypts provider credentials stored in /data. Generate once, keep safe.
       RISKWATCH_SECRET_KEY: ${RISKWATCH_SECRET_KEY:?set RISKWATCH_SECRET_KEY in .env}
       RISKWATCH_UPDATE_DIR: /update
+      # Optional: lets the Updates page check a private fork, or check more often.
+      RISKWATCH_GITHUB_TOKEN: ${RISKWATCH_GITHUB_TOKEN:-}
       RISKWATCH_LOG_LEVEL: ${RISKWATCH_LOG_LEVEL:-info}
       RISKWATCH_LOG_FORMAT: ${RISKWATCH_LOG_FORMAT:-text}
       # Public URL for generated playlist links, if behind a reverse proxy:

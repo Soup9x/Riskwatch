@@ -193,6 +193,21 @@ else
   write_updater_env 0
 fi
 
+# record_history STATE MESSAGE: a manual (shell) run goes into the updater's
+# history.log for the History tab; web UI runs are recorded by the updater.
+record_history() {
+  local hist="$UPD/state/history.log" tmp line f
+  [[ -z "${RISKWATCH_PHASE_FILE:-}" && -d "$UPD/state" ]] || return 0
+  line="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  for f in "$1" shell "${SUDO_USER:-root}" "$PREV_COMMIT" "$(git rev-parse HEAD 2>/dev/null || true)" "$2"; do
+    line+=$'\t'"$(printf '%s' "$f" | tr -d '\000-\037' | cut -c1-300)"
+  done
+  tmp="$(mktemp "$UPD/state/.tmp.XXXXXX")"
+  { tail -n 99 "$hist" 2>/dev/null || true; printf '%s\n' "$line"; } >"$tmp"
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$hist"
+}
+
 # 4. Build. The running container keeps serving meanwhile; the current image
 # is kept as <image>-previous for a rollback.
 HAVE_PREVIOUS=0
@@ -203,7 +218,8 @@ fi
 log "Building image (first build takes a few minutes)"
 VERSION="$(git describe --tags --always 2>/dev/null || echo dev)"
 COMMIT="$NEW_COMMIT"
-export VERSION COMMIT
+BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+export VERSION COMMIT BUILD_DATE
 docker compose build --pull
 
 # 5. Back up the database (a consistent copy, safe while the old version runs)
@@ -236,6 +252,7 @@ if wait_healthy; then
   echo "    Logs:    cd $DIR && docker compose logs -f"
   echo "    Update:  System -> Updates in the web UI, or sudo $DIR/deploy/install.sh"
   echo "    Data:    Docker volume riskwatch_riskwatch-data; settings in $DIR/.env"
+  if [[ -n "$PREV_COMMIT" ]]; then record_history succeeded "Updated"; fi
   # A manual run refreshes what the Updates page says is new.
   if [[ -z "${RISKWATCH_PHASE_FILE:-}" && "$UPDATER" == 1 ]]; then
     systemctl start --no-block riskwatch-updater-check.service >/dev/null 2>&1 || true
@@ -258,6 +275,7 @@ docker tag "$IMAGE-previous" "$IMAGE"
 docker compose up -d --no-build --remove-orphans
 if wait_healthy; then
   log "Rolled back: Riskwatch is running ${PREV_COMMIT:0:7} again"
+  record_history rolled_back "The new version did not become healthy, so the previous version and its database were restored"
   exit 3
 fi
 docker compose logs --tail 50 >&2 || true

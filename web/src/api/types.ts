@@ -86,3 +86,5 @@ export type UpdateRun = S["UpdateRun"];
 export type UpdateChange = S["UpdateChange"];
 export type WatchPlan = S["WatchPlan"];
 export type WatchPlanRequest = S["WatchPlanRequest"];
+export type UpdateHistoryEntry = S["UpdateHistoryEntry"];
+export type UpdateCommit = S["UpdateCommit"];
