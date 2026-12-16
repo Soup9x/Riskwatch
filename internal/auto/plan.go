@@ -536,7 +536,7 @@ func prefixed(prefix, title string) string {
 func derivedTitle(p sports.ParsedName, eventName string) string {
 	title := eventName
 	switch {
-	case p.Home != "" && p.Away != "":
+	case p.Home != "" && p.Away != "" && p.Series != "UFC": // fight cards keep "A vs B"
 		title = p.Away + " @ " + p.Home
 	case p.Motorsport && p.Meeting != "":
 		title = p.Meeting

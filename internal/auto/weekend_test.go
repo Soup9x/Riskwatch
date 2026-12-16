@@ -346,3 +346,65 @@ func TestDatedSlotsAndShows(t *testing.T) {
 		t.Fatalf("game not matched: %v", got)
 	}
 }
+
+// Disabling or deleting a source removes the channels it made, except ones
+// the user edited; a disabled provider only pauses them.
+func TestSourceOffOrDeletedRemovesChannels(t *testing.T) {
+	f := newFixture(t)
+	f.stream(f.provA, "Live", "Sample Sports 1")
+	f.stream(f.provA, "Live", "Sample Sports 2")
+	src := f.source(SourceInput{Name: ptr("Live")})
+	f.run()
+	if n := len(f.channelsByKey()); n != 2 {
+		t.Fatalf("channels = %v", f.channelsByKey())
+	}
+	_, two := f.findByName("Sample Sports 2")
+	if _, err := f.chans.Update(f.ctx, two.id, channels.Input{Name: ptr("My Sports 2")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Store.UpdateSource(f.ctx, src.ID, SourceInput{Enabled: ptr(false)}); err != nil {
+		t.Fatal(err)
+	}
+	if res := f.run(); res.ChannelsRemoved != 1 {
+		t.Fatalf("disabled source: %+v %v", res, f.channelsByKey())
+	}
+	if err := f.svc.Store.DeleteSource(f.ctx, src.ID); err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	rows, err := f.db.QueryContext(f.ctx, `SELECT name FROM channels`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var n string
+		_ = rows.Scan(&n)
+		left = append(left, n)
+	}
+	_ = rows.Close()
+	if len(left) != 1 || left[0] != "My Sports 2" {
+		t.Fatalf("after delete: %v", left)
+	}
+}
+
+// A PPV group: slots named only by a date are idle, never channels; fight
+// cards keep their own names.
+func TestPPVGroup(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 12, 20, 0, 0, 0, time.UTC)
+	f.stream(f.provA, "PPV Live Events", "PPV 01 | Sunday, 20 December 2026")
+	f.stream(f.provA, "PPV Live Events", "PPV 02 | Saturday, 28 February 2026")
+	f.stream(f.provA, "PPV Live Events", "UFC 04 :")
+	f.stream(f.provA, "PPV Live Events", "PPV 04 | 05:00PM UFC 335 SAMPLE V OTHER (DEC 12)")
+	f.source(SourceInput{Name: ptr("PPV"), GroupInclude: ptr("^PPV"), RegularChannels: ptr(true)})
+	res := f.run()
+	got := f.channelsByKey()
+	if res.Placeholders != 3 || len(got) != 1 {
+		t.Fatalf("res = %+v channels = %v", res, got)
+	}
+	for _, c := range got {
+		if c.name != "UFC 335 SAMPLE V OTHER" {
+			t.Errorf("name = %q", c.name)
+		}
+	}
+}

@@ -440,7 +440,7 @@ func (s *Service) apply(ctx context.Context, pl *plan) (Result, []issue, error) 
 		if len(ex.locked) == 0 {
 			// No source produces it any more (its streams went, or a
 			// source's filters or settings changed): it goes, unless that
-			// is only because its source or provider is switched off.
+			// is only because a provider is switched off.
 			paused, err := pausedOrphan(ctx, tx, ex, pl.sources)
 			if err != nil {
 				return res, nil, err
@@ -642,9 +642,10 @@ func setLinks(ctx context.Context, tx *sql.Tx, channelID int64, ids []int64) (bo
 }
 
 // pausedOrphan reports whether a managed channel nothing produced this run
-// is only missing because its source is disabled or one of its streams'
-// providers is: those channels are kept for when it is switched back on.
-// Channels the user edited are never passed here; they are kept as they are.
+// is only missing because one of its streams' providers is switched off:
+// those channels are kept for when it is back. A disabled or deleted source
+// takes its channels with it. Channels the user edited are never passed
+// here; they are kept as they are.
 func pausedOrphan(ctx context.Context, tx *sql.Tx, ex *existingChannel, enabled []*Source) (bool, error) {
 	if !ex.sourceID.Valid {
 		return false, nil // its source was deleted
@@ -656,7 +657,7 @@ func pausedOrphan(ctx context.Context, tx *sql.Tx, ex *existingChannel, enabled 
 		}
 	}
 	if !on {
-		return true, nil
+		return false, nil
 	}
 	var off int
 	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM channel_streams cs JOIN streams s ON s.id = cs.stream_id

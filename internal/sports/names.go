@@ -52,7 +52,14 @@ var (
 	// A month-name date just before the clock: "Dec 15", "15 Dec".
 	monthDayRe = regexp.MustCompile(`(?i)(?:\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?|\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?)\s*[,-]?\s*$`)
 	// A numeric month.day just before the clock: "12.20", "12/20".
-	numDateRe   = regexp.MustCompile(`(?:^|\s)(\d{1,2})[./](\d{1,2})\s*[,-]?\s*$`)
+	numDateRe = regexp.MustCompile(`(?:^|\s)(\d{1,2})[./](\d{1,2})\s*[,-]?\s*$`)
+	// "start:2026 12 05 03:55:00 stop:2026 12 05 09:00:00" listings.
+	stopStampRe = regexp.MustCompile(`(?i)\s*\b(?:stop|end)\s*:\s*\d{4}[ ./-]\d{1,2}[ ./-]\d{1,2}(?:[ T]+\d{1,2}:\d{2}(?::\d{2})?)?`)
+	startWordRe = regexp.MustCompile(`(?i)\bstart\s*:\s*`)
+	// A clock at the front: "05:00PM UFC 335 ... (DEC 12)".
+	leadClockRe = regexp.MustCompile(`(?i)^(\d{1,2}:\d{2}\s*(?:am|pm)?(?:\s*(?:et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest))?)\s+`)
+	// A title that is only a date: "Sunday, 20 December 2026", "12/20/2026".
+	dateWordsRe = regexp.MustCompile(`(?i)\b(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day|nesday|sday|rsday|urday)?\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b|\b\d{1,4}(?:st|nd|rd|th)?\b|\bof\b|\bthe\b`)
 	bracketRe   = regexp.MustCompile(`\[([^\]]*)\]`)
 	leadParenRe = regexp.MustCompile(`^\s*\(([^)]*)\)\s*`)
 	tailParenRe = regexp.MustCompile(`\s*\(([^)]*)\)\s*$`)
@@ -133,6 +140,8 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 	var p ParsedName
 	s := spaces.ReplaceAllString(CleanName(raw), " ")
 
+	s = startWordRe.ReplaceAllString(stopStampRe.ReplaceAllString(s, " "), " ")
+
 	// 1. A full timestamp anywhere in the name.
 	if m := timestampRe.FindStringSubmatchIndex(s); m != nil {
 		n := func(i int) int {
@@ -155,7 +164,7 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 
 	// 2. Provider prefixes: "(F1TV 13) | ...", "(Apple) (F1) 001 | ...".
 	var hints []string
-	slot := ""
+	slot, pendingDate := "", ""
 	if i := strings.LastIndex(s, "|"); i >= 0 {
 		hints = append(hints, s[:i])
 		s = s[i+1:]
@@ -180,6 +189,12 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 			break
 		}
 		inner := s[m[2]:m[3]]
+		// "(DEC 12)": the date of a clock at the front of the title.
+		if p.Start == nil && pendingDate == "" && isMonthDay(inner) {
+			pendingDate = strings.TrimSpace(inner)
+			s = s[:m[0]]
+			continue
+		}
 		// "(12.20 1:00PM ET)": a start time in brackets.
 		if p.Start == nil {
 			if rest := p.parseClock(inner, loc, ref); p.Start != nil {
@@ -206,13 +221,24 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 	}
 	s = strings.TrimSpace(leadNumRe.ReplaceAllString(s, ""))
 
+	if pendingDate != "" {
+		if m := leadClockRe.FindStringSubmatch(s); m != nil && p.Start == nil {
+			s = s[len(m[0]):] + " " + pendingDate + " " + m[1]
+		} else if p.Start == nil {
+			// Only a date: the day is known, not the time.
+			if rest := p.parseClock(s+" "+pendingDate+" 12:00 AM", loc, ref); p.Start != nil {
+				s, p.DateOnly = strings.TrimSpace(rest), true
+			}
+		}
+	}
+
 	// 3. A clock time (and maybe a month-name date) at the end.
 	if p.Start == nil {
 		s = p.parseClock(s, loc, ref)
 	}
 
 	p.Title = strings.Trim(spaces.ReplaceAllString(s, " "), " -:|,@")
-	if !hasLetters(p.Title) {
+	if !hasLetters(p.Title) || onlyDate(p.Title) {
 		p.Placeholder = true
 		p.Title = ""
 	}
@@ -245,6 +271,22 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		p.Home, p.Away = cleanTeam(parts[0], series), cleanTeam(parts[1], series)
 	}
 	return p
+}
+
+// isMonthDay says whether s is just a month-name date: "DEC 12", "12 Dec".
+func isMonthDay(s string) bool {
+	m := monthDayRe.FindStringIndex(strings.TrimSpace(s))
+	return m != nil && m[0] == 0
+}
+
+// onlyDate says whether a title is nothing but a date ("Sunday, 20
+// December 2026"): providers name idle slots that way.
+func onlyDate(s string) bool {
+	if !hasLetters(s) {
+		return false
+	}
+	rest := dateWordsRe.ReplaceAllString(s, "")
+	return !hasLetters(rest) && !strings.ContainsFunc(rest, unicode.IsDigit)
 }
 
 // parseClock takes a trailing clock time (and optional month-name date) off
