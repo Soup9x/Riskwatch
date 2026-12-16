@@ -1,4 +1,6 @@
+import { createContext, useContext, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router";
+import { useWide } from "./useWide";
 import { useMySports } from "../api/queries";
 import type { SportsEvent, WatchChannel } from "../api/types";
 import { mainFeeds } from "./sports";
@@ -24,4 +26,61 @@ export function firstWatch(e: SportsEvent): { channel?: WatchChannel; stream?: S
   if (ch) return { channel: ch };
   const s = mainFeeds(e)[0];
   return s ? { stream: s } : {};
+}
+
+const PANE_KEY = "riskwatch.details.pane";
+const paneListeners = new Set<() => void>();
+
+function readPane(): boolean {
+  try {
+    return localStorage.getItem(PANE_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+/** useDetailsPane: on wide screens, game details open beside the list (true) or in a window (false). Remembered. */
+export function useDetailsPane(): [boolean, (v: boolean) => void] {
+  const v = useSyncExternalStore(
+    (cb) => {
+      paneListeners.add(cb);
+      return () => paneListeners.delete(cb);
+    },
+    readPane,
+    () => true,
+  );
+  const set = (next: boolean) => {
+    try {
+      localStorage.setItem(PANE_KEY, next ? "1" : "0");
+    } catch {
+      // not remembered
+    }
+    paneListeners.forEach((cb) => cb());
+  };
+  return [v, set];
+}
+
+/** PaneContext is true inside a GameLayout, the pages that can show details beside the list. */
+export const PaneContext = createContext(false);
+
+/**
+ * useOpenGame opens a game's details: beside the list on wide screens, on
+ * pages that have room for it (?game=<id>, shown by GameLayout), else in the
+ * event window (?event=<id>).
+ */
+export function useOpenGame(): (id: number) => void {
+  const [params, setParams] = useSearchParams();
+  const wide = useWide();
+  const [pane] = useDetailsPane();
+  const hasPane = useContext(PaneContext);
+  return (id: number) => {
+    const next = new URLSearchParams(params);
+    if (wide && pane && hasPane) {
+      next.delete("event");
+      next.set("game", String(id));
+    } else {
+      next.set("event", String(id));
+    }
+    setParams(next);
+  };
 }
