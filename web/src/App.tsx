@@ -28,6 +28,7 @@ import FixPage from "./pages/Fix";
 import HomePage from "./pages/Home";
 import TeamsPage from "./pages/Teams";
 import CalendarPage from "./pages/Calendar";
+import UpdatesPage from "./pages/Updates";
 
 export default function App() {
   const status = useAuthStatus();
@@ -81,6 +82,7 @@ function AppRoutes() {
         <Route path="users" element={<AdminOnly><UsersPage /></AdminOnly>} />
         <Route path="notifications" element={<AdminOnly><NotificationsPage /></AdminOnly>} />
         <Route path="system" element={<AdminOnly><SystemPage /></AdminOnly>} />
+        <Route path="system/updates" element={<AdminOnly><UpdatesPage /></AdminOnly>} />
         <Route path="api-docs" element={<ApiDocsPage />} />
         <Route path="*" element={<Placeholder title="Not found" text="This page does not exist." />} />
       </Route>

@@ -20,9 +20,16 @@ services:
       - "${RISKWATCH_HOST_PORT:-9191}:9191"
     volumes:
       - riskwatch-data:/data
+      # Updates from the web UI (System -> Updates). deploy/install.sh points
+      # these at /var/lib/riskwatch-updater and installs the host updater that
+      # reads the inbox; Riskwatch can only drop requests there and read the
+      # results. Without the updater the page says how to set it up.
+      - ${RISKWATCH_UPDATER_DIR:-./.updater}/inbox:/update/inbox
+      - ${RISKWATCH_UPDATER_DIR:-./.updater}/state:/update/state:ro
     environment:
       # Encrypts provider credentials stored in /data. Generate once, keep safe.
       RISKWATCH_SECRET_KEY: ${RISKWATCH_SECRET_KEY:?set RISKWATCH_SECRET_KEY in .env}
+      RISKWATCH_UPDATE_DIR: /update
       RISKWATCH_LOG_LEVEL: ${RISKWATCH_LOG_LEVEL:-info}
       RISKWATCH_LOG_FORMAT: ${RISKWATCH_LOG_FORMAT:-text}
       # Public URL for generated playlist links, if behind a reverse proxy:

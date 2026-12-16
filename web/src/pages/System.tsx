@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router";
 import { useHealth, useSystemInfo } from "../api/queries";
 import { TranscodeSettings } from "../components/TranscodeSettings";
 import { formatDuration, shortCommit } from "../lib/format";
@@ -25,6 +26,9 @@ export default function SystemPage() {
               ]}
             />
           )}
+          <Link to="/system/updates" className="mt-3 inline-block text-sm text-accent-fg hover:underline">
+            Check for updates →
+          </Link>
         </Card>
         <Card title="Health">
           {health.isPending && <p className="text-muted">Checking…</p>}

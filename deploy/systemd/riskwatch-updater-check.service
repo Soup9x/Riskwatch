@@ -1,0 +1,12 @@
+# Installed by deploy/install.sh. Started by riskwatch-updater-check.timer.
+[Unit]
+Description=Check for Riskwatch updates
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/riskwatch/updater.sh check
+TimeoutStartSec=5min
+Nice=10
+PrivateTmp=yes

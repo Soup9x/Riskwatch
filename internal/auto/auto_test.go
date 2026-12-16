@@ -214,10 +214,26 @@ func TestTeamScore(t *testing.T) {
 		{"Toronto", 0.9, 0.9},
 		{"Toronto Raptors (TOR)", 0.85, 0.85},
 		{"Charlotte Hornets", 0, 0},
+		{"Tor R", 0, 0}, // no whole word
 	}
 	for _, tc := range tests {
 		if got := tm.score(tc.in); got < tc.min || got > tc.max {
 			t.Errorf("score(%q) = %v, want %v-%v", tc.in, got, tc.min, tc.max)
+		}
+	}
+	// Shortened college names: every word starts a word of the team's names.
+	college := newTeam("Marlow Southern Buccaneers", "Marlow Southern", "MSB", "Marlow Southern", "")
+	for in, want := range map[string]float64{
+		"MARLOW SO":   0.8,
+		"Marlow S":    0, // single letters must be whole
+		"MARLOW":      0.9,
+		"SO MARLOW":   0.8,
+		"MARLOW SO X": 0,
+		"MAR SO":      0,
+		"Southern St": 0,
+	} {
+		if got := college.score(in); got != want {
+			t.Errorf("college score(%q) = %v, want %v", in, got, want)
 		}
 	}
 }

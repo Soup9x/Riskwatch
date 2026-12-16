@@ -29,11 +29,12 @@ The script:
 1. Installs Docker, the compose plugin and git if they're missing.
 2. Clones Riskwatch into `/opt/riskwatch`.
 3. Writes `/opt/riskwatch/.env` with a freshly generated `RISKWATCH_SECRET_KEY`. This file is never overwritten, so back it up.
-4. Builds the image, starts the container, waits until it's healthy and prints the URL.
+4. Installs a small host updater (systemd units) so admins can update from the web UI.
+5. Builds the image, backs up the database, starts the container, waits until it's healthy and prints the URL. If an update doesn't come up healthy within 2 minutes, it restores the previous image and the database backup.
 
 Open that URL and create the admin account: the first visit to a new server asks for it. Until an admin exists anyone who can reach the server could claim it, so finish this step straight away.
 
-To update, run it again (`sudo /opt/riskwatch/deploy/install.sh`). Your data and key are kept. You can change the defaults with environment variables, for example `RISKWATCH_PORT=8080`, `RISKWATCH_DIR=/srv/riskwatch` or `RISKWATCH_REF=v0.1.0`, passed as `curl … | sudo RISKWATCH_PORT=8080 bash`.
+To update, open **Admin → Updates** in the web UI (it shows what's new, with the merged pull requests, and has an *Update now* button with a live log), or run the script again (`sudo /opt/riskwatch/deploy/install.sh`). Your data, key, port, branch and FFmpeg choice are kept. You can change the defaults with environment variables, for example `RISKWATCH_PORT=8080`, `RISKWATCH_DIR=/srv/riskwatch` or `RISKWATCH_REF=v0.1.0`, passed as `curl … | sudo RISKWATCH_PORT=8080 bash`.
 
 For backups, running behind a domain or Cloudflare Access, and troubleshooting, see the [setup guide](docs/setup.md).
 
@@ -166,7 +167,8 @@ Each destination picks what it gets: streams started (who, which channel, which 
 3. **My teams**: follow teams or whole series (F1, a golf tour). They come first, filter the schedule, calendar and search, and make up your calendar feed. Each user has their own.
 4. **Spoiler-free** is on by default: ended games say only "Ended", live games only "Live", and scores stay hidden until you click *Show score* on one game. Turn it off on Live Events, My teams or your account page.
 5. **Calendar**: a month of games and sessions with a day agenda. *Add to my calendar* gives a private iCal address for Google, Apple or Outlook calendar (it follows your teams and your spoiler-free setting).
-6. **Search** (sidebar box, `/` or Ctrl+K) now finds games and sessions too, live and upcoming first: `lions bears`, `f1 quali`, `fp2`, `abu dhabi gp`.
+6. **Game reminders** (My teams → *Game reminders*): a ping a few minutes before your teams play, e.g. "Lions kick off in 15 minutes", with a link that opens the game in the player once its automatic event channel exists. Each user picks how early (default 15 minutes), teams and/or whole leagues, and quiet hours, and sends them to their own Discord webhook, ntfy topic, Gotify app or webhook, or to a shared destination an admin opened to the *Game reminders* topic. Each game is reminded once (restarts, small time changes and the same game from two sources don't repeat it; a game postponed by hours is reminded again), and reminders never contain scores. Set `RISKWATCH_BASE_URL` so links use your public address; otherwise the address you saved the settings from is used.
+7. **Search** (sidebar box, `/` or Ctrl+K) now finds games and sessions too, live and upcoming first: `lions bears`, `f1 quali`, `fp2`, `abu dhabi gp`.
 
 ## API
 

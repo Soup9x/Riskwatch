@@ -24,6 +24,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/sports"
 	"github.com/Soup9x/Riskwatch/internal/stream"
 	"github.com/Soup9x/Riskwatch/internal/transcode"
+	"github.com/Soup9x/Riskwatch/internal/updater"
 )
 
 // Options are the dependencies of the HTTP server.
@@ -58,6 +59,9 @@ type Options struct {
 	// store makes /transcode answer 503 and apps get original streams.
 	FFmpeg    transcode.Info
 	Transcode *transcode.Store
+	// Updater reaches the host updater for updates from the web UI. Nil
+	// makes /system/update report that updates are unavailable.
+	Updater *updater.Service
 	// BaseURL overrides the scheme and host used in output URLs.
 	BaseURL string
 	// TrustedProxies may set forwarding headers.
@@ -81,6 +85,7 @@ type server struct {
 	transcode      *transcode.Store
 	sports         *sports.Service
 	auto           *auto.Service
+	updater        *updater.Service
 	baseURL        string
 	trustedProxies []netip.Prefix
 	loginLimit     *auth.Limiter
@@ -103,7 +108,7 @@ func New(opts Options) http.Handler {
 		now = time.Now
 	}
 	s := &server{log: opts.Logger, db: opts.DB, providers: opts.Providers, channels: opts.Channels, epg: opts.EPG,
-		auth: opts.Auth, streams: opts.Streams, health: opts.Health, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, auto: opts.Auto, baseURL: opts.BaseURL, trustedProxies: opts.TrustedProxies,
+		auth: opts.Auth, streams: opts.Streams, health: opts.Health, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, auto: opts.Auto, updater: opts.Updater, baseURL: opts.BaseURL, trustedProxies: opts.TrustedProxies,
 		started: now(), now: now}
 	s.loginLimit, s.tokenLimit = newLimiters(now)
 
@@ -156,6 +161,7 @@ func (s *server) routesV1(r chi.Router) {
 			r.Get("/me/api-keys", s.handleListAPIKeys)
 			r.Post("/me/api-keys", s.handleCreateAPIKey)
 			r.Delete("/me/api-keys/{id}", s.handleDeleteAPIKey)
+			r.With(s.requireNotify).Group(s.routesMyNotify)
 
 			r.Group(func(r chi.Router) {
 				r.Use(requireAdmin)
@@ -168,6 +174,10 @@ func (s *server) routesV1(r chi.Router) {
 				r.Get("/dashboard", s.handleDashboard)
 				r.Delete("/dashboard/viewers/{id}", s.handleKickViewer)
 				r.With(s.requireNotify).Group(s.routesNotify)
+				r.Get("/system/update", s.handleUpdateStatus)
+				r.Post("/system/update", s.handleStartUpdate)
+				r.Post("/system/update/check", s.handleCheckUpdate)
+				r.Get("/system/update/log", s.handleUpdateLog)
 			})
 
 			r.Group(func(r chi.Router) {
