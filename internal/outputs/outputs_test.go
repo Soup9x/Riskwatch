@@ -39,7 +39,7 @@ func TestWriteXMLTV(t *testing.T) {
 		return fn(epg.ExportChannel{ChannelID: 2})
 	}
 	var b bytes.Buffer
-	if err := WriteXMLTV(context.Background(), &b, chans, start, start.Add(time.Hour), export); err != nil {
+	if err := WriteXMLTV(context.Background(), &b, chans, start, start.Add(time.Hour), export, nil); err != nil {
 		t.Fatal(err)
 	}
 	out := b.String()

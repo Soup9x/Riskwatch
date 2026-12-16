@@ -380,8 +380,14 @@ func TestOutputsAndProxy(t *testing.T) {
 		!strings.Contains(body, o+"/stream/1.ts") || strings.Contains(body, "Empty") || strings.Contains(body, upstream.URL) {
 		t.Fatalf("m3u %d:\n%s", code, body)
 	}
+	// Logos are served by Riskwatch, never by their original host.
+	logo := o + "/logo?url=http%3A%2F%2Flogo.test%2Fa.png"
+	if !strings.Contains(body, `tvg-logo="`+srv.URL+logo+`"`) || strings.Contains(body, `"http://logo.test`) {
+		t.Fatalf("m3u logo:\n%s", body)
+	}
 	code, body = get(o + "/guide.xml")
-	if code != 200 || !strings.Contains(body, `<channel id="riskwatch.1">`) || !strings.Contains(body, "</tv>") {
+	if code != 200 || !strings.Contains(body, `<channel id="riskwatch.1">`) || !strings.Contains(body, "</tv>") ||
+		!strings.Contains(body, `<icon src="`+srv.URL+strings.ReplaceAll(logo, "&", "&amp;")+`">`) || strings.Contains(body, `"http://logo.test`) {
 		t.Fatalf("xmltv %d:\n%s", code, body)
 	}
 	code, body = get(o + "/hdhr/discover.json")
@@ -399,7 +405,8 @@ func TestOutputsAndProxy(t *testing.T) {
 		t.Fatalf("player_api %d: %s", code, body)
 	}
 	code, body = get("/player_api.php?" + q + "&action=get_live_streams")
-	if code != 200 || !strings.Contains(body, `"stream_id":1`) || !strings.Contains(body, `"epg_channel_id":"riskwatch.1"`) {
+	if code != 200 || !strings.Contains(body, `"stream_id":1`) || !strings.Contains(body, `"epg_channel_id":"riskwatch.1"`) ||
+		!strings.Contains(body, `"stream_icon":"`+srv.URL+o+`/logo?url=http%3A%2F%2Flogo.test%2Fa.png"`) {
 		t.Fatalf("live streams %d: %s", code, body)
 	}
 	code, body = get("/player_api.php?" + q + "&action=get_live_categories")
@@ -407,7 +414,7 @@ func TestOutputsAndProxy(t *testing.T) {
 		t.Fatalf("categories %d: %s", code, body)
 	}
 	code, body = get("/get.php?" + q + "&type=m3u_plus")
-	if code != 200 || !strings.Contains(body, "/live/admin/"+out.Token+"/1.ts") {
+	if code != 200 || !strings.Contains(body, "/live/admin/"+out.Token+"/1.ts") || !strings.Contains(body, srv.URL+logo) {
 		t.Fatalf("get.php %d: %s", code, body)
 	}
 	if code, _ = get("/player_api.php?username=admin&password=wrong"); code != 401 {

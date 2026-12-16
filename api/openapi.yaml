@@ -1210,6 +1210,40 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /logo:
+    get:
+      operationId: getLogo
+      tags: [auth]
+      summary: An image fetched and cached by Riskwatch
+      description: >
+        Channel, guide and team images are loaded through here so the device never contacts the image's
+        original host (often the IPTV provider). Viewers can only reach public addresses; admins can also
+        reach local ones. Output clients use the same route under `/o/{token}/logo`.
+      parameters:
+        - name: url
+          in: query
+          required: true
+          description: The image's original http(s) URL.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The image (PNG, JPEG, GIF, WebP, SVG, ...).
+          content:
+            image/*:
+              schema: { type: string, format: binary }
+        "304": { description: Not modified (If-None-Match). }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: The image host is on a private network (viewers only).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "502":
+          description: The image couldn't be fetched or isn't an image.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /me/password:
     put:
       operationId: changePassword
