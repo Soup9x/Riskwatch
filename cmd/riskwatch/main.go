@@ -258,7 +258,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		Addr: cfg.Addr(),
 		Handler: server.New(server.Options{Logger: log, DB: conn, UI: web.Dist(), Providers: provs, Channels: chans, EPG: guide,
 			Auth: users, Streams: streams, Events: bus, Notify: alerts, Sports: sportsSvc, Auto: autoSvc,
-			Health: healthStore, FFmpeg: ffmpeg, Transcode: tcSettings, Updater: updates, BaseURL: cfg.BaseURL, TrustedProxies: cfg.TrustedProxies}),
+			Health: healthStore, FFmpeg: ffmpeg, Transcode: tcSettings, Updater: updates, BaseURL: cfg.BaseURL, CastURL: cfg.CastURL, TrustedProxies: cfg.TrustedProxies}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		// No WriteTimeout: stream responses are long-lived by design.

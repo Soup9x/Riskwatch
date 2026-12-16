@@ -154,3 +154,13 @@ export const GridIcon = ({ size }: P) => (
     <rect x="13" y="13" width="8" height="7" rx="1" />
   </Icon>
 );
+export const CastIcon = ({ size }: P) => (
+  <Icon size={size}>
+    <path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6M2 12a8 8 0 0 1 8 8M2 16a4 4 0 0 1 4 4M2 20h.01" />
+  </Icon>
+);
+export const AirPlayIcon = ({ size }: P) => (
+  <Icon size={size}>
+    <path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1M12 15l5 6H7l5-6z" />
+  </Icon>
+);

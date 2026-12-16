@@ -10,6 +10,8 @@ import { appendLog } from "../lib/updates";
 import { api } from "./client";
 import type { Doc } from "../lib/openapi";
 import type {
+  CastRequest,
+  CastSession,
   AutoSettingsInput,
   AutoSourceInput,
   BulkAction,
@@ -1440,4 +1442,17 @@ export function useRestoreIgnored() {
       ),
     onSuccess: invalidate,
   });
+}
+
+/** createCast registers a cast of a channel or event feed and returns the
+ * URL a TV on the local network plays (Chromecast, AirPlay). */
+export async function createCast(body: CastRequest): Promise<CastSession> {
+  return unwrap(await api.POST("/cast", { body }));
+}
+
+/** stopCast ends a cast; its URL stops working. A cast that already ended
+ * (404) is fine. */
+export async function stopCast(id: number): Promise<void> {
+  const res = await api.DELETE("/cast/{id}", { params: { path: { id } } });
+  if (!res.response.ok && res.response.status !== 404) unwrap(res);
 }

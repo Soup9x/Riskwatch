@@ -32,6 +32,10 @@ type Config struct {
 	// BaseURL is the public URL used in generated output links, e.g.
 	// https://tv.example.com. Empty means derive it from each request.
 	BaseURL string
+	// CastURL is how TVs on the local network reach this server when a
+	// game is cast to them, e.g. http://192.168.1.20:9191. Empty means the
+	// same address as BaseURL, else the one the browser used.
+	CastURL string
 	// SecretKey encrypts provider credentials at rest. Required once
 	// providers are added (M1); optional in M0.
 	SecretKey string
@@ -85,6 +89,7 @@ func Load(getenv func(string) string) (Config, error) {
 		LogLevel:       strings.ToLower(get("LOG_LEVEL", "info")),
 		LogFormat:      strings.ToLower(get("LOG_FORMAT", "text")),
 		BaseURL:        strings.TrimRight(get("BASE_URL", ""), "/"),
+		CastURL:        strings.TrimRight(get("CAST_URL", ""), "/"),
 		SecretKey:      getenv(EnvPrefix + "SECRET_KEY"),
 		TheSportsDBKey: strings.TrimSpace(getenv(EnvPrefix + "THESPORTSDB_API_KEY")),
 		FFmpeg:         get("FFMPEG_PATH", "ffmpeg"),
@@ -137,6 +142,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if cfg.BaseURL != "" && !strings.HasPrefix(cfg.BaseURL, "http://") && !strings.HasPrefix(cfg.BaseURL, "https://") {
 		errs = append(errs, fmt.Errorf("%sBASE_URL must start with http:// or https://", EnvPrefix))
+	}
+	if cfg.CastURL != "" && !strings.HasPrefix(cfg.CastURL, "http://") && !strings.HasPrefix(cfg.CastURL, "https://") {
+		errs = append(errs, fmt.Errorf("%sCAST_URL must start with http:// or https://", EnvPrefix))
 	}
 
 	return cfg, errors.Join(errs...)

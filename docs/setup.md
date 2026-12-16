@@ -61,6 +61,14 @@ If you prefer hand-made channels, **Channels → Sync rules** builds them from g
 
 Each URL carries your private token. *Revoke and regenerate* replaces all of them if one leaks. Riskwatch has no DVR and never asks to record.
 
+### Cast to your TV
+
+Open a game in the player, then press **AirPlay** (Safari on iPhone, iPad or Mac, to an Apple TV or AirPlay TV) or **Cast** (Chrome on a computer or Android, to a Chromecast or Google TV). The TV fetches the game straight from Riskwatch, so it needs to reach the server:
+
+- If you open Riskwatch at `localhost`, or through a public address the TV can't use, set `RISKWATCH_CAST_URL=http://<server LAN address>:9191` in `/opt/riskwatch/.env` and re-run the installer (or `docker compose up -d`).
+- Chromecast only works when Riskwatch is opened over **HTTPS** (Google's rule for web pages); the Cast button is greyed out on `http://` addresses. AirPlay works over plain `http://`.
+- Behind Cloudflare Access, add a bypass rule for `/cast/*` (the links carry their own token) or set `RISKWATCH_CAST_URL` to the LAN address.
+
 ## 8. Add people
 
 **Admin → Users → Add user.** *Viewers* can watch, use the guide, search, follow teams and get their own app URLs; *admins* can change everything. Set how many streams each may watch at once.
@@ -75,7 +83,7 @@ Each URL carries your private token. *Revoke and regenerate* replaces all of the
 
 ## Running it behind a domain
 
-Put Riskwatch behind a reverse proxy or tunnel (Caddy, nginx, Cloudflare Tunnel) and set `RISKWATCH_BASE_URL=https://tv.example.com` so app URLs use it. Keep `RISKWATCH_TRUSTED_PROXIES` limited to that proxy. With Cloudflare Access, apps such as Plex can't sign in through it: add a bypass rule for `/o/*`, `/live/*`, `/player_api.php`, `/get.php` and `/xmltv.php` (they carry their own token), or point apps at the LAN address.
+Put Riskwatch behind a reverse proxy or tunnel (Caddy, nginx, Cloudflare Tunnel) and set `RISKWATCH_BASE_URL=https://tv.example.com` so app URLs use it. Keep `RISKWATCH_TRUSTED_PROXIES` limited to that proxy. With Cloudflare Access, apps such as Plex can't sign in through it: add a bypass rule for `/o/*`, `/live/*`, `/cast/*`, `/player_api.php`, `/get.php` and `/xmltv.php` (they carry their own token), or point apps at the LAN address.
 
 ## Updating and backups
 
