@@ -71,7 +71,7 @@ Each URL carries your private token. *Revoke and regenerate* replaces all of the
 
 ## 10. Follow your teams
 
-**Watch → My teams**: follow teams or whole series. They come first on **Live Events**, filter the schedule and calendar, and drive the "starting soon" alerts. Spoiler-free mode (on by default) hides scores until you ask.
+**Watch → My teams**: follow teams or whole series. They come first on **Live Events**, filter the schedule and calendar, and drive the "starting soon" alerts. Spoiler-free mode (on by default) hides scores until you ask. Under **Game reminders**, add your own Discord webhook or ntfy topic, then *Set up* to get a ping before your teams play (how early, teams or whole leagues, quiet hours). Admins can share a destination with everyone by ticking its *Game reminders* topic on **Admin → Notifications**; each user then chooses it in their reminder settings.
 
 ## Running it behind a domain
 
@@ -79,7 +79,9 @@ Put Riskwatch behind a reverse proxy or tunnel (Caddy, nginx, Cloudflare Tunnel)
 
 ## Updating and backups
 
-- **Update:** `sudo /opt/riskwatch/deploy/install.sh`. Data and key are kept; the database upgrades itself on start.
+- **Update from the web UI:** **Admin → Updates** shows the running version, what's new on the branch the server follows (merged pull requests, new releases) and an **Update now** button. The update runs on the server, not in the container: it fetches the code, rebuilds the image (keeping your FFmpeg choice), backs up the database, restarts and waits for the health check. If the new version doesn't become healthy within 2 minutes, the previous image and the database backup are restored automatically. Streams drop for about a minute during the restart; the page reconnects by itself. The server checks for new code every 6 hours but never updates on its own.
+- **Update from a shell:** `sudo /opt/riskwatch/deploy/install.sh` does the same. If the Updates page says no updater is installed, run this once (twice on a copy older than the Updates page, so the new script runs). `RISKWATCH_UPDATER=0` turns updates from the web UI off.
+- **Automatic database backups:** every update keeps a copy in the data volume's `backups/` folder (the newest 10). `sudo docker exec riskwatch riskwatch backup` makes one by hand. To restore one: `cd /opt/riskwatch && sudo docker compose stop && sudo docker compose run --rm --no-deps riskwatch restore /data/backups/<file>.db && sudo docker compose start`.
 - **Back up:** `.env`, plus the database in the `riskwatch-data` Docker volume:
 
   ```sh
@@ -90,6 +92,19 @@ Put Riskwatch behind a reverse proxy or tunnel (Caddy, nginx, Cloudflare Tunnel)
   ```
 
 - **Restore:** stop it, extract the archive back into the volume the same way, keep the same `.env`, start it.
+
+### How updates from the web UI work (and why it's safe)
+
+A container can't rebuild itself, and giving Riskwatch the Docker socket would mean anyone who took over the app (a bug, a stolen admin password) would control the whole server: the Docker socket is root on the host. Riskwatch doesn't get it. Instead `install.sh` sets up:
+
+- `/var/lib/riskwatch-updater/inbox`, the only host folder Riskwatch can write to. The Updates page drops an `update` or `check` file there.
+- `riskwatch-updater.path`, a systemd unit that notices the file and runs `/usr/local/lib/riskwatch/updater.sh` as root, which runs `install.sh` for the branch set on the server (`RISKWATCH_REF` in `.env`).
+- `/var/lib/riskwatch-updater/state`, mounted read-only, where the updater writes its progress and log for the page.
+- `riskwatch-updater-check.timer`, which checks for new code every 6 hours.
+
+The request carries no instructions: the updater reads only an id and a username from it, and moves it into a root-only folder before reading so it can't be swapped for a link. So the most a compromised Riskwatch could do is ask the server to rebuild the official code. You are trusting the repository's branch, as you already do when you run `install.sh`.
+
+Useful commands: `systemctl status riskwatch-updater.path`, `journalctl -u riskwatch-updater`, `systemctl list-timers riskwatch-updater-check.timer`.
 
 ## Troubleshooting
 

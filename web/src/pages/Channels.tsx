@@ -18,6 +18,8 @@ import { autoState, channelState, groupChannels, lockedLabel, type ChannelSectio
 import { Badge, Button, Checkbox, Chip, Modal, Empty, ErrorText, Field, Highlight, Input, Logo, PageHeader, SectionToggle, Select, Toggle } from "../components/ui";
 import { GameLayout } from "../components/sports";
 import { WatchButton } from "../components/WatchButton";
+import { HealthBadge } from "../components/HealthBadge";
+import { healthDetail } from "../lib/health";
 import { useOpenGame } from "../lib/sportsHooks";
 import { toggled, useStoredView } from "../lib/useStored";
 import { useMinute } from "../lib/useMinute";
@@ -627,6 +629,10 @@ function ChannelEditor({ channel, groups, onClose, onCreated }: { channel: Chann
 
   const reorder = (ids: number[]) => channel && setStreams.mutate({ id: channel.id, streamIds: ids });
   const ids = streams.map((s) => s.id);
+  const order = channel?.stream_order ?? "health";
+  const pinned = streams.filter((s) => s.pinned).map((s) => s.id);
+  const setOrder = (input: ChannelInput) => channel && save.mutate({ id: channel.id, input });
+  const togglePin = (id: number) => setOrder({ pinned_stream_ids: pinned.includes(id) ? pinned.filter((x) => x !== id) : [...pinned, id] });
 
   return (
     <div className="flex flex-col gap-6">
@@ -697,29 +703,57 @@ function ChannelEditor({ channel, groups, onClose, onCreated }: { channel: Chann
 
       {channel && (
         <div>
-          <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
-            Streams, in failover order ({streams.length})
-          </h3>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-medium uppercase tracking-wide text-muted">Streams ({streams.length})</h3>
+            <label className="flex items-center gap-2 text-xs text-muted">
+              Failover order
+              <Select value={order} onChange={(e) => setOrder({ stream_order: e.target.value as "health" | "manual" })} aria-label="Failover order">
+                <option value="health">Most reliable first</option>
+                <option value="manual">As listed</option>
+              </Select>
+            </label>
+          </div>
+          <p className="mb-2 text-xs text-muted">
+            {order === "health"
+              ? "Pinned streams are tried first, then the most reliable. Streams within 10 points keep the listed order."
+              : "Pinned streams are tried first, then the rest as listed."}{" "}
+            “Tried” shows the order a new viewer gets.
+          </p>
           <ErrorText error={setStreams.error} />
           {streams.length === 0 && <p className="text-sm text-muted">No streams yet. Add some below.</p>}
           <ol className="flex flex-col gap-1">
             {streams.map((s, i) => (
               <li key={s.id} className="flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-sm">
                 <span className="w-5 text-center text-xs tabular-nums text-muted">{i + 1}</span>
+                <HealthBadge score={s.health} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate" title="Provider's name for this stream">
                     {s.name}
                   </div>
                   <div className="truncate text-xs text-muted">
                     {s.provider_name} · {s.group_title || "no group"}
-                    {s.tvg_id && ` · ${s.tvg_id}`}
+                    {s.tvg_id && ` · ${s.tvg_id}`} · {healthDetail(s.health)}
                   </div>
                 </div>
+                {s.failover_rank > 0 && (
+                  <span className="whitespace-nowrap text-xs tabular-nums text-muted" title="Position a new viewer's connection tries this stream in">
+                    Tried #{s.failover_rank}
+                  </span>
+                )}
                 {s.removed_at && (
                   <Badge tone="bad" title="The provider no longer lists this stream">
                     gone
                   </Badge>
                 )}
+                <Button
+                  variant={s.pinned ? "primary" : "ghost"}
+                  onClick={() => togglePin(s.id)}
+                  disabled={save.isPending}
+                  aria-pressed={s.pinned}
+                  title={s.pinned ? "Unpin" : "Pin: always try this stream before unpinned ones"}
+                >
+                  {s.pinned ? "Pinned" : "Pin"}
+                </Button>
                 <Button variant="ghost" disabled={i === 0} onClick={() => reorder(move(ids, i, i - 1))} aria-label="Move up">
                   ↑
                 </Button>

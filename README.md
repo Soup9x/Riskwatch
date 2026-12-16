@@ -29,11 +29,12 @@ The script:
 1. Installs Docker, the compose plugin and git if they're missing.
 2. Clones Riskwatch into `/opt/riskwatch`.
 3. Writes `/opt/riskwatch/.env` with a freshly generated `RISKWATCH_SECRET_KEY`. This file is never overwritten, so back it up.
-4. Builds the image, starts the container, waits until it's healthy and prints the URL.
+4. Installs a small host updater (systemd units) so admins can update from the web UI.
+5. Builds the image, backs up the database, starts the container, waits until it's healthy and prints the URL. If an update doesn't come up healthy within 2 minutes, it restores the previous image and the database backup.
 
 Open that URL and create the admin account: the first visit to a new server asks for it. Until an admin exists anyone who can reach the server could claim it, so finish this step straight away.
 
-To update, run it again (`sudo /opt/riskwatch/deploy/install.sh`). Your data and key are kept. You can change the defaults with environment variables, for example `RISKWATCH_PORT=8080`, `RISKWATCH_DIR=/srv/riskwatch` or `RISKWATCH_REF=v0.1.0`, passed as `curl … | sudo RISKWATCH_PORT=8080 bash`.
+To update, open **Admin → Updates** in the web UI (it shows what's new, with the merged pull requests, and has an *Update now* button with a live log), or run the script again (`sudo /opt/riskwatch/deploy/install.sh`). Your data, key, port, branch and FFmpeg choice are kept. You can change the defaults with environment variables, for example `RISKWATCH_PORT=8080`, `RISKWATCH_DIR=/srv/riskwatch` or `RISKWATCH_REF=v0.1.0`, passed as `curl … | sudo RISKWATCH_PORT=8080 bash`.
 
 For backups, running behind a domain or Cloudflare Access, and troubleshooting, see the [setup guide](docs/setup.md).
 
@@ -99,7 +100,8 @@ Everything is set by environment variables, and every one has a default.
 3. **Your account** shows your client URLs: an **M3U playlist**, an **XMLTV guide**, an **HDHomeRun tuner** address for Plex, Jellyfin, Emby or Channels, and **Xtream Codes** login details (server, your username, and a generated password that is *not* your sign-in password). Every URL carries your private token; *Revoke and regenerate* invalidates all of them at once (admins can do this for anyone). You can also create **API keys** for scripts (`Authorization: Bearer rwk_…`).
 4. **Streaming**: every client is served through Riskwatch's proxy. Viewers of the same channel share one connection to the provider. If a stream fails or stalls, Riskwatch moves to the channel's next stream (possibly from another provider). Each provider's *max connections* is respected; a connection left idle by someone who just stopped watching is handed over to the next channel rather than blocking it. HLS (`.m3u8`) sources are passed through as MPEG-TS; encrypted or fMP4 HLS isn't supported yet.
 5. **Watch in the browser**: the **▶ Watch** button (on the Guide, Search and Channels pages, or a channel's name in the Guide) plays the channel live in a floating window over the page you're on. It keeps playing while you move between pages; drag it by its title bar, make it smaller or larger, minimise it to a bar at the bottom, or go fullscreen. The pop-out button opens it on its own page in a new tab (with what's on now and next). It goes through the same proxy, so failover, provider limits and the user's stream limit apply, and it shows on the dashboard as *web player*. The red ✕ (or leaving the pop-out page) stops the stream. No FFmpeg is needed: the browser remuxes the MPEG-TS itself ([mpegts.js](https://github.com/xqq/mpegts.js)). It plays H.264 or H.265 video with AAC, MP3 or Opus audio (H.265 and AC-3 only where the browser supports them); MPEG-2 video can't play in browsers, so for those channels use **Open in external player**, which opens VLC, IINA, mpv or similar. There is no DVR and nothing ever asks to record.
-6. **Dashboard** (admins) shows who is watching what, through which app and from where, each provider's connections in use, and recent activity: streams starting and stopping, failovers, limits being hit, playlist and guide refresh results, failed sign-ins. You can disconnect a viewer from there. The same events can be sent as notifications (below).
+6. **Stream health**: the proxy keeps a reliability score (0–100) for every provider stream from how it actually plays: failed starts, stalls, drops, reconnects and time to the first byte. Recent days count most (problems fade with a 3-day half-life), so a fixed stream climbs back. By default each channel tries its **most reliable streams first**; streams within 10 points of each other keep your listed order, and a stream with no history counts as 75. In the channel editor every stream shows its score, what went wrong and where a new viewer tries it (*Tried #1*); **Pin** a stream to always try it first, or set *Failover order* to *As listed*. Pins don't count as an edit of an automatic channel's streams. **Admin → Stream health** lists every stream that has played, least reliable first, with *Reset* to forget one's history. Scores are written once a minute, so they cost nothing per viewer.
+7. **Dashboard** (admins) shows who is watching what, through which app and from where, each provider's connections in use, and recent activity: streams starting and stopping, failovers, limits being hit, playlist and guide refresh results, failed sign-ins. You can disconnect a viewer from there. The same events can be sent as notifications (below).
 
 ## Transcoding presets (optional)
 
@@ -165,7 +167,8 @@ Each destination picks what it gets: streams started (who, which channel, which 
 3. **My teams**: follow teams or whole series (F1, a golf tour). They come first, filter the schedule, calendar and search, and make up your calendar feed. Each user has their own.
 4. **Spoiler-free** is on by default: ended games say only "Ended", live games only "Live", and scores stay hidden until you click *Show score* on one game. Turn it off on Live Events, My teams or your account page.
 5. **Calendar**: a month of games and sessions with a day agenda. *Add to my calendar* gives a private iCal address for Google, Apple or Outlook calendar (it follows your teams and your spoiler-free setting).
-6. **Search** (sidebar box, `/` or Ctrl+K) now finds games and sessions too, live and upcoming first: `lions bears`, `f1 quali`, `fp2`, `abu dhabi gp`.
+6. **Game reminders** (My teams → *Game reminders*): a ping a few minutes before your teams play, e.g. "Lions kick off in 15 minutes", with a link that opens the game in the player once its automatic event channel exists. Each user picks how early (default 15 minutes), teams and/or whole leagues, and quiet hours, and sends them to their own Discord webhook, ntfy topic, Gotify app or webhook, or to a shared destination an admin opened to the *Game reminders* topic. Each game is reminded once (restarts, small time changes and the same game from two sources don't repeat it; a game postponed by hours is reminded again), and reminders never contain scores. Set `RISKWATCH_BASE_URL` so links use your public address; otherwise the address you saved the settings from is used.
+7. **Search** (sidebar box, `/` or Ctrl+K) now finds games and sessions too, live and upcoming first: `lions bears`, `f1 quali`, `fp2`, `abu dhabi gp`.
 
 ## API
 
@@ -203,7 +206,7 @@ See [`CLAUDE.md`](CLAUDE.md) for the code layout and conventions.
 | **M6** ✅ | Sports UI: Live Events, My Teams, Where to watch, spoiler-free scores, racing and golf sessions, calendar and iCal, sports search |
 | **M7** ✅ | Alerts (Discord, ntfy, Gotify, webhooks, sports alerts), transcoding presets and FFmpeg image, setup guide, in-app API docs |
 
-After v1: multiview (2–4 streams at once in the browser) and stream reliability scores (rank failover by how often each stream buffers or drops).
+After v1: multiview (2–4 streams at once in the browser) and stream reliability scores (done: see *Stream health* above).
 
 ## Acknowledgements
 

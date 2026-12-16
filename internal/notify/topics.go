@@ -25,6 +25,12 @@ type Topic struct {
 	// DedupKey identifies "the same notification" for the dedup window. Nil
 	// uses the topic key plus the event message.
 	DedupKey func(events.Event) string `json:"-"`
+	// Personal topics are about one user (a game reminder). Their events
+	// carry Data "user_id" (int64) and "destinations" ([]int64, shared
+	// destinations that user chose) and go only to that user's own
+	// destinations and to the chosen shared ones that have the topic.
+	// Users' own destinations get nothing else.
+	Personal bool `json:"personal"`
 }
 
 func (t Topic) matches(e events.Event) bool {
@@ -83,6 +89,18 @@ func DefaultTopicKeys() []string {
 	return out
 }
 
+// PersonalTopicKeys returns the keys of personal topics.
+func PersonalTopicKeys() []string {
+	out := []string{}
+	for _, t := range Topics() {
+		if t.Personal {
+			out = append(out, t.Key)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 func topicByKey(key string) (Topic, bool) {
 	topicsMu.RLock()
 	defer topicsMu.RUnlock()
@@ -133,6 +151,8 @@ const (
 	autoSynced     = "auto.synced"
 	sportsStarting = "sports.starting"
 	sportsNoStream = "sports.no_stream"
+	// SportsReminder is sports.EventReminder: a user's game reminder.
+	SportsReminder = "sports.reminder"
 )
 
 // Built-in topics: the admin events published since M3.
@@ -172,6 +192,8 @@ func init() {
 			DedupKey: dataKey("event_id")},
 		Topic{Key: sportsNoStream, Label: "Followed game starting with no channel or stream", Group: "Sports", Default: true,
 			DedupKey: dataKey("event_id")},
+		Topic{Key: SportsReminder, Label: "Game reminders (each user's followed teams, for users who choose this destination)",
+			Group: "Sports", Personal: true, DedupKey: dataKey("user_id", "event_id")},
 		Topic{Key: events.LoginFailed, Label: "Failed sign-in", Group: "Security",
 			DedupKey: dataKey("username", "client_ip")},
 		Topic{Key: events.LoginRateLimited, Label: "Sign-in blocked after repeated failures", Group: "Security", Default: true,

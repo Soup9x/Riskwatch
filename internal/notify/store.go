@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -67,6 +68,8 @@ type Destination struct {
 	LastErrorAt   *time.Time `json:"last_error_at"`
 	CreatedAt     time.Time  `json:"created_at"`
 	UpdatedAt     time.Time  `json:"updated_at"`
+	// UserID is set on a user's own destination (see Store.Owned).
+	UserID *int64 `json:"-"`
 }
 
 // Input creates or updates a destination. Nil fields are left unchanged on
@@ -150,6 +153,9 @@ type Store struct {
 	db  *sql.DB
 	box *secrets.Box
 	now func() time.Time
+	// owner scopes the store to one user's own destinations; 0 is the
+	// shared (admin) ones.
+	owner int64
 	// onChange is called after any write so the notifier reloads.
 	onChange func()
 }
@@ -162,6 +168,23 @@ func NewStore(db *sql.DB, box *secrets.Box, now func() time.Time) *Store {
 	return &Store{db: db, box: box, now: now}
 }
 
+// Owned returns the store of one user's own destinations. They only carry
+// personal topics (game reminders) for that user and are not listed to
+// admins; the shared store never shows or changes them.
+func (s *Store) Owned(userID int64) *Store {
+	c := *s
+	c.owner = userID
+	return &c
+}
+
+// scope is the WHERE condition selecting this store's destinations.
+func (s *Store) scope() (string, []any) {
+	if s.owner == 0 {
+		return "user_id IS NULL", nil
+	}
+	return "user_id = ?", []any{s.owner}
+}
+
 func (s *Store) changed() {
 	if s.onChange != nil {
 		s.onChange()
@@ -169,7 +192,7 @@ func (s *Store) changed() {
 }
 
 const destCols = `id, name, kind, enabled, config_enc, target, topics, dedup_minutes, rate_per_minute,
-	last_sent_at, last_error, last_error_at, created_at, updated_at`
+	last_sent_at, last_error, last_error_at, created_at, updated_at, user_id`
 
 type scanner interface{ Scan(...any) error }
 
@@ -178,11 +201,15 @@ func scanDest(sc scanner) (Destination, string, error) {
 		d                  Destination
 		sealed, topicsCSV  string
 		lastSent, lastErrA sql.NullTime
+		userID             sql.NullInt64
 	)
 	err := sc.Scan(&d.ID, &d.Name, &d.Kind, &d.Enabled, &sealed, &d.Target, &topicsCSV, &d.DedupMinutes, &d.RatePerMinute,
-		&lastSent, &d.LastError, &lastErrA, &d.CreatedAt, &d.UpdatedAt)
+		&lastSent, &d.LastError, &lastErrA, &d.CreatedAt, &d.UpdatedAt, &userID)
 	if err != nil {
 		return d, "", err
+	}
+	if userID.Valid {
+		d.UserID = &userID.Int64
 	}
 	d.Topics = splitTopics(topicsCSV)
 	if lastSent.Valid {
@@ -221,9 +248,12 @@ func (s *Store) open(d *Destination, sealed string) (config, error) {
 	return c, nil
 }
 
-// List returns every destination, by name.
+// List returns the store's destinations, by name.
 func (s *Store) List(ctx context.Context) ([]Destination, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+destCols+` FROM notification_destinations ORDER BY LOWER(name), id`)
+	where, args := s.scope()
+	//nolint:gosec // G202: the scope is a constant condition
+	rows, err := s.db.QueryContext(ctx, `SELECT `+destCols+` FROM notification_destinations WHERE `+where+`
+		ORDER BY LOWER(name), id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -248,7 +278,10 @@ func (s *Store) Get(ctx context.Context, id int64) (Destination, error) {
 }
 
 func (s *Store) get(ctx context.Context, id int64) (Destination, string, error) {
-	d, sealed, err := scanDest(s.db.QueryRowContext(ctx, `SELECT `+destCols+` FROM notification_destinations WHERE id = ?`, id))
+	where, args := s.scope()
+	//nolint:gosec // G202: the scope is a constant condition
+	d, sealed, err := scanDest(s.db.QueryRowContext(ctx, `SELECT `+destCols+` FROM notification_destinations
+		WHERE id = ? AND `+where, append([]any{id}, args...)...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, "", ErrNotFound
 	}
@@ -265,7 +298,8 @@ type withConfig struct {
 	cfg config
 }
 
-// loadEnabled returns enabled destinations with their configs. Ones whose
+// loadEnabled returns every enabled destination, shared and personal, with
+// their configs. Ones whose
 // config cannot be opened are returned in bad.
 func (s *Store) loadEnabled(ctx context.Context) (ok []withConfig, bad map[int64]error, err error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+destCols+` FROM notification_destinations WHERE enabled = ? ORDER BY id`, true)
@@ -319,8 +353,18 @@ func normTopics(in []string) ([]string, error) {
 	return out, nil
 }
 
-// apply merges in into d and c, validating the result.
-func apply(d *Destination, c *config, in Input) error {
+// apply is applyInput plus the rule that a user's own destination carries
+// exactly the personal topics.
+func (s *Store) apply(d *Destination, c *config, in Input) error {
+	if s.owner != 0 {
+		in.Topics = nil
+		d.Topics = PersonalTopicKeys()
+	}
+	return applyInput(d, c, in)
+}
+
+// applyInput merges in into d and c, validating the result.
+func applyInput(d *Destination, c *config, in Input) error {
 	if in.Name != nil {
 		d.Name = strings.TrimSpace(*in.Name)
 	}
@@ -396,13 +440,18 @@ func (s *Store) seal(c config) (string, error) {
 	return s.box.Seal(string(raw))
 }
 
-// Create adds a destination. Topics default to DefaultTopicKeys.
+// Create adds a destination. Topics default to DefaultTopicKeys; a user's
+// own destination always carries the personal topics.
 func (s *Store) Create(ctx context.Context, in Input) (Destination, error) {
 	d := Destination{Enabled: true, DedupMinutes: DefaultDedupMinutes, RatePerMinute: DefaultRatePerMinute,
 		Topics: DefaultTopicKeys()}
 	var c config
-	if err := apply(&d, &c, in); err != nil {
+	if err := s.apply(&d, &c, in); err != nil {
 		return d, err
+	}
+	var owner any
+	if s.owner != 0 {
+		owner = s.owner
 	}
 	sealed, err := s.seal(c)
 	if err != nil {
@@ -410,9 +459,10 @@ func (s *Store) Create(ctx context.Context, in Input) (Destination, error) {
 	}
 	now := s.now().UTC()
 	res, err := s.db.ExecContext(ctx, `INSERT INTO notification_destinations
-		(name, kind, enabled, config_enc, target, topics, dedup_minutes, rate_per_minute, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		d.Name, d.Kind, d.Enabled, sealed, c.target(d.Kind), strings.Join(d.Topics, ","), d.DedupMinutes, d.RatePerMinute, now, now)
+		(name, kind, enabled, config_enc, target, topics, dedup_minutes, rate_per_minute, created_at, updated_at, user_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		d.Name, d.Kind, d.Enabled, sealed, c.target(d.Kind), strings.Join(d.Topics, ","), d.DedupMinutes, d.RatePerMinute, now, now,
+		owner)
 	if err != nil {
 		return d, err
 	}
@@ -434,7 +484,7 @@ func (s *Store) Update(ctx context.Context, id int64, in Input) (Destination, er
 	if err != nil {
 		return d, err
 	}
-	if err := apply(&d, &c, in); err != nil {
+	if err := s.apply(&d, &c, in); err != nil {
 		return d, err
 	}
 	sealed, err = s.seal(c)
@@ -454,7 +504,10 @@ func (s *Store) Update(ctx context.Context, id int64, in Input) (Destination, er
 
 // Delete removes a destination.
 func (s *Store) Delete(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM notification_destinations WHERE id = ?`, id)
+	where, args := s.scope()
+	//nolint:gosec // G202: the scope is a constant condition
+	res, err := s.db.ExecContext(ctx, `DELETE FROM notification_destinations WHERE id = ? AND `+where,
+		append([]any{id}, args...)...)
 	if err != nil {
 		return err
 	}
@@ -478,4 +531,36 @@ func (s *Store) recordResult(ctx context.Context, id int64, sendErr error) error
 	}
 	_, err := s.db.ExecContext(ctx, `UPDATE notification_destinations SET last_error = ?, last_error_at = ? WHERE id = ?`, msg, now, id)
 	return err
+}
+
+// Offered is a shared destination users may choose for a personal topic,
+// as listed to any user.
+type Offered struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	Kind Kind   `json:"kind"`
+}
+
+// Offering lists the enabled shared destinations that carry topic, by name.
+func (s *Store) Offering(ctx context.Context, topic string) ([]Offered, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, kind, topics FROM notification_destinations
+		WHERE user_id IS NULL AND enabled = ? ORDER BY LOWER(name), id`, true)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []Offered{}
+	for rows.Next() {
+		var (
+			o   Offered
+			csv string
+		)
+		if err := rows.Scan(&o.ID, &o.Name, &o.Kind, &csv); err != nil {
+			return nil, err
+		}
+		if slices.Contains(splitTopics(csv), topic) {
+			out = append(out, o)
+		}
+	}
+	return out, rows.Err()
 }

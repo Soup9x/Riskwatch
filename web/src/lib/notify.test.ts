@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { defaultTopicKeys, groupTopics, topicSummary } from "./notify";
 
 const topics = [
-  { key: "stream.started", label: "Stream started", group: "Streams", default: true },
-  { key: "stream.stopped", label: "Stream stopped", group: "Streams", default: false },
-  { key: "limit.user", label: "User limit", group: "Limits", default: true },
-  { key: "sports.game", label: "Game starting", group: "Sports", default: false },
+  { key: "stream.started", label: "Stream started", group: "Streams", default: true, personal: false },
+  { key: "stream.stopped", label: "Stream stopped", group: "Streams", default: false, personal: false },
+  { key: "limit.user", label: "User limit", group: "Limits", default: true, personal: false },
+  { key: "sports.game", label: "Game starting", group: "Sports", default: false, personal: false },
 ];
 
 describe("notification topics", () => {

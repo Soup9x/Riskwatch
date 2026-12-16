@@ -38,6 +38,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Version, available updates and the current or last update
+         * @description Admins only. Updates are run by a host-side updater that deploy/install.sh installs (a systemd unit); Riskwatch only drops a request into a shared folder and reads the updater's progress. `available` is false, with a `problem`, when no updater is installed.
+         */
+        get: operations["getUpdateStatus"];
+        put?: never;
+        /**
+         * Update Riskwatch now
+         * @description Queues an update of the branch configured on the host (install.sh backs up the database, rebuilds, restarts and rolls back if the health check fails). Riskwatch restarts during the update.
+         */
+        post: operations["startUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/update/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look for new code now
+         * @description The host updater also checks every 6 hours by itself.
+         */
+        post: operations["checkForUpdates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/system/update/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The current or last update's log, from an offset */
+        get: operations["getUpdateLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/openapi.json": {
         parameters: {
             query?: never;
@@ -214,6 +275,45 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stream-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reliability of streams that have played
+         * @description The proxy records every upstream connection: time to the first byte, failures to start, stalls, drops and reconnects. Counts decay with a 3-day half-life, so they describe recent behaviour. Only streams with a history are listed, worst first unless sort=best.
+         */
+        get: operations["listStreamHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stream-health/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Forget a stream's history (it starts again unrated) */
+        delete: operations["resetStreamHealth"];
         options?: never;
         head?: never;
         patch?: never;
@@ -832,8 +932,92 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Follow teams and leagues, or turn spoiler-free mode on or off */
+        /** Follow teams and leagues, turn spoiler-free mode on or off, or set game reminders */
         patch: operations["updateMySports"];
+        trace?: never;
+    };
+    "/me/notifications/shared": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shared destinations you can send your game reminders to
+         * @description Enabled shared destinations whose admin turned on the game reminders topic. Names and kinds only.
+         */
+        get: operations["listOfferedNotificationDestinations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/notifications/destinations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your own notification destinations (game reminders)
+         * @description Any role. Your own destinations only get your game reminders. URLs and tokens are never returned.
+         */
+        get: operations["listMyNotificationDestinations"];
+        put?: never;
+        /**
+         * Add one of your own destinations
+         * @description Topics are ignored; your own destinations carry the personal topics (game reminders).
+         */
+        post: operations["createMyNotificationDestination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/notifications/destinations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Get one of your own destinations */
+        get: operations["getMyNotificationDestination"];
+        put?: never;
+        post?: never;
+        /** Delete one of your own destinations */
+        delete: operations["deleteMyNotificationDestination"];
+        options?: never;
+        head?: never;
+        /** Change one of your own destinations */
+        patch: operations["updateMyNotificationDestination"];
+        trace?: never;
+    };
+    "/me/notifications/destinations/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a test notification to one of your own destinations */
+        post: operations["testMyNotificationDestination"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/me/outputs": {
@@ -1592,6 +1776,82 @@ export interface components {
                 [key: string]: string;
             };
         };
+        UpdateStatus: {
+            /** @description A host updater is installed and its inbox is writable. */
+            available: boolean;
+            /** @description Why updates are unavailable, with what to do about it. */
+            problem?: string;
+            running: components["schemas"]["BuildInfo"];
+            host?: {
+                /** @description The branch or tag install.sh deploys. */
+                ref: string;
+                /** @description Web address of the repository (GitHub only). */
+                repo_url?: string;
+                /** @description The FFmpeg image is built (kept across updates). */
+                ffmpeg: boolean;
+                dir: string;
+                /** Format: date-time */
+                installed_at?: string;
+            };
+            check?: {
+                /** Format: date-time */
+                checked_at?: string;
+                /** @description Commit checked out on the host. */
+                current_commit: string;
+                remote_commit: string;
+                /** @description Commits on the branch that are not deployed. */
+                behind: number;
+                latest_tag?: string;
+                new_tags: string[];
+                error?: string;
+                /** @description A check was asked for and has not run yet. */
+                pending: boolean;
+            };
+            /** @description What an update would bring, newest first (merged PRs and direct commits). */
+            changelog: components["schemas"]["UpdateChange"][];
+            update?: components["schemas"]["UpdateRun"];
+        };
+        BuildInfo: {
+            version: string;
+            commit: string;
+            build_date: string;
+            go_version: string;
+        };
+        UpdateChange: {
+            sha: string;
+            pr?: number;
+            title: string;
+            author: string;
+            /** Format: date-time */
+            date: string;
+            url?: string;
+        };
+        UpdateRun: {
+            id: string;
+            /** @enum {string} */
+            state: "queued" | "running" | "succeeded" | "failed" | "rolled_back";
+            /** @description The step install.sh is on. */
+            phase?: string;
+            requested_by?: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+            from_commit?: string;
+            to_commit?: string;
+            /** @description Database backup taken before the update (path inside the container). */
+            backup?: string;
+            message?: string;
+        };
+        UpdateLog: {
+            text: string;
+            /** Format: int64 */
+            offset: number;
+            /** Format: int64 */
+            next: number;
+            /** @description The log belongs to a newer run; drop what you have. */
+            reset: boolean;
+        };
         SystemInfo: {
             /** @example 0.1.0 */
             version: string;
@@ -1712,8 +1972,49 @@ export interface components {
             total: number;
         };
         ChannelStream: components["schemas"]["Stream"] & {
-            /** @description 0 is tried first. */
+            /** @description Listed position; 0 is first. */
             priority: number;
+            /** @description Tried before every unpinned stream. */
+            pinned: boolean;
+            /** @description 1-based position the proxy tries this stream in (0 when scores are unavailable). */
+            failover_rank: number;
+            health: components["schemas"]["HealthSummary"] | null;
+        };
+        /** @description A stream's recent reliability. Counts are decayed (3-day half-life). score is 0-100; a stream with no history is unrated at 75. */
+        HealthSummary: {
+            score: number;
+            rated: boolean;
+            attempts: number;
+            /** @description Attempts that never delivered data. */
+            failures: number;
+            stalls: number;
+            drops: number;
+            reconnects: number;
+            play_hours: number;
+            avg_startup_seconds: number | null;
+            /** @enum {string} */
+            last_problem: "" | "failed" | "stall" | "drop";
+            /** Format: date-time */
+            last_problem_at: string | null;
+            /** Format: date-time */
+            last_played_at: string | null;
+        };
+        StreamHealth: {
+            /** Format: int64 */
+            stream_id: number;
+            stream_name: string;
+            group_title: string;
+            /** Format: int64 */
+            provider_id: number;
+            provider_name: string;
+            removed: boolean;
+            /** @description Channels that list the stream. */
+            channels: number;
+            health: components["schemas"]["HealthSummary"];
+        };
+        StreamHealthPage: {
+            items: components["schemas"]["StreamHealth"][];
+            total: number;
         };
         Channel: {
             /** Format: int64 */
@@ -1734,6 +2035,11 @@ export interface components {
             stream_count: number;
             /** @description Streams the provider still lists. */
             active_stream_count: number;
+            /**
+             * @description Failover order: health tries pinned streams, then the most reliable (streams within 10 points keep their listed order); manual tries pinned streams, then as listed.
+             * @enum {string}
+             */
+            stream_order: "health" | "manual";
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -1769,6 +2075,10 @@ export interface components {
             enabled?: boolean;
             /** @description Streams in priority order (replaces the current list). */
             stream_ids?: number[];
+            /** @enum {string} */
+            stream_order?: "health" | "manual";
+            /** @description Replaces the pinned streams; each must be linked to the channel. Pins and stream_order don't lock an automatic channel's streams. */
+            pinned_stream_ids?: number[];
             /** @description Automatic channels only: hand these fields back to automatic management. Editing a field locks it. */
             unlock?: ("name" | "number" | "group" | "logo" | "streams" | "tvg_id")[];
         };
@@ -2276,6 +2586,14 @@ export interface components {
             group: string;
             /** @description Preselected for new destinations. */
             default: boolean;
+            /** @description About one user (game reminders). A shared destination with this topic is offered to users, and gets a user's notifications only when they choose it. */
+            personal: boolean;
+        };
+        NotificationOffered: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            kind: components["schemas"]["NotificationKind"];
         };
         NotificationDestination: {
             /** Format: int64 */
@@ -2493,9 +2811,52 @@ export interface components {
             spoiler_free: boolean;
             teams: components["schemas"]["SportsTeam"][];
             leagues: components["schemas"]["SportsLeagueRef"][];
+            reminders: components["schemas"]["GameReminders"];
+        };
+        /** @description Game reminders: a notification lead_minutes before games of followed teams (teams) and every game or session of followed leagues (leagues), sent to your own destinations (/me/notifications/destinations) and the shared ones you chose. Once per game, never with scores; it links to the player once an automatic event channel carries the game. */
+        GameReminders: {
+            /** @description Off by default. */
+            enabled: boolean;
+            /** @description Default 15. */
+            lead_minutes: number;
+            /** @description Remind about games of followed teams. */
+            teams: boolean;
+            /** @description Remind about every game or session of followed leagues and series. */
+            leagues: boolean;
+            /**
+             * @description HH:MM in time_zone; empty with quiet_end means no quiet hours. May wrap midnight.
+             * @example 23:00
+             */
+            quiet_start: string;
+            /** @example 07:00 */
+            quiet_end: string;
+            /**
+             * @description IANA zone for quiet hours and times in messages (empty is UTC).
+             * @example America/New_York
+             */
+            time_zone: string;
+            /** @description Shared destinations chosen from /me/notifications/shared. */
+            destinations: number[];
+            /**
+             * @description Address for watch links when the server has no RISKWATCH_BASE_URL.
+             * @example https://riskwatch.example.com
+             */
+            link_base: string;
+        };
+        GameRemindersInput: {
+            enabled?: boolean;
+            lead_minutes?: number;
+            teams?: boolean;
+            leagues?: boolean;
+            quiet_start?: string;
+            quiet_end?: string;
+            time_zone?: string;
+            destinations?: number[];
+            link_base?: string;
         };
         MySportsInput: {
             spoiler_free?: boolean;
+            reminders?: components["schemas"]["GameRemindersInput"];
             /** @description Replaces the followed teams. */
             team_ids?: number[];
             /** @description Replaces the followed leagues. */
@@ -2918,6 +3279,131 @@ export interface operations {
             };
         };
     };
+    getUpdateStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Update status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatus"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    startUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queued. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                    };
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description An update is already queued or running (code update_running). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No host updater is installed (code updater_unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    checkForUpdates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Check queued; the status as it is now. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatus"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description No host updater is installed (code updater_unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getUpdateLog: {
+        parameters: {
+            query?: {
+                /** @description Byte offset to read from (the previous call's `next`). */
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Part of the log (at most 64 KiB). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateLog"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description Updates from the web UI are not set up. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     getOpenAPI: {
         parameters: {
             query?: never;
@@ -3218,6 +3704,52 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["StreamPage"];
                 };
+            };
+        };
+    };
+    listStreamHealth: {
+        parameters: {
+            query?: {
+                provider_id?: number;
+                sort?: "worst" | "best";
+                limit?: components["parameters"]["Limit"];
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of rated streams. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreamHealthPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    resetStreamHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reset. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -4430,6 +4962,178 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+        };
+    };
+    listOfferedNotificationDestinations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description By name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationOffered"][];
+                };
+            };
+        };
+    };
+    listMyNotificationDestinations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description By name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationDestination"][];
+                };
+            };
+        };
+    };
+    createMyNotificationDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationDestinationInput"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationDestination"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    getMyNotificationDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The destination. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationDestination"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteMyNotificationDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateMyNotificationDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationDestinationInput"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationDestination"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    testMyNotificationDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "sent";
+                    };
+                };
+            };
+            404: components["responses"]["NotFound"];
+            /** @description The destination refused or could not be reached (code delivery_failed). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     getMyOutputs: {

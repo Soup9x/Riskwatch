@@ -1,0 +1,14 @@
+# Installed by deploy/install.sh. Started by riskwatch-updater.path.
+[Unit]
+Description=Riskwatch updater (requests from the web UI)
+After=docker.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=1h
+StartLimitBurst=20
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/riskwatch/updater.sh inbox
+TimeoutStartSec=45min
+Nice=5
+PrivateTmp=yes

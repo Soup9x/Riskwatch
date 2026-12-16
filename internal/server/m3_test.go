@@ -20,6 +20,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/db"
 	"github.com/Soup9x/Riskwatch/internal/epg"
 	"github.com/Soup9x/Riskwatch/internal/events"
+	"github.com/Soup9x/Riskwatch/internal/health"
 	"github.com/Soup9x/Riskwatch/internal/notify"
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/secrets"
@@ -33,6 +34,7 @@ type testEnv struct {
 	h        http.Handler
 	auth     *auth.Store
 	streams  *stream.Manager
+	health   *health.Store
 	bus      *events.Bus
 	sports   *sports.Service
 	admin    auth.User
@@ -75,8 +77,10 @@ func buildEnv(t *testing.T, key string, mod func(*Options), withAdmin bool) *tes
 	users := auth.NewStore(conn, nil)
 	users.Iterations = 1000
 	bus := events.New(100, nil)
-	mgr := stream.NewManager(stream.Options{Resolver: StreamResolver(provs.Store), Events: bus, Linger: 20 * time.Millisecond,
-		StartTimeout: 3 * time.Second})
+	hs := health.NewStore(conn, nil, nil)
+	chans.Health = hs
+	mgr := stream.NewManager(stream.Options{Resolver: StreamResolver(provs.Store, hs), Events: bus, Linger: 20 * time.Millisecond,
+		StartTimeout: 3 * time.Second, Health: hs})
 	t.Cleanup(mgr.Close)
 	alerts := notify.New(notify.Options{DB: conn, Box: box, Logger: quietLogger(), RetryDelay: time.Millisecond})
 	t.Cleanup(alerts.Close)
@@ -95,11 +99,11 @@ func buildEnv(t *testing.T, key string, mod func(*Options), withAdmin bool) *tes
 	autoSvc := auto.NewService(auto.Options{DB: conn, Events: bus, Guide: guide.Store})
 	chans.SkipStreams = autoSvc.ClaimedStreams
 	opts := Options{Logger: quietLogger(), DB: conn, Providers: provs, Channels: chans, EPG: guide, Auth: users,
-		Streams: mgr, Events: bus, Notify: alerts, Transcode: tc, Sports: sportsSvc, Auto: autoSvc}
+		Streams: mgr, Health: hs, Events: bus, Notify: alerts, Transcode: tc, Sports: sportsSvc, Auto: autoSvc}
 	if mod != nil {
 		mod(&opts)
 	}
-	env := &testEnv{h: New(opts), auth: users, streams: mgr, bus: bus, sports: sportsSvc}
+	env := &testEnv{h: New(opts), auth: users, streams: mgr, health: hs, bus: bus, sports: sportsSvc}
 	if withAdmin {
 		name, pass, role := "admin", "correct horse", auth.RoleAdmin
 		env.admin, err = users.CreateUser(ctx, auth.UserInput{Username: &name, Password: &pass, Role: &role})

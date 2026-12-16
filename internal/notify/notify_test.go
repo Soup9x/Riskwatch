@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -409,5 +410,124 @@ func TestSportsTopics(t *testing.T) {
 		if !ok || tp.Group != "Sports" || !tp.matches(events.Event{Type: key}) {
 			t.Errorf("topic %s = %+v, %v", key, tp, ok)
 		}
+	}
+}
+
+func TestPersonalDestinationsAndReminders(t *testing.T) {
+	h, srv := newHook(t)
+	s := newService(t, nil)
+	ctx := context.Background()
+	for _, id := range []int{1, 2} {
+		if _, err := s.Store.db.ExecContext(ctx, `INSERT INTO users (id, username, password_hash, role, output_token,
+			created_at, updated_at) VALUES (?, ?, 'x', 'viewer', ?, ?, ?)`, id, "u"+string(rune('0'+id)), "tok"+string(rune('0'+id)),
+			time.Now(), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hook := func(st *Store, name string, topics ...string) Destination {
+		t.Helper()
+		d, err := st.Create(ctx, Input{Name: ptr(name), Kind: ptr(KindWebhook), URL: ptr(srv.URL + "/" + name), Topics: &topics})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	shared := hook(s.Store, "shared", SportsReminder, events.StreamStarted)
+	plain := hook(s.Store, "plain", events.StreamStarted)
+	mine := hook(s.Store.Owned(1), "mine", events.StreamStarted)
+	theirs := hook(s.Store.Owned(2), "theirs")
+	if !slices.Equal(mine.Topics, []string{SportsReminder}) {
+		t.Errorf("own topics = %v", mine.Topics)
+	}
+
+	// Each store sees only its own.
+	names := func(st *Store) string {
+		list, err := st.List(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, d := range list {
+			out = append(out, d.Name)
+		}
+		return strings.Join(out, ",")
+	}
+	if got := names(s.Store); got != "plain,shared" {
+		t.Errorf("shared list = %s", got)
+	}
+	if got := names(s.Store.Owned(1)); got != "mine" {
+		t.Errorf("own list = %s", got)
+	}
+	if _, err := s.Store.Owned(1).Get(ctx, theirs.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("other user's destination: %v", err)
+	}
+	if _, err := s.Store.Get(ctx, mine.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("own destination via shared store: %v", err)
+	}
+	if err := s.Store.Owned(1).Delete(ctx, theirs.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("delete other user's: %v", err)
+	}
+	if offered, err := s.Store.Offering(ctx, SportsReminder); err != nil || len(offered) != 1 || offered[0].ID != shared.ID {
+		t.Errorf("offering = %+v %v", offered, err)
+	}
+
+	bus := events.New(10, nil)
+	defer s.Start(bus)()
+	// Admin events never reach users' own destinations.
+	bus.Publish(events.Event{Type: events.StreamStarted, Message: "x", Data: map[string]any{"user_id": 1, "channel_id": 1}})
+	h.wait(t, 2)
+	h.none(t)
+	paths := func(from int) []string {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		var out []string
+		for _, r := range h.reqs[from:] {
+			out = append(out, r.URL.Path)
+		}
+		slices.Sort(out)
+		return out
+	}
+	if got := paths(0); !slices.Equal(got, []string{"/plain", "/shared"}) {
+		t.Fatalf("admin event went to %v", got)
+	}
+	// User 1's reminder: their own destination, plus the shared one they
+	// chose if it carries the topic ("plain" does not).
+	bus.Publish(events.Event{Type: SportsReminder, Message: "Hawks at Owls (NBA) at 7:00 PM EST.", Personal: true,
+		Data: map[string]any{"user_id": int64(1), "destinations": []int64{shared.ID, plain.ID}, "event_id": int64(5),
+			"notify_title": "Hawks tip off in 15 minutes", "url": "https://rw.example.test/watch/9"}})
+	h.wait(t, 2)
+	h.none(t)
+	if got := paths(2); !slices.Equal(got, []string{"/mine", "/shared"}) {
+		t.Fatalf("reminder went to %v", got)
+	}
+	if v := h.body(2); v["title"] != "Hawks tip off in 15 minutes" || v["url"] != "https://rw.example.test/watch/9" {
+		t.Errorf("reminder body = %v", v)
+	}
+	if len(bus.Recent(10)) != 1 {
+		t.Error("personal event kept in the dashboard list")
+	}
+	// Not chosen: only their own.
+	bus.Publish(events.Event{Type: SportsReminder, Message: "y", Personal: true,
+		Data: map[string]any{"user_id": int64(2), "event_id": int64(6)}})
+	h.wait(t, 1)
+	h.none(t)
+	if got := paths(4); !slices.Equal(got, []string{"/theirs"}) {
+		t.Fatalf("second reminder went to %v", got)
+	}
+}
+
+func TestReminderLinkPayloads(t *testing.T) {
+	m := Message{Topic: SportsReminder, Title: "Lions kick off in 15 minutes", Text: "Bears at Lions (NFL) at 1:00 PM EST.",
+		Level: events.Info, URL: "https://rw.example.test/watch/9"}
+	emb := discordPayload(m)["embeds"].([]map[string]any)[0]
+	if emb["url"] != m.URL || !strings.Contains(emb["description"].(string), "[Watch in Riskwatch](https://rw.example.test/watch/9)") {
+		t.Errorf("discord = %v", emb)
+	}
+	if !strings.HasSuffix(plainText(m), "\nhttps://rw.example.test/watch/9") {
+		t.Errorf("plain = %q", plainText(m))
+	}
+	if msg := newMessage(Topic{Key: SportsReminder, Label: "Game reminders"}, events.Event{Message: "x",
+		Data: map[string]any{"url": "javascript:alert(1)", "notify_title": "T"}}); msg.URL != "" || msg.Title != "T" {
+		t.Errorf("message = %+v", msg)
 	}
 }
