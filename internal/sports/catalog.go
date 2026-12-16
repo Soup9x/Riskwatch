@@ -27,6 +27,8 @@ var Catalog = []CatalogItem{
 	{SourceESPN, "soccer/ger.1", "Bundesliga", "BUN", "Soccer", KindTeam},
 	{SourceESPN, "soccer/ita.1", "Serie A", "SA", "Soccer", KindTeam},
 	{SourceESPN, "soccer/fra.1", "Ligue 1", "L1", "Soccer", KindTeam},
+	{SourceESPN, "soccer/eng.league_cup", "Carabao Cup", "EFL CUP", "Soccer", KindTeam},
+	{SourceESPN, "soccer/eng.fa", "FA Cup", "FA CUP", "Soccer", KindTeam},
 	{SourceESPN, "soccer/usa.1", "MLS", "MLS", "Soccer", KindTeam},
 	{SourceESPN, "soccer/uefa.champions", "UEFA Champions League", "UCL", "Soccer", KindTeam},
 	{SourceESPN, "soccer/uefa.europa", "UEFA Europa League", "UEL", "Soccer", KindTeam},

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -116,7 +117,7 @@ func derivedEvent(p ParsedName, loc *time.Location) (EventData, string) {
 	case p.Home != "" && p.Away != "":
 		ev.Home = &TeamData{ExtID: "n:" + Normalize(p.Home), Name: p.Home}
 		ev.Away = &TeamData{ExtID: "n:" + Normalize(p.Away), Name: p.Away}
-		key = fmt.Sprintf("g:%s|%s|%s|%s", Normalize(p.Series), Normalize(p.Home), Normalize(p.Away), day)
+		key = fmt.Sprintf("g:%s|%s|%s|%s", Normalize(p.Series), TeamKey(p.Home), TeamKey(p.Away), day)
 	default:
 		key = fmt.Sprintf("o:%s|%s", Normalize(p.Title), p.Start.UTC().Format("2006-01-02T15:04"))
 	}
@@ -191,4 +192,25 @@ func preview(p NamePreview, loc *time.Location, now time.Time) NamePreview {
 		p.Event = ev.Name
 	}
 	return p
+}
+
+// clubWords are football club markers that providers and schedules add or
+// leave out at will ("Arsenal FC", "Hull City AFC", "AFC Bournemouth").
+var clubWords = map[string]bool{"fc": true, "afc": true, "cf": true}
+
+// TeamKey is a normalized team name without clubWords (unless nothing else
+// is left), so "Liverpool" and "Liverpool FC" are the same team.
+func TeamKey(name string) string {
+	n := Normalize(name)
+	words := strings.Fields(n)
+	out := words[:0:0]
+	for _, w := range words {
+		if !clubWords[w] {
+			out = append(out, w)
+		}
+	}
+	if len(out) == 0 {
+		return n
+	}
+	return strings.Join(out, " ")
 }
