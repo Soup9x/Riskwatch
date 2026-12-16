@@ -517,6 +517,17 @@ func sessionsAgree(a, b sports.Session) (float64, bool) {
 	return 0, false
 }
 
+// sportWord finds a sport named in a slot prefix ("Flo Hockey").
+func sportWord(s string) string {
+	s = strings.ToLower(s)
+	for _, w := range []string{"hockey", "basketball", "football", "soccer", "baseball", "lacrosse", "volleyball", "rugby"} {
+		if strings.Contains(s, w) {
+			return w
+		}
+	}
+	return ""
+}
+
 // siblingSeries are tried when a listing's own series has no match.
 var siblingSeries = map[string][]string{"NCAAF": {"NCAAB"}, "NCAAB": {"NCAAF"}}
 
@@ -531,9 +542,28 @@ func (m *matcher) candidates(p sports.ParsedName, limit int) []Match {
 	} else {
 		pool = m.all
 	}
+	// A slot prefix that names no known series ("Flo Hockey 007:", a
+	// streaming service's slots) leaves the league open: try every
+	// scheduled team game of that sport (all of them if no sport is named),
+	// a little less sure.
+	q, open := p, false
+	if p.Series != "" && len(pool) == 0 && p.Home != "" && p.Away != "" {
+		q.Series, open = "", true
+		sport := sportWord(p.Series)
+		pool = nil
+		for _, c := range m.all {
+			if c.Source != sports.SourceProvider && (sport == "" || strings.Contains(strings.ToLower(c.Sport), sport)) {
+				pool = append(pool, c)
+			}
+		}
+	}
 	var out []Match
 	for _, c := range pool {
-		conf, reason := m.score(p, c)
+		conf, reason := m.score(q, c)
+		if open {
+			conf *= 0.95
+			reason = "found in " + c.LeagueName + ": " + reason
+		}
 		if conf <= 0 {
 			continue
 		}
