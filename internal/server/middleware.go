@@ -55,6 +55,12 @@ func redactPath(p string) string {
 		}
 		return "/o/REDACTED"
 	}
+	if rest, ok := strings.CutPrefix(p, "/cast/"); ok {
+		if _, tail, found := strings.Cut(rest, "/"); found {
+			return "/cast/REDACTED/" + tail
+		}
+		return "/cast/REDACTED"
+	}
 	for _, prefix := range credentialPathPrefixes {
 		if !strings.HasPrefix(p, prefix) {
 			continue

@@ -3,6 +3,7 @@ import { Link, matchPath, NavLink, Outlet, useLocation, useNavigate } from "reac
 import { useHealth, useLogout } from "../api/queries";
 import { useUser } from "../lib/user";
 import { ChevronIcon, EyeLogo, GearIcon, ListIcon, LogoutIcon, MenuIcon, SearchIcon, SourceIcon, TvIcon } from "./icons";
+import { CastProvider } from "./Cast";
 import { DockProvider } from "./PlayerDock";
 import { EventModalHost } from "./sports";
 
@@ -87,32 +88,39 @@ export default function Layout() {
     setMenu(false);
   }
   return (
-    <DockProvider>
-      <div className="flex min-h-screen">
-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 lg:block">
-          <Sidebar />
-        </aside>
-        {menu && (
-          <div className="fixed inset-0 z-[60] bg-black/70 lg:hidden" onMouseDown={() => setMenu(false)}>
-            <aside className="rw-pop h-full w-72 max-w-[85vw]" onMouseDown={(e) => e.stopPropagation()}>
-              <Sidebar />
-            </aside>
+    <CastProvider>
+      <DockProvider>
+        <div className="flex min-h-screen">
+          <aside className="sticky top-0 hidden h-screen w-64 shrink-0 lg:block">
+            <Sidebar />
+          </aside>
+          {menu && (
+            <div className="fixed inset-0 z-[60] bg-black/70 lg:hidden" onMouseDown={() => setMenu(false)}>
+              <aside className="rw-pop h-full w-72 max-w-[85vw]" onMouseDown={(e) => e.stopPropagation()}>
+                <Sidebar />
+              </aside>
+            </div>
+          )}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-border bg-sidebar/95 px-4 py-3 backdrop-blur lg:hidden">
+              <button
+                type="button"
+                onClick={() => setMenu(true)}
+                className="rounded-lg p-1.5 text-muted hover:bg-panel-hover hover:text-strong"
+                aria-label="Open menu"
+              >
+                <MenuIcon size={20} />
+              </button>
+              <Brand />
+            </header>
+            <main className="min-w-0 flex-1 px-5 py-6 sm:px-8 lg:px-10 lg:py-8">
+              <Outlet />
+            </main>
+            <EventModalHost />
           </div>
-        )}
-        <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-border bg-sidebar/95 px-4 py-3 backdrop-blur lg:hidden">
-            <button type="button" onClick={() => setMenu(true)} className="rounded-lg p-1.5 text-muted hover:bg-panel-hover hover:text-strong" aria-label="Open menu">
-              <MenuIcon size={20} />
-            </button>
-            <Brand />
-          </header>
-          <main className="min-w-0 flex-1 px-5 py-6 sm:px-8 lg:px-10 lg:py-8">
-            <Outlet />
-          </main>
-          <EventModalHost />
         </div>
-      </div>
-    </DockProvider>
+      </DockProvider>
+    </CastProvider>
   );
 }
 
@@ -251,11 +259,7 @@ function UserBox() {
   const logout = useLogout();
   return (
     <div className="flex items-center gap-2.5 rounded-xl border border-border bg-panel p-2.5">
-      <Link
-        to="/account"
-        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg hover:text-strong"
-        title="Your account and client URLs"
-      >
+      <Link to="/account" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg hover:text-strong" title="Your account and client URLs">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#450a0a] text-sm font-bold text-[#fecaca] uppercase">
           {user.username.slice(0, 1)}
         </span>

@@ -427,6 +427,9 @@ func (s *server) rotateOutputs(w http.ResponseWriter, r *http.Request, u auth.Us
 }
 
 func (s *server) kickUser(id int64) {
+	if s.cast != nil {
+		s.cast.StopUser(id)
+	}
 	if s.streams != nil {
 		s.streams.KickUser(id)
 	}

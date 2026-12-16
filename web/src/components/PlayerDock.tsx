@@ -38,6 +38,7 @@ import {
 import { playLinks } from "../lib/play";
 import { stepLive, watchTargetOf } from "../lib/sports";
 import { useLiveNow } from "../lib/sportsHooks";
+import { CastButtons, CastView } from "./Cast";
 import { ChannelSwitcher } from "./ChannelSwitcher";
 import {
   CloseIcon,
@@ -421,6 +422,7 @@ function PlayerDock({
           >
             <NextIcon />
           </button>
+          <CastButtons target={target} title={focusedTitle} className={iconBtn} />
           <button
             type="button"
             className={iconBtn}
@@ -624,7 +626,9 @@ function Tile({
         if (multi && !focused && !(e.target as HTMLElement).closest("button,a,select")) onFocus();
       }}
     >
-      {player}
+      <CastView target={target} compact={multi}>
+        {player}
+      </CastView>
       {multi && (
         <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1 bg-gradient-to-b from-black/80 to-transparent px-2 pt-1.5 pb-4 text-xs opacity-0 transition-opacity group-hover:opacity-100 has-[:focus-visible]:opacity-100">
           <span className="pointer-events-auto rounded bg-black/50 px-1 text-[10px] tabular-nums text-muted">{index + 1}</span>

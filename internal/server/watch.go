@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 
@@ -44,14 +45,12 @@ func (s *server) handleWatchStream(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "cross_origin", "cross-site request refused")
 		return
 	}
-	var n int
-	if err := s.db.QueryRowContext(r.Context(), `SELECT
-		(SELECT COUNT(*) FROM event_stream_links WHERE stream_id = ? AND mode <> 'ignored') +
-		(SELECT COUNT(*) FROM sports_event_streams WHERE stream_id = ?)`, id, id).Scan(&n); err != nil {
+	ok, err := s.isEventFeed(r.Context(), id)
+	if err != nil {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	if n == 0 {
+	if !ok {
 		writeError(w, http.StatusNotFound, "not_found", "stream is not a feed of a scheduled event")
 		return
 	}
@@ -135,4 +134,14 @@ func (s *server) handleWatchPlan(w http.ResponseWriter, r *http.Request) {
 		plan.Tiles[i].ID = in.Tiles[i].ID
 	}
 	writeJSON(w, http.StatusOK, plan)
+}
+
+// isEventFeed reports whether a provider stream is linked to a scheduled
+// event, the only single streams the browser player (and casting) serve.
+func (s *server) isEventFeed(ctx context.Context, id int64) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT
+		(SELECT COUNT(*) FROM event_stream_links WHERE stream_id = ? AND mode <> 'ignored') +
+		(SELECT COUNT(*) FROM sports_event_streams WHERE stream_id = ?)`, id, id).Scan(&n)
+	return n > 0, err
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useChannel, useGuide, useMyOutputs } from "../api/queries";
+import { CastButtons, CastView } from "../components/Cast";
 import { ChannelSwitcher } from "../components/ChannelSwitcher";
 import { SwitchIcon } from "../components/icons";
 import { LivePlayer } from "../components/LivePlayer";
@@ -57,6 +58,8 @@ function SwitchButton({ current }: { current: DockTarget }) {
   );
 }
 
+const castBtn = "inline-flex rounded-full border border-accent-line p-1.5 text-accent-fg hover:bg-accent-soft";
+
 /** WatchPage plays one channel live in the browser, with what's on now. It
  * is also where the floating player's "open in a new tab" goes. */
 export default function WatchPage() {
@@ -82,6 +85,7 @@ export default function WatchPage() {
         {c?.group_name && <Badge>{c.group_name}</Badge>}
         {c && !c.enabled && <Badge tone="warn">Disabled</Badge>}
         <div className="ml-auto flex items-center gap-3 text-sm">
+          <CastButtons target={{ kind: "channel", id }} title={c?.name ?? "Channel"} className={castBtn} />
           <SwitchButton current={{ kind: "channel", id }} />
           {external && (
             <a href={external} className="text-muted hover:text-fg" title="Opens the live channel in VLC, IINA, mpv or similar">
@@ -96,7 +100,9 @@ export default function WatchPage() {
         </div>
       </div>
       <ErrorText error={channel.error} />
-      <LivePlayer channelId={id} externalHref={external} />
+      <CastView target={{ kind: "channel", id }}>
+        <LivePlayer channelId={id} externalHref={external} />
+      </CastView>
       {c && <NowNext channelId={id} name={c.name} />}
       {user.max_streams > 0 && (
         <p className="text-xs text-muted">
@@ -145,14 +151,17 @@ export function StreamWatchPage() {
       <div className="flex flex-wrap items-center gap-3">
         <LiveBadge />
         <h1 className="font-display text-2xl font-bold tracking-tight text-strong">Event feed</h1>
-        <span className="ml-auto">
+        <span className="ml-auto flex items-center gap-2">
+          <CastButtons target={{ kind: "stream", id }} title="Event feed" className={castBtn} />
           <SwitchButton current={{ kind: "stream", id }} />
         </span>
         <Link to="/sports" className="text-sm text-muted hover:text-fg">
           Back to schedule
         </Link>
       </div>
-      <LivePlayer channelId={0} streamId={id} />
+      <CastView target={{ kind: "stream", id }}>
+        <LivePlayer channelId={0} streamId={id} />
+      </CastView>
     </section>
   );
 }

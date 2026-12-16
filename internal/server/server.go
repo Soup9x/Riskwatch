@@ -15,6 +15,7 @@ import (
 
 	"github.com/Soup9x/Riskwatch/internal/auth"
 	"github.com/Soup9x/Riskwatch/internal/auto"
+	"github.com/Soup9x/Riskwatch/internal/cast"
 	"github.com/Soup9x/Riskwatch/internal/channels"
 	"github.com/Soup9x/Riskwatch/internal/epg"
 	"github.com/Soup9x/Riskwatch/internal/events"
@@ -64,6 +65,9 @@ type Options struct {
 	Updater *updater.Service
 	// BaseURL overrides the scheme and host used in output URLs.
 	BaseURL string
+	// CastURL overrides the scheme and host of cast URLs (what TVs on the
+	// local network use); empty falls back to BaseURL, then the request.
+	CastURL string
 	// TrustedProxies may set forwarding headers.
 	TrustedProxies []netip.Prefix
 	// Now is overridable for tests.
@@ -87,6 +91,8 @@ type server struct {
 	auto           *auto.Service
 	updater        *updater.Service
 	baseURL        string
+	castURL        string
+	cast           *cast.Manager
 	trustedProxies []netip.Prefix
 	loginLimit     *auth.Limiter
 	tokenLimit     *auth.Limiter
@@ -108,9 +114,12 @@ func New(opts Options) http.Handler {
 		now = time.Now
 	}
 	s := &server{log: opts.Logger, db: opts.DB, providers: opts.Providers, channels: opts.Channels, epg: opts.EPG,
-		auth: opts.Auth, streams: opts.Streams, health: opts.Health, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, auto: opts.Auto, updater: opts.Updater, baseURL: opts.BaseURL, trustedProxies: opts.TrustedProxies,
+		auth: opts.Auth, streams: opts.Streams, health: opts.Health, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, auto: opts.Auto, updater: opts.Updater, baseURL: opts.BaseURL, castURL: opts.CastURL, trustedProxies: opts.TrustedProxies,
 		started: now(), now: now}
 	s.loginLimit, s.tokenLimit = newLimiters(now)
+	if s.streams != nil {
+		s.cast = cast.NewManager(cast.Options{})
+	}
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -132,6 +141,7 @@ func New(opts Options) http.Handler {
 	})
 
 	s.routesOutputs(r)
+	s.routesCast(r)
 	r.NotFound(spaHandler(opts.UI))
 	return r
 }
@@ -162,6 +172,8 @@ func (s *server) routesV1(r chi.Router) {
 			r.Post("/me/api-keys", s.handleCreateAPIKey)
 			r.Delete("/me/api-keys/{id}", s.handleDeleteAPIKey)
 			r.With(s.requireCatalog).Post("/watch/plan", s.handleWatchPlan)
+			r.With(s.requireCatalog).Post("/cast", s.handleCreateCast)
+			r.Delete("/cast/{id}", s.handleStopCast)
 			r.With(s.requireNotify).Group(s.routesMyNotify)
 
 			r.Group(func(r chi.Router) {

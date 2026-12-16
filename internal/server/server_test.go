@@ -181,6 +181,8 @@ func TestRedactPath(t *testing.T) {
 		{"/livestream/x/y/z", "/livestream/x/y/z"},
 		{"/o/abc123/playlist.m3u", "/o/REDACTED/playlist.m3u"},
 		{"/o/abc123", "/o/REDACTED"},
+		{"/cast/0123abcd/live.m3u8", "/cast/REDACTED/live.m3u8"},
+		{"/cast/0123abcd", "/cast/REDACTED"},
 	}
 	for _, tt := range tests {
 		if got := redactPath(tt.in); got != tt.want {
