@@ -1,9 +1,25 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import { useLeagues, useMySports, useSportsEvents, useSportsTeams, useUpdateMySports } from "../api/queries";
+import {
+  useLeagues,
+  useMySports,
+  useSportsEvents,
+  useSportsTeams,
+  useUpdateMySports,
+} from "../api/queries";
 import { EventRow, FollowButton, NoLeagues } from "../components/sports";
+import { RemindersCard } from "../components/Reminders";
 import { useOpenEvent, useSpoilerFree } from "../lib/sportsHooks";
-import { Card, Checkbox, Empty, ErrorText, Input, Logo, PageHeader, Select } from "../components/ui";
+import {
+  Card,
+  Checkbox,
+  Empty,
+  ErrorText,
+  Input,
+  Logo,
+  PageHeader,
+  Select,
+} from "../components/ui";
 import { useDebounced } from "../lib/useDebounced";
 import { useMinute } from "../lib/useMinute";
 
@@ -19,48 +35,89 @@ export default function TeamsPage() {
   const [leagueId, setLeagueId] = useState<number | "">("");
   const [q, setQ] = useState("");
   const query = useDebounced(q.trim());
-  const teams = useSportsTeams({ league_id: leagueId || undefined, q: query || undefined, limit: 300 }, query !== "" || leagueId !== "");
+  const teams = useSportsTeams(
+    { league_id: leagueId || undefined, q: query || undefined, limit: 300 },
+    query !== "" || leagueId !== "",
+  );
   const now = useMinute();
   const hour = Math.floor(now.getTime() / 3_600_000) * 3_600_000;
-  const win = useMemo(() => ({ from: new Date(hour - 6 * 3_600_000).toISOString(), to: new Date(hour + 21 * DAY).toISOString() }), [hour]);
-  const hasFollows = !!mine.data && mine.data.teams.length + mine.data.leagues.length > 0;
+  const win = useMemo(
+    () => ({
+      from: new Date(hour - 6 * 3_600_000).toISOString(),
+      to: new Date(hour + 21 * DAY).toISOString(),
+    }),
+    [hour],
+  );
+  const hasFollows =
+    !!mine.data && mine.data.teams.length + mine.data.leagues.length > 0;
   const upcoming = useSportsEvents({ ...win, followed: true, limit: 40 });
-  const leagueChips = useMemo(() => groupLeagues(leagues.data ?? []), [leagues.data]);
+  const leagueChips = useMemo(
+    () => groupLeagues(leagues.data ?? []),
+    [leagues.data],
+  );
   const followedLeagues = useMemo(() => {
     const seen = new Set<string>();
     return (mine.data?.leagues ?? []).flatMap((l) => {
       const key = leagueLabel(l).toLowerCase();
       if (seen.has(key)) return [];
       seen.add(key);
-      return [{ l, ids: leagueChips.find((g) => g.label.toLowerCase() === key)?.ids ?? [l.id] }];
+      return [
+        {
+          l,
+          ids: leagueChips.find((g) => g.label.toLowerCase() === key)?.ids ?? [
+            l.id,
+          ],
+        },
+      ];
     });
   }, [mine.data, leagueChips]);
-  const teamLeagues = (leagues.data ?? []).filter((l) => l.kind === "team" && l.team_count > 0);
+  const teamLeagues = (leagues.data ?? []).filter(
+    (l) => l.kind === "team" && l.team_count > 0,
+  );
 
   return (
     <section className="flex flex-col gap-6">
-      <PageHeader title="My teams" subtitle="Follow teams and whole series. They come first on Live Events and fill your calendar." />
+      <PageHeader
+        title="My teams"
+        subtitle="Follow teams and whole series. They come first on Live Events, fill your calendar and can remind you before they play."
+      />
       <ErrorText error={leagues.error ?? mine.error ?? update.error} />
       {leagues.data?.length === 0 && <NoLeagues />}
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <div className="flex flex-col gap-6">
           <Card title="Following">
-            {mine.data && !hasFollows && <p className="text-sm text-muted">Nothing yet. Pick teams or series on the right.</p>}
+            {mine.data && !hasFollows && (
+              <p className="text-sm text-muted">
+                Nothing yet. Pick teams or series on the right.
+              </p>
+            )}
             {mine.data && hasFollows && (
               <ul className="flex flex-col gap-1.5">
                 {followedLeagues.map(({ l, ids }) => (
-                  <li key={`l${l.id}`} className="flex items-center gap-3 rounded-xl border border-border bg-field px-3 py-2">
+                  <li
+                    key={`l${l.id}`}
+                    className="flex items-center gap-3 rounded-xl border border-border bg-field px-3 py-2"
+                  >
                     <Logo src={l.logo_url} name={l.abbreviation || l.name} />
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-strong">{l.name}</span>
-                    <span className="text-xs text-muted">whole {l.kind === "motorsport" ? "series" : "league"}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-strong">
+                      {l.name}
+                    </span>
+                    <span className="text-xs text-muted">
+                      whole {l.kind === "motorsport" ? "series" : "league"}
+                    </span>
                     <FollowButton kind="league" id={l.id} ids={ids} />
                   </li>
                 ))}
                 {mine.data.teams.map((t) => (
-                  <li key={`t${t.id}`} className="flex items-center gap-3 rounded-xl border border-border bg-field px-3 py-2">
+                  <li
+                    key={`t${t.id}`}
+                    className="flex items-center gap-3 rounded-xl border border-border bg-field px-3 py-2"
+                  >
                     <Logo src={t.logo_url} name={t.abbreviation || t.name} />
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-strong">{t.name}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-strong">
+                      {t.name}
+                    </span>
                     <span className="text-xs text-muted">{t.league_name}</span>
                     <FollowButton kind="team" id={t.id} />
                   </li>
@@ -75,25 +132,40 @@ export default function TeamsPage() {
                   onChange={(v) => update.mutate({ spoiler_free: v })}
                 />
                 <p className="mt-1 pl-6 text-xs text-muted">
-                  Ended games say only "Ended". You can still reveal one score at a time. Your calendar feed follows this too.
+                  Ended games say only "Ended". You can still reveal one score
+                  at a time. Your calendar feed follows this too.
                 </p>
               </div>
             )}
           </Card>
+          <RemindersCard />
           {hasFollows && (
             <Card
               title="Coming up"
               actions={
-                <Link to="/calendar?mine=1" className="text-xs text-muted hover:text-fg">
+                <Link
+                  to="/calendar?mine=1"
+                  className="text-xs text-muted hover:text-fg"
+                >
                   Calendar
                 </Link>
               }
             >
               <ErrorText error={upcoming.error} />
-              {upcoming.data?.items.length === 0 && <p className="text-sm text-muted">Nothing in the next three weeks.</p>}
+              {upcoming.data?.items.length === 0 && (
+                <p className="text-sm text-muted">
+                  Nothing in the next three weeks.
+                </p>
+              )}
               <div className="-mx-5 -my-2 divide-y divide-border">
                 {upcoming.data?.items.map((e) => (
-                  <EventRow key={e.id} e={e} spoilerFree={spoilerFree} onOpen={open} showDay />
+                  <EventRow
+                    key={e.id}
+                    e={e}
+                    spoilerFree={spoilerFree}
+                    onOpen={open}
+                    showDay
+                  />
                 ))}
               </div>
             </Card>
@@ -101,19 +173,38 @@ export default function TeamsPage() {
         </div>
 
         <Card title="Find teams and series">
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Whole leagues and series</h3>
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+            Whole leagues and series
+          </h3>
           <div className="mb-5 flex flex-wrap gap-1.5">
             {leagueChips.map((g) => (
-              <span key={g.label} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-field py-0.5 pr-0.5 pl-3 text-sm">
+              <span
+                key={g.label}
+                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-field py-0.5 pr-0.5 pl-3 text-sm"
+              >
                 {g.label}
                 <FollowButton kind="league" id={g.first} ids={g.ids} label="" />
               </span>
             ))}
           </div>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Teams</h3>
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+            Teams
+          </h3>
           <div className="mb-3 flex flex-wrap gap-2">
-            <Input value={q} onChange={(e) => setQ(e.target.value)} type="search" placeholder="Team or city…" className="min-w-0 flex-1" />
-            <Select value={leagueId} onChange={(e) => setLeagueId(e.target.value ? Number(e.target.value) : "")} aria-label="League">
+            <Input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              type="search"
+              placeholder="Team or city…"
+              className="min-w-0 flex-1"
+            />
+            <Select
+              value={leagueId}
+              onChange={(e) =>
+                setLeagueId(e.target.value ? Number(e.target.value) : "")
+              }
+              aria-label="League"
+            >
               <option value="">All leagues</option>
               {teamLeagues.map((l) => (
                 <option key={l.id} value={l.id}>
@@ -123,16 +214,27 @@ export default function TeamsPage() {
             </Select>
           </div>
           <ErrorText error={teams.error} />
-          {query === "" && leagueId === "" && <Empty>Type a name or pick a league to list its teams.</Empty>}
-          {teams.data && (query !== "" || leagueId !== "") && teams.data.length === 0 && <Empty>No teams match.</Empty>}
+          {query === "" && leagueId === "" && (
+            <Empty>Type a name or pick a league to list its teams.</Empty>
+          )}
+          {teams.data &&
+            (query !== "" || leagueId !== "") &&
+            teams.data.length === 0 && <Empty>No teams match.</Empty>}
           {(query !== "" || leagueId !== "") && (
             <ul className="grid gap-1.5 md:grid-cols-2">
               {teams.data?.map((t) => (
-                <li key={t.id} className="flex items-center gap-2.5 rounded-xl border border-border bg-field px-3 py-2">
+                <li
+                  key={t.id}
+                  className="flex items-center gap-2.5 rounded-xl border border-border bg-field px-3 py-2"
+                >
                   <Logo src={t.logo_url} name={t.abbreviation || t.name} />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium text-strong">{t.name}</div>
-                    <div className="truncate text-xs text-muted">{t.league_name}</div>
+                    <div className="truncate text-sm font-medium text-strong">
+                      {t.name}
+                    </div>
+                    <div className="truncate text-xs text-muted">
+                      {t.league_name}
+                    </div>
                   </div>
                   <FollowButton kind="team" id={t.id} />
                 </li>
@@ -152,9 +254,14 @@ function leagueLabel(l: LeagueLike): string {
 }
 
 /** One chip per league name: the same league added from two sources (ESPN and the provider's listings) follows together. */
-function groupLeagues(list: LeagueLike[]): { label: string; first: number; ids: number[] }[] {
+function groupLeagues(
+  list: LeagueLike[],
+): { label: string; first: number; ids: number[] }[] {
   const out: { label: string; first: number; ids: number[] }[] = [];
-  const byKey = new Map<string, { label: string; first: number; ids: number[] }>();
+  const byKey = new Map<
+    string,
+    { label: string; first: number; ids: number[] }
+  >();
   for (const l of list) {
     const label = leagueLabel(l);
     const key = label.toLowerCase();

@@ -107,3 +107,61 @@ func TestSportsTopicKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestMyNotificationsAndReminders(t *testing.T) {
+	bodies := make(chan string, 10)
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusNoContent)
+		bodies <- string(b)
+	}))
+	defer hook.Close()
+	env := newEnv(t, "notify-test-key-notify-test-key")
+	admin := env.asAdmin()
+	_, viewer := env.viewer(t, "vic", 0)
+
+	// A viewer adds their own destination; it carries only game reminders
+	// and admins don't see it.
+	var mine notify.Destination
+	call(t, viewer, "POST", "/api/v1/me/notifications/destinations",
+		`{"name":"My phone","kind":"webhook","url":"`+hook.URL+`/mine","topics":["stream.started"]}`, 201, &mine)
+	if len(mine.Topics) != 1 || mine.Topics[0] != notify.SportsReminder {
+		t.Fatalf("own destination = %+v", mine)
+	}
+	var shared []notify.Destination
+	call(t, admin, "GET", "/api/v1/notifications/destinations", "", 200, &shared)
+	if len(shared) != 0 {
+		t.Fatalf("admin sees %+v", shared)
+	}
+	call(t, viewer, "POST", "/api/v1/me/notifications/destinations/"+strconv.FormatInt(mine.ID, 10)+"/test", "", 200, nil)
+	if b := <-bodies; !strings.Contains(b, "Your game reminders will arrive here") {
+		t.Fatalf("test body = %s", b)
+	}
+
+	// Shared destinations are offered only when they carry the topic.
+	var plain, open notify.Destination
+	call(t, admin, "POST", "/api/v1/notifications/destinations",
+		`{"name":"Admin","kind":"webhook","url":"`+hook.URL+`/admin","topics":["auth.login_failed"]}`, 201, &plain)
+	call(t, admin, "POST", "/api/v1/notifications/destinations",
+		`{"name":"Family Discord","kind":"webhook","url":"`+hook.URL+`/family","topics":["sports.reminder"]}`, 201, &open)
+	call(t, viewer, "GET", "/api/v1/me/notifications/destinations/"+strconv.FormatInt(plain.ID, 10), "", 404, nil)
+	var offered []notify.Offered
+	call(t, viewer, "GET", "/api/v1/me/notifications/shared", "", 200, &offered)
+	if len(offered) != 1 || offered[0].ID != open.ID || offered[0].Name != "Family Discord" {
+		t.Fatalf("offered = %+v", offered)
+	}
+
+	call(t, viewer, "PATCH", "/api/v1/me/sports",
+		`{"reminders":{"enabled":true,"destinations":[`+strconv.FormatInt(plain.ID, 10)+`]}}`, 400, nil)
+	call(t, viewer, "PATCH", "/api/v1/me/sports", `{"reminders":{"lead_minutes":0}}`, 400, nil)
+	var mySports sports.Follows
+	call(t, viewer, "PATCH", "/api/v1/me/sports", `{"reminders":{"enabled":true,"lead_minutes":30,"quiet_start":"23:00",
+		"quiet_end":"07:00","time_zone":"America/New_York","destinations":[`+strconv.FormatInt(open.ID, 10)+`],
+		"link_base":"https://rw.example.test/teams"}}`, 200, &mySports)
+	r := mySports.Reminders
+	if !r.Enabled || r.LeadMinutes != 30 || r.QuietStart != "23:00" || len(r.Destinations) != 1 || r.LinkBase != "https://rw.example.test" ||
+		!mySports.SpoilerFree {
+		t.Fatalf("reminders = %+v", mySports)
+	}
+	call(t, viewer, "DELETE", "/api/v1/me/notifications/destinations/"+strconv.FormatInt(mine.ID, 10), "", 204, nil)
+}

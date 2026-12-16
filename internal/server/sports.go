@@ -187,6 +187,12 @@ func (s *server) handleUpdateMySports(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
+	if in.Reminders != nil && in.Reminders.Destinations != nil {
+		if err := s.checkReminderDests(r, *in.Reminders.Destinations); err != nil {
+			s.writeDomainError(w, r, err)
+			return
+		}
+	}
 	p, _ := principalFrom(r.Context())
 	f, err := s.sports.Store.UpdateFollows(r.Context(), p.User.ID, in)
 	if err != nil {

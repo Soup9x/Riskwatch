@@ -42,6 +42,9 @@ type Event struct {
 	Time    time.Time      `json:"time"`
 	Message string         `json:"message"`
 	Data    map[string]any `json:"data"`
+	// Personal events (one user's game reminder) go to subscribers but are
+	// not kept in the recent list the admin dashboard shows.
+	Personal bool `json:"-"`
 }
 
 // Bus fans events out to subscribers and keeps the most recent ones. The
@@ -87,9 +90,11 @@ func (b *Bus) Publish(e Event) {
 	if e.Data == nil {
 		e.Data = map[string]any{}
 	}
-	if len(b.recent) < b.keep {
+	switch {
+	case e.Personal:
+	case len(b.recent) < b.keep:
 		b.recent = append(b.recent, e)
-	} else {
+	default:
 		b.recent[b.start] = e
 		b.start = (b.start + 1) % b.keep
 	}

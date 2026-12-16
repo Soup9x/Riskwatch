@@ -1,4 +1,10 @@
-import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { appendLog } from "../lib/updates";
 import { api } from "./client";
@@ -36,7 +42,10 @@ type ErrBody = { error?: { code?: string; message?: string } } | undefined;
 function unwrap<T>(res: { data?: T; error?: unknown; response: Response }): T {
   if (res.error !== undefined || !res.response.ok) {
     const body = res.error as ErrBody;
-    throw new ApiError(body?.error?.code ?? "http_" + res.response.status, body?.error?.message ?? res.response.statusText);
+    throw new ApiError(
+      body?.error?.code ?? "http_" + res.response.status,
+      body?.error?.message ?? res.response.statusText,
+    );
   }
   return res.data as T;
 }
@@ -152,7 +161,8 @@ export function useProviders() {
     queryKey: ["providers"],
     queryFn: async () => unwrap(await api.GET("/providers")),
     // Poll faster while any provider is refreshing.
-    refetchInterval: (q) => (q.state.data?.some((p) => p.refreshing) ? 2_000 : 30_000),
+    refetchInterval: (q) =>
+      q.state.data?.some((p) => p.refreshing) ? 2_000 : 30_000,
   });
 }
 
@@ -160,21 +170,32 @@ export function useProviderRefreshes(id: number | null) {
   return useQuery({
     queryKey: ["providers", id, "refreshes"],
     enabled: id !== null,
-    queryFn: async () => unwrap(await api.GET("/providers/{id}/refreshes", { params: { path: { id: id! } } })),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/providers/{id}/refreshes", {
+          params: { path: { id: id! } },
+        }),
+      ),
   });
 }
 
 /** useGroupsOf lists the stream groups of one provider, or of every provider (id 0) added up. */
 export function useGroupsOf(providerId: number) {
   const providers = useProviders();
-  const ids = providerId > 0 ? [providerId] : (providers.data ?? []).map((p) => p.id);
+  const ids =
+    providerId > 0 ? [providerId] : (providers.data ?? []).map((p) => p.id);
   const results = useQueries({
     queries: ids.map((id) => ({
       queryKey: ["providers", id, "groups"],
-      queryFn: async () => unwrap(await api.GET("/providers/{id}/groups", { params: { path: { id } } })),
+      queryFn: async () =>
+        unwrap(
+          await api.GET("/providers/{id}/groups", { params: { path: { id } } }),
+        ),
     })),
   });
-  const pending = (providerId === 0 && providers.isPending) || results.some((r) => r.isPending);
+  const pending =
+    (providerId === 0 && providers.isPending) ||
+    results.some((r) => r.isPending);
   const error = providers.error ?? results.find((r) => r.error)?.error ?? null;
   return { lists: results.map((r) => r.data ?? []), pending, error };
 }
@@ -183,7 +204,15 @@ export function useGroupsOf(providerId: number) {
 function useInvalidateCatalog() {
   const qc = useQueryClient();
   return () => {
-    for (const key of ["providers", "streams", "channels", "channel-groups", "sync-rules", "search", "guide"]) {
+    for (const key of [
+      "providers",
+      "streams",
+      "channels",
+      "channel-groups",
+      "sync-rules",
+      "search",
+      "guide",
+    ]) {
       void qc.invalidateQueries({ queryKey: [key] });
     }
   };
@@ -194,7 +223,12 @@ export function useSaveProvider() {
   return useMutation({
     mutationFn: async ({ id, input }: { id?: number; input: ProviderInput }) =>
       id
-        ? unwrap(await api.PATCH("/providers/{id}", { params: { path: { id } }, body: input }))
+        ? unwrap(
+            await api.PATCH("/providers/{id}", {
+              params: { path: { id } },
+              body: input,
+            }),
+          )
         : unwrap(await api.POST("/providers", { body: input })),
     onSuccess: invalidate,
   });
@@ -203,7 +237,8 @@ export function useSaveProvider() {
 export function useDeleteProvider() {
   const invalidate = useInvalidateCatalog();
   return useMutation({
-    mutationFn: async (id: number) => unwrap(await api.DELETE("/providers/{id}", { params: { path: { id } } })),
+    mutationFn: async (id: number) =>
+      unwrap(await api.DELETE("/providers/{id}", { params: { path: { id } } })),
     onSuccess: invalidate,
   });
 }
@@ -212,7 +247,11 @@ export function useRefreshProvider() {
   const invalidate = useInvalidateCatalog();
   return useMutation({
     mutationFn: async ({ id, force }: { id: number; force?: boolean }) =>
-      unwrap(await api.POST("/providers/{id}/refresh", { params: { path: { id }, query: { force } } })),
+      unwrap(
+        await api.POST("/providers/{id}/refresh", {
+          params: { path: { id }, query: { force } },
+        }),
+      ),
     onSuccess: invalidate,
   });
 }
@@ -220,7 +259,15 @@ export function useRefreshProvider() {
 export function useUploadPlaylist() {
   const invalidate = useInvalidateCatalog();
   return useMutation({
-    mutationFn: async ({ id, file, force }: { id: number; file: File; force?: boolean }) =>
+    mutationFn: async ({
+      id,
+      file,
+      force,
+    }: {
+      id: number;
+      file: File;
+      force?: boolean;
+    }) =>
       unwrap(
         await api.POST("/providers/{id}/upload", {
           params: { path: { id }, query: { force } },
@@ -249,7 +296,8 @@ export function useStreams(query: StreamQuery, enabled = true) {
     queryKey: ["streams", query],
     enabled,
     placeholderData: keepPreviousData,
-    queryFn: async () => unwrap(await api.GET("/streams", { params: { query } })),
+    queryFn: async () =>
+      unwrap(await api.GET("/streams", { params: { query } })),
   });
 }
 
@@ -258,19 +306,27 @@ export function useSearch(q: string) {
     queryKey: ["search", q],
     enabled: q.trim() !== "",
     placeholderData: keepPreviousData,
-    queryFn: async () => unwrap(await api.GET("/search", { params: { query: { q, limit: 50 } } })),
+    queryFn: async () =>
+      unwrap(await api.GET("/search", { params: { query: { q, limit: 50 } } })),
   });
 }
 
 // ---- Channels and groups ----
 
-export type ChannelQuery = { group_id?: number; ungrouped?: boolean; q?: string; limit?: number; offset?: number };
+export type ChannelQuery = {
+  group_id?: number;
+  ungrouped?: boolean;
+  q?: string;
+  limit?: number;
+  offset?: number;
+};
 
 export function useChannels(query: ChannelQuery) {
   return useQuery({
     queryKey: ["channels", "list", query],
     placeholderData: keepPreviousData,
-    queryFn: async () => unwrap(await api.GET("/channels", { params: { query } })),
+    queryFn: async () =>
+      unwrap(await api.GET("/channels", { params: { query } })),
   });
 }
 
@@ -278,7 +334,10 @@ export function useChannel(id: number | null) {
   return useQuery({
     queryKey: ["channels", "one", id],
     enabled: id !== null,
-    queryFn: async () => unwrap(await api.GET("/channels/{id}", { params: { path: { id: id! } } })),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/channels/{id}", { params: { path: { id: id! } } }),
+      ),
   });
 }
 
@@ -287,7 +346,12 @@ export function useSaveChannel() {
   return useMutation({
     mutationFn: async ({ id, input }: { id?: number; input: ChannelInput }) =>
       id
-        ? unwrap(await api.PATCH("/channels/{id}", { params: { path: { id } }, body: input }))
+        ? unwrap(
+            await api.PATCH("/channels/{id}", {
+              params: { path: { id } },
+              body: input,
+            }),
+          )
         : unwrap(await api.POST("/channels", { body: input })),
     onSuccess: invalidate,
   });
@@ -296,8 +360,19 @@ export function useSaveChannel() {
 export function useSetChannelStreams() {
   const invalidate = useInvalidateCatalog();
   return useMutation({
-    mutationFn: async ({ id, streamIds }: { id: number; streamIds: number[] }) =>
-      unwrap(await api.PUT("/channels/{id}/streams", { params: { path: { id } }, body: { stream_ids: streamIds } })),
+    mutationFn: async ({
+      id,
+      streamIds,
+    }: {
+      id: number;
+      streamIds: number[];
+    }) =>
+      unwrap(
+        await api.PUT("/channels/{id}/streams", {
+          params: { path: { id } },
+          body: { stream_ids: streamIds },
+        }),
+      ),
     onSuccess: invalidate,
   });
 }
@@ -305,7 +380,8 @@ export function useSetChannelStreams() {
 export function useDeleteChannel() {
   const invalidate = useInvalidateCatalog();
   return useMutation({
-    mutationFn: async (id: number) => unwrap(await api.DELETE("/channels/{id}", { params: { path: { id } } })),
+    mutationFn: async (id: number) =>
+      unwrap(await api.DELETE("/channels/{id}", { params: { path: { id } } })),
     onSuccess: invalidate,
   });
 }
@@ -313,7 +389,8 @@ export function useDeleteChannel() {
 export function useBulkChannels() {
   const invalidate = useInvalidateCatalog();
   return useMutation({
-    mutationFn: async (body: BulkAction) => unwrap(await api.POST("/channels/bulk", { body })),
+    mutationFn: async (body: BulkAction) =>
+      unwrap(await api.POST("/channels/bulk", { body })),
     onSuccess: invalidate,
   });
 }
@@ -330,7 +407,12 @@ export function useSaveGroup() {
   return useMutation({
     mutationFn: async ({ id, name }: { id?: number; name: string }) =>
       id
-        ? unwrap(await api.PATCH("/channel-groups/{id}", { params: { path: { id } }, body: { name } }))
+        ? unwrap(
+            await api.PATCH("/channel-groups/{id}", {
+              params: { path: { id } },
+              body: { name },
+            }),
+          )
         : unwrap(await api.POST("/channel-groups", { body: { name } })),
     onSuccess: invalidate,
   });
@@ -339,7 +421,10 @@ export function useSaveGroup() {
 export function useDeleteGroup() {
   const invalidate = useInvalidateCatalog();
   return useMutation({
-    mutationFn: async (id: number) => unwrap(await api.DELETE("/channel-groups/{id}", { params: { path: { id } } })),
+    mutationFn: async (id: number) =>
+      unwrap(
+        await api.DELETE("/channel-groups/{id}", { params: { path: { id } } }),
+      ),
     onSuccess: invalidate,
   });
 }
@@ -358,7 +443,12 @@ export function useSaveRule() {
   return useMutation({
     mutationFn: async ({ id, input }: { id?: number; input: SyncRuleInput }) =>
       id
-        ? unwrap(await api.PATCH("/sync-rules/{id}", { params: { path: { id } }, body: input }))
+        ? unwrap(
+            await api.PATCH("/sync-rules/{id}", {
+              params: { path: { id } },
+              body: input,
+            }),
+          )
         : unwrap(await api.POST("/sync-rules", { body: input })),
     onSuccess: invalidate,
   });
@@ -367,7 +457,10 @@ export function useSaveRule() {
 export function useDeleteRule() {
   const invalidate = useInvalidateCatalog();
   return useMutation({
-    mutationFn: async (id: number) => unwrap(await api.DELETE("/sync-rules/{id}", { params: { path: { id } } })),
+    mutationFn: async (id: number) =>
+      unwrap(
+        await api.DELETE("/sync-rules/{id}", { params: { path: { id } } }),
+      ),
     onSuccess: invalidate,
   });
 }
@@ -380,13 +473,17 @@ export function useApplyRules() {
   });
 }
 
-export function useRulePreview(input: SyncRuleInput & { rule_id?: number }, enabled: boolean) {
+export function useRulePreview(
+  input: SyncRuleInput & { rule_id?: number },
+  enabled: boolean,
+) {
   return useQuery({
     queryKey: ["sync-rules", "preview", input],
     enabled,
     placeholderData: keepPreviousData,
     retry: false,
-    queryFn: async () => unwrap(await api.POST("/sync-rules/preview", { body: input })),
+    queryFn: async () =>
+      unwrap(await api.POST("/sync-rules/preview", { body: input })),
   });
 }
 
@@ -398,7 +495,14 @@ function useInvalidateGuide() {
   return () => void qc.invalidateQueries({ queryKey: ["guide"] });
 }
 
-export type GuideQuery = { start?: string; hours?: number; group_id?: number; q?: string; limit?: number; offset?: number };
+export type GuideQuery = {
+  start?: string;
+  hours?: number;
+  group_id?: number;
+  q?: string;
+  limit?: number;
+  offset?: number;
+};
 
 export function useGuide(query: GuideQuery) {
   return useQuery({
@@ -413,7 +517,8 @@ export function useGuideSources() {
   return useQuery({
     queryKey: ["guide", "sources"],
     queryFn: async () => unwrap(await api.GET("/guide/sources")),
-    refetchInterval: (q) => (q.state.data?.some((s) => s.refreshing) ? 2_000 : 30_000),
+    refetchInterval: (q) =>
+      q.state.data?.some((s) => s.refreshing) ? 2_000 : 30_000,
   });
 }
 
@@ -421,16 +526,32 @@ export function useGuideRefreshes(id: number | null) {
   return useQuery({
     queryKey: ["guide", "sources", id, "refreshes"],
     enabled: id !== null,
-    queryFn: async () => unwrap(await api.GET("/guide/sources/{id}/refreshes", { params: { path: { id: id! } } })),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/guide/sources/{id}/refreshes", {
+          params: { path: { id: id! } },
+        }),
+      ),
   });
 }
 
 export function useSaveGuideSource() {
   const invalidate = useInvalidateGuide();
   return useMutation({
-    mutationFn: async ({ id, input }: { id?: number; input: GuideSourceInput }) =>
+    mutationFn: async ({
+      id,
+      input,
+    }: {
+      id?: number;
+      input: GuideSourceInput;
+    }) =>
       id
-        ? unwrap(await api.PATCH("/guide/sources/{id}", { params: { path: { id } }, body: input }))
+        ? unwrap(
+            await api.PATCH("/guide/sources/{id}", {
+              params: { path: { id } },
+              body: input,
+            }),
+          )
         : unwrap(await api.POST("/guide/sources", { body: input })),
     onSuccess: invalidate,
   });
@@ -439,7 +560,10 @@ export function useSaveGuideSource() {
 export function useDeleteGuideSource() {
   const invalidate = useInvalidateGuide();
   return useMutation({
-    mutationFn: async (id: number) => unwrap(await api.DELETE("/guide/sources/{id}", { params: { path: { id } } })),
+    mutationFn: async (id: number) =>
+      unwrap(
+        await api.DELETE("/guide/sources/{id}", { params: { path: { id } } }),
+      ),
     onSuccess: invalidate,
   });
 }
@@ -448,7 +572,11 @@ export function useRefreshGuideSource() {
   const invalidate = useInvalidateGuide();
   return useMutation({
     mutationFn: async ({ id, force }: { id: number; force?: boolean }) =>
-      unwrap(await api.POST("/guide/sources/{id}/refresh", { params: { path: { id }, query: { force } } })),
+      unwrap(
+        await api.POST("/guide/sources/{id}/refresh", {
+          params: { path: { id }, query: { force } },
+        }),
+      ),
     onSuccess: invalidate,
   });
 }
@@ -456,7 +584,15 @@ export function useRefreshGuideSource() {
 export function useUploadGuide() {
   const invalidate = useInvalidateGuide();
   return useMutation({
-    mutationFn: async ({ id, file, force }: { id: number; file: File; force?: boolean }) =>
+    mutationFn: async ({
+      id,
+      file,
+      force,
+    }: {
+      id: number;
+      file: File;
+      force?: boolean;
+    }) =>
       unwrap(
         await api.POST("/guide/sources/{id}/upload", {
           params: { path: { id }, query: { force } },
@@ -481,16 +617,21 @@ export function useGuideMappings(query: GuideMappingQuery) {
   return useQuery({
     queryKey: ["guide", "mappings", query],
     placeholderData: keepPreviousData,
-    queryFn: async () => unwrap(await api.GET("/guide/mappings", { params: { query } })),
+    queryFn: async () =>
+      unwrap(await api.GET("/guide/mappings", { params: { query } })),
   });
 }
 
-export function useGuideChannels(query: { q?: string; source_id?: number; limit?: number }, enabled = true) {
+export function useGuideChannels(
+  query: { q?: string; source_id?: number; limit?: number },
+  enabled = true,
+) {
   return useQuery({
     queryKey: ["guide", "channels", query],
     enabled,
     placeholderData: keepPreviousData,
-    queryFn: async () => unwrap(await api.GET("/guide/channels", { params: { query } })),
+    queryFn: async () =>
+      unwrap(await api.GET("/guide/channels", { params: { query } })),
   });
 }
 
@@ -499,15 +640,30 @@ export function useGuideSuggestions(channelId: number | null) {
     queryKey: ["guide", "suggestions", channelId],
     enabled: channelId !== null,
     queryFn: async () =>
-      unwrap(await api.GET("/channels/{id}/guide/suggestions", { params: { path: { id: channelId! } } })),
+      unwrap(
+        await api.GET("/channels/{id}/guide/suggestions", {
+          params: { path: { id: channelId! } },
+        }),
+      ),
   });
 }
 
 export function useSetChannelGuide() {
   const invalidate = useInvalidateGuide();
   return useMutation({
-    mutationFn: async ({ id, input }: { id: number; input: GuideMappingInput }) =>
-      unwrap(await api.PUT("/channels/{id}/guide", { params: { path: { id } }, body: input })),
+    mutationFn: async ({
+      id,
+      input,
+    }: {
+      id: number;
+      input: GuideMappingInput;
+    }) =>
+      unwrap(
+        await api.PUT("/channels/{id}/guide", {
+          params: { path: { id } },
+          body: input,
+        }),
+      ),
     onSuccess: invalidate,
   });
 }
@@ -530,7 +686,8 @@ export function useGuideSettings() {
 export function useSaveGuideSettings() {
   const invalidate = useInvalidateGuide();
   return useMutation({
-    mutationFn: async (body: GuideSettingsInput) => unwrap(await api.PATCH("/guide/settings", { body })),
+    mutationFn: async (body: GuideSettingsInput) =>
+      unwrap(await api.PATCH("/guide/settings", { body })),
     onSuccess: invalidate,
   });
 }
@@ -555,7 +712,8 @@ function useResetAll() {
 export function useLogin() {
   const reset = useResetAll();
   return useMutation({
-    mutationFn: async (body: { username: string; password: string }) => unwrap(await api.POST("/auth/login", { body })),
+    mutationFn: async (body: { username: string; password: string }) =>
+      unwrap(await api.POST("/auth/login", { body })),
     onSuccess: reset,
   });
 }
@@ -563,7 +721,8 @@ export function useLogin() {
 export function useSetup() {
   const reset = useResetAll();
   return useMutation({
-    mutationFn: async (body: { username: string; password: string }) => unwrap(await api.POST("/auth/setup", { body })),
+    mutationFn: async (body: { username: string; password: string }) =>
+      unwrap(await api.POST("/auth/setup", { body })),
     onSuccess: reset,
   });
 }
@@ -578,12 +737,19 @@ export function useLogout() {
 
 export function useChangePassword() {
   return useMutation({
-    mutationFn: async (body: { current_password: string; new_password: string }) => unwrap(await api.PUT("/me/password", { body })),
+    mutationFn: async (body: {
+      current_password: string;
+      new_password: string;
+    }) => unwrap(await api.PUT("/me/password", { body })),
   });
 }
 
 export function useMyOutputs() {
-  return useQuery({ queryKey: ["me", "outputs"], queryFn: async () => unwrap(await api.GET("/me/outputs")), staleTime: 5 * 60_000 });
+  return useQuery({
+    queryKey: ["me", "outputs"],
+    queryFn: async () => unwrap(await api.GET("/me/outputs")),
+    staleTime: 5 * 60_000,
+  });
 }
 
 export function useRotateMyOutputs() {
@@ -595,13 +761,17 @@ export function useRotateMyOutputs() {
 }
 
 export function useAPIKeys() {
-  return useQuery({ queryKey: ["me", "api-keys"], queryFn: async () => unwrap(await api.GET("/me/api-keys")) });
+  return useQuery({
+    queryKey: ["me", "api-keys"],
+    queryFn: async () => unwrap(await api.GET("/me/api-keys")),
+  });
 }
 
 export function useCreateAPIKey() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (name: string) => unwrap(await api.POST("/me/api-keys", { body: { name } })),
+    mutationFn: async (name: string) =>
+      unwrap(await api.POST("/me/api-keys", { body: { name } })),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["me", "api-keys"] }),
   });
 }
@@ -609,7 +779,10 @@ export function useCreateAPIKey() {
 export function useDeleteAPIKey() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: number) => unwrap(await api.DELETE("/me/api-keys/{id}", { params: { path: { id } } })),
+    mutationFn: async (id: number) =>
+      unwrap(
+        await api.DELETE("/me/api-keys/{id}", { params: { path: { id } } }),
+      ),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["me", "api-keys"] }),
   });
 }
@@ -617,7 +790,10 @@ export function useDeleteAPIKey() {
 // ---- Users (admin) ----
 
 export function useUsers() {
-  return useQuery({ queryKey: ["users"], queryFn: async () => unwrap(await api.GET("/users")) });
+  return useQuery({
+    queryKey: ["users"],
+    queryFn: async () => unwrap(await api.GET("/users")),
+  });
 }
 
 export function useSaveUser() {
@@ -625,7 +801,12 @@ export function useSaveUser() {
   return useMutation({
     mutationFn: async ({ id, input }: { id?: number; input: UserInput }) =>
       id
-        ? unwrap(await api.PATCH("/users/{id}", { params: { path: { id } }, body: input }))
+        ? unwrap(
+            await api.PATCH("/users/{id}", {
+              params: { path: { id } },
+              body: input,
+            }),
+          )
         : unwrap(await api.POST("/users", { body: input })),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
   });
@@ -634,14 +815,20 @@ export function useSaveUser() {
 export function useDeleteUser() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: number) => unwrap(await api.DELETE("/users/{id}", { params: { path: { id } } })),
+    mutationFn: async (id: number) =>
+      unwrap(await api.DELETE("/users/{id}", { params: { path: { id } } })),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
   });
 }
 
 export function useRotateUserOutputs() {
   return useMutation({
-    mutationFn: async (id: number) => unwrap(await api.POST("/users/{id}/outputs/rotate", { params: { path: { id } } })),
+    mutationFn: async (id: number) =>
+      unwrap(
+        await api.POST("/users/{id}/outputs/rotate", {
+          params: { path: { id } },
+        }),
+      ),
   });
 }
 
@@ -650,7 +837,10 @@ export function useRotateUserOutputs() {
 export function useDashboard() {
   return useQuery({
     queryKey: ["dashboard"],
-    queryFn: async () => unwrap(await api.GET("/dashboard", { params: { query: { events: 50 } } })),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/dashboard", { params: { query: { events: 50 } } }),
+      ),
     refetchInterval: 5_000,
   });
 }
@@ -658,7 +848,12 @@ export function useDashboard() {
 export function useKickViewer() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: number) => unwrap(await api.DELETE("/dashboard/viewers/{id}", { params: { path: { id } } })),
+    mutationFn: async (id: number) =>
+      unwrap(
+        await api.DELETE("/dashboard/viewers/{id}", {
+          params: { path: { id } },
+        }),
+      ),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["dashboard"] }),
   });
 }
@@ -673,40 +868,100 @@ export function useNotificationTopics() {
   });
 }
 
-export function useNotificationDestinations() {
+/** Shared destinations are the admin's; "mine" are the signed-in user's own (game reminders only). */
+export type DestinationScope = "shared" | "mine";
+
+const destKey = (scope: DestinationScope) => [
+  "notification-destinations",
+  scope,
+];
+
+export function useNotificationDestinations(
+  scope: DestinationScope = "shared",
+) {
   return useQuery({
-    queryKey: ["notification-destinations"],
-    queryFn: async () => unwrap(await api.GET("/notifications/destinations")),
+    queryKey: destKey(scope),
+    queryFn: async () =>
+      scope === "mine"
+        ? unwrap(await api.GET("/me/notifications/destinations"))
+        : unwrap(await api.GET("/notifications/destinations")),
   });
 }
 
-export function useSaveNotificationDestination() {
+export function useSaveNotificationDestination(
+  scope: DestinationScope = "shared",
+) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, input }: { id?: number; input: NotificationDestinationInput }) =>
-      id
-        ? unwrap(await api.PATCH("/notifications/destinations/{id}", { params: { path: { id } }, body: input }))
-        : unwrap(await api.POST("/notifications/destinations", { body: input })),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["notification-destinations"] }),
+    mutationFn: async ({
+      id,
+      input,
+    }: {
+      id?: number;
+      input: NotificationDestinationInput;
+    }) => {
+      const path = { params: { path: { id: id ?? 0 } }, body: input };
+      if (scope === "mine") {
+        return id
+          ? unwrap(await api.PATCH("/me/notifications/destinations/{id}", path))
+          : unwrap(
+              await api.POST("/me/notifications/destinations", { body: input }),
+            );
+      }
+      return id
+        ? unwrap(await api.PATCH("/notifications/destinations/{id}", path))
+        : unwrap(
+            await api.POST("/notifications/destinations", { body: input }),
+          );
+    },
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["notification-destinations"] }),
   });
 }
 
-export function useDeleteNotificationDestination() {
+export function useDeleteNotificationDestination(
+  scope: DestinationScope = "shared",
+) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: number) =>
-      unwrap(await api.DELETE("/notifications/destinations/{id}", { params: { path: { id } } })),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["notification-destinations"] }),
+    mutationFn: async (id: number) => {
+      const params = { params: { path: { id } } };
+      return scope === "mine"
+        ? unwrap(
+            await api.DELETE("/me/notifications/destinations/{id}", params),
+          )
+        : unwrap(await api.DELETE("/notifications/destinations/{id}", params));
+    },
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["notification-destinations"] }),
   });
 }
 
-export function useTestNotificationDestination() {
+export function useTestNotificationDestination(
+  scope: DestinationScope = "shared",
+) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: number) =>
-      unwrap(await api.POST("/notifications/destinations/{id}/test", { params: { path: { id } } })),
+    mutationFn: async (id: number) => {
+      const params = { params: { path: { id } } };
+      return scope === "mine"
+        ? unwrap(
+            await api.POST("/me/notifications/destinations/{id}/test", params),
+          )
+        : unwrap(
+            await api.POST("/notifications/destinations/{id}/test", params),
+          );
+    },
     // The outcome is stored on the destination either way.
-    onSettled: () => qc.invalidateQueries({ queryKey: ["notification-destinations"] }),
+    onSettled: () => qc.invalidateQueries({ queryKey: destKey(scope) }),
+  });
+}
+
+/** Shared destinations an admin opened to game reminders, which any user may choose. */
+export function useOfferedDestinations() {
+  return useQuery({
+    queryKey: ["notification-destinations", "offered"],
+    queryFn: async () => unwrap(await api.GET("/me/notifications/shared")),
   });
 }
 
@@ -723,7 +978,8 @@ export function useTranscode() {
 export function useUpdateTranscode() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (input: TranscodeSettingsInput) => unwrap(await api.PATCH("/transcode", { body: input })),
+    mutationFn: async (input: TranscodeSettingsInput) =>
+      unwrap(await api.PATCH("/transcode", { body: input })),
     onSuccess: (data) => qc.setQueryData(["transcode"], data),
   });
 }
@@ -748,7 +1004,8 @@ export function useSportsEvents(query: SportsEventQuery) {
   return useQuery({
     queryKey: ["sports", "events", query],
     placeholderData: keepPreviousData,
-    queryFn: async () => unwrap(await api.GET("/sports/events", { params: { query } })),
+    queryFn: async () =>
+      unwrap(await api.GET("/sports/events", { params: { query } })),
     refetchInterval: 60_000,
   });
 }
@@ -757,29 +1014,41 @@ export function useSportsEvent(id: number | null) {
   return useQuery({
     queryKey: ["sports", "event", id],
     enabled: id !== null,
-    queryFn: async () => unwrap(await api.GET("/sports/events/{id}", { params: { path: { id: id! } } })),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/sports/events/{id}", { params: { path: { id: id! } } }),
+      ),
     refetchInterval: 60_000,
   });
 }
 
-export function useSportsTeams(query: { league_id?: number; q?: string; limit?: number }, enabled = true) {
+export function useSportsTeams(
+  query: { league_id?: number; q?: string; limit?: number },
+  enabled = true,
+) {
   return useQuery({
     queryKey: ["sports", "teams", query],
     enabled,
     placeholderData: keepPreviousData,
-    queryFn: async () => unwrap(await api.GET("/sports/teams", { params: { query } })),
+    queryFn: async () =>
+      unwrap(await api.GET("/sports/teams", { params: { query } })),
   });
 }
 
 /** useMySports is the user's followed teams and leagues and spoiler-free setting. */
 export function useMySports() {
-  return useQuery({ queryKey: ["me", "sports"], queryFn: async () => unwrap(await api.GET("/me/sports")), staleTime: 60_000 });
+  return useQuery({
+    queryKey: ["me", "sports"],
+    queryFn: async () => unwrap(await api.GET("/me/sports")),
+    staleTime: 60_000,
+  });
 }
 
 export function useUpdateMySports() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (body: MySportsInput) => unwrap(await api.PATCH("/me/sports", { body })),
+    mutationFn: async (body: MySportsInput) =>
+      unwrap(await api.PATCH("/me/sports", { body })),
     onSuccess: (data) => {
       qc.setQueryData(["me", "sports"], data);
       // Followed-only lists change with the follows.
@@ -792,7 +1061,8 @@ export function useLeagues() {
   return useQuery({
     queryKey: ["sports", "leagues"],
     queryFn: async () => unwrap(await api.GET("/sports/leagues")),
-    refetchInterval: (q) => (q.state.data?.some((l) => l.refreshing) ? 2_000 : 30_000),
+    refetchInterval: (q) =>
+      q.state.data?.some((l) => l.refreshing) ? 2_000 : 30_000,
   });
 }
 
@@ -803,7 +1073,12 @@ export function useSearchTSDBLeagues(q: string, enabled = true) {
     enabled,
     staleTime: 5 * 60_000,
     placeholderData: (prev) => prev,
-    queryFn: async () => unwrap(await api.GET("/sports/thesportsdb/leagues", { params: { query: { q } } })),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/sports/thesportsdb/leagues", {
+          params: { query: { q } },
+        }),
+      ),
   });
 }
 
@@ -820,7 +1095,12 @@ export function useLeagueRefreshes(id: number | null) {
   return useQuery({
     queryKey: ["sports", "leagues", id, "refreshes"],
     enabled: id !== null,
-    queryFn: async () => unwrap(await api.GET("/sports/leagues/{id}/refreshes", { params: { path: { id: id! } } })),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/sports/leagues/{id}/refreshes", {
+          params: { path: { id: id! } },
+        }),
+      ),
   });
 }
 
@@ -834,7 +1114,12 @@ export function useSaveLeague() {
   return useMutation({
     mutationFn: async ({ id, input }: { id?: number; input: LeagueInput }) =>
       id
-        ? unwrap(await api.PATCH("/sports/leagues/{id}", { params: { path: { id } }, body: input }))
+        ? unwrap(
+            await api.PATCH("/sports/leagues/{id}", {
+              params: { path: { id } },
+              body: input,
+            }),
+          )
         : unwrap(await api.POST("/sports/leagues", { body: input })),
     onSuccess: invalidate,
   });
@@ -843,7 +1128,10 @@ export function useSaveLeague() {
 export function useDeleteLeague() {
   const invalidate = useInvalidateSports();
   return useMutation({
-    mutationFn: async (id: number) => unwrap(await api.DELETE("/sports/leagues/{id}", { params: { path: { id } } })),
+    mutationFn: async (id: number) =>
+      unwrap(
+        await api.DELETE("/sports/leagues/{id}", { params: { path: { id } } }),
+      ),
     onSuccess: invalidate,
   });
 }
@@ -852,15 +1140,22 @@ export function useRefreshLeague() {
   const invalidate = useInvalidateSports();
   return useMutation({
     mutationFn: async ({ id, force }: { id: number; force?: boolean }) =>
-      unwrap(await api.POST("/sports/leagues/{id}/refresh", { params: { path: { id }, query: { force } } })),
+      unwrap(
+        await api.POST("/sports/leagues/{id}/refresh", {
+          params: { path: { id }, query: { force } },
+        }),
+      ),
     onSuccess: invalidate,
   });
 }
 
 export function useParseNames() {
   return useMutation({
-    mutationFn: async (body: { names?: string[]; time_zone?: string; league_id?: number }) =>
-      unwrap(await api.POST("/sports/parse", { body })),
+    mutationFn: async (body: {
+      names?: string[];
+      time_zone?: string;
+      league_id?: number;
+    }) => unwrap(await api.POST("/sports/parse", { body })),
   });
 }
 
@@ -885,9 +1180,20 @@ export function useAutoSources() {
 export function useSaveAutoSource() {
   const invalidate = useInvalidateAuto();
   return useMutation({
-    mutationFn: async ({ id, input }: { id?: number; input: AutoSourceInput }) =>
+    mutationFn: async ({
+      id,
+      input,
+    }: {
+      id?: number;
+      input: AutoSourceInput;
+    }) =>
       id
-        ? unwrap(await api.PATCH("/auto/sources/{id}", { params: { path: { id } }, body: input }))
+        ? unwrap(
+            await api.PATCH("/auto/sources/{id}", {
+              params: { path: { id } },
+              body: input,
+            }),
+          )
         : unwrap(await api.POST("/auto/sources", { body: input })),
     onSuccess: invalidate,
   });
@@ -896,7 +1202,10 @@ export function useSaveAutoSource() {
 export function useDeleteAutoSource() {
   const invalidate = useInvalidateAuto();
   return useMutation({
-    mutationFn: async (id: number) => unwrap(await api.DELETE("/auto/sources/{id}", { params: { path: { id } } })),
+    mutationFn: async (id: number) =>
+      unwrap(
+        await api.DELETE("/auto/sources/{id}", { params: { path: { id } } }),
+      ),
     onSuccess: invalidate,
   });
 }
@@ -908,7 +1217,10 @@ export function useAutoPreview(id: number | null, kind?: string) {
     queryFn: async () =>
       unwrap(
         await api.GET("/auto/sources/{id}/preview", {
-          params: { path: { id: id! }, query: kind ? { kind: kind as never } : {} },
+          params: {
+            path: { id: id! },
+            query: kind ? { kind: kind as never } : {},
+          },
         }),
       ),
   });
@@ -924,7 +1236,8 @@ export function useAutoSettings() {
 export function useSaveAutoSettings() {
   const invalidate = useInvalidateAuto();
   return useMutation({
-    mutationFn: async (input: AutoSettingsInput) => unwrap(await api.PATCH("/auto/settings", { body: input })),
+    mutationFn: async (input: AutoSettingsInput) =>
+      unwrap(await api.PATCH("/auto/settings", { body: input })),
     onSuccess: invalidate,
   });
 }
@@ -950,7 +1263,11 @@ export function useLinkSuggested() {
   const invalidate = useInvalidateAuto();
   return useMutation({
     mutationFn: async (minConfidence: number) =>
-      unwrap(await api.POST("/auto/issues/link-suggested", { body: { min_confidence: minConfidence } })),
+      unwrap(
+        await api.POST("/auto/issues/link-suggested", {
+          body: { min_confidence: minConfidence },
+        }),
+      ),
     onSuccess: invalidate,
   });
 }
@@ -961,7 +1278,12 @@ export function useAutoIssues(kind: string, dismissed: boolean) {
     queryFn: async () =>
       unwrap(
         await api.GET("/auto/issues", {
-          params: { query: { ...(kind ? { kind: kind as never } : {}), ...(dismissed ? { dismissed } : {}) } },
+          params: {
+            query: {
+              ...(kind ? { kind: kind as never } : {}),
+              ...(dismissed ? { dismissed } : {}),
+            },
+          },
         }),
       ),
     refetchInterval: 60_000,
@@ -972,7 +1294,12 @@ export function useDismissIssue() {
   const invalidate = useInvalidateAuto();
   return useMutation({
     mutationFn: async ({ id, dismissed }: { id: number; dismissed: boolean }) =>
-      unwrap(await api.POST("/auto/issues/{id}/dismiss", { params: { path: { id } }, body: { dismissed } })),
+      unwrap(
+        await api.POST("/auto/issues/{id}/dismiss", {
+          params: { path: { id } },
+          body: { dismissed },
+        }),
+      ),
     onSuccess: invalidate,
   });
 }
@@ -980,7 +1307,15 @@ export function useDismissIssue() {
 export function useSetEventLink() {
   const invalidate = useInvalidateAuto();
   return useMutation({
-    mutationFn: async ({ streamId, mode, eventId }: { streamId: number; mode: "auto" | "manual" | "ignored"; eventId?: number }) =>
+    mutationFn: async ({
+      streamId,
+      mode,
+      eventId,
+    }: {
+      streamId: number;
+      mode: "auto" | "manual" | "ignored";
+      eventId?: number;
+    }) =>
       unwrap(
         await api.PUT("/streams/{id}/event-link", {
           params: { path: { id: streamId } },
@@ -1002,7 +1337,11 @@ export function useRestoreIgnored() {
   const invalidate = useInvalidateAuto();
   return useMutation({
     mutationFn: async (key: string | "all") =>
-      unwrap(await api.DELETE("/auto/ignored", { params: { query: key === "all" ? { all: true } : { key } } })),
+      unwrap(
+        await api.DELETE("/auto/ignored", {
+          params: { query: key === "all" ? { all: true } : { key } },
+        }),
+      ),
     onSuccess: invalidate,
   });
 }

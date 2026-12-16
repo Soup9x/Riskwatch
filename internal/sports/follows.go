@@ -22,6 +22,8 @@ type Follows struct {
 	SpoilerFree bool        `json:"spoiler_free"`
 	Teams       []Team      `json:"teams"`
 	Leagues     []LeagueRef `json:"leagues"`
+	// Reminders are the user's game reminder settings.
+	Reminders ReminderSettings `json:"reminders"`
 }
 
 // FollowsInput changes a user's sports settings. Nil fields are unchanged;
@@ -30,6 +32,9 @@ type FollowsInput struct {
 	SpoilerFree *bool    `json:"spoiler_free"`
 	TeamIDs     *[]int64 `json:"team_ids"`
 	LeagueIDs   *[]int64 `json:"league_ids"`
+	// Reminders changes game reminder settings. Shared destination ids are
+	// checked by the caller (the server, against the notification store).
+	Reminders *ReminderInput `json:"reminders"`
 }
 
 // MaxFollows bounds each list.
@@ -50,6 +55,9 @@ func (st *Store) GetFollows(ctx context.Context, userID int64) (Follows, error) 
 	f := Follows{Teams: []Team{}, Leagues: []LeagueRef{}}
 	var err error
 	if f.SpoilerFree, err = st.SpoilerFree(ctx, userID); err != nil {
+		return f, err
+	}
+	if f.Reminders, err = st.Reminders(ctx, userID); err != nil {
 		return f, err
 	}
 	rows, err := st.db.QueryContext(ctx, `SELECT t.id, t.league_id, l.name, t.name, t.short_name, t.abbreviation,
@@ -103,6 +111,26 @@ func (st *Store) UpdateFollows(ctx context.Context, userID int64, in FollowsInpu
 		if _, err := tx.ExecContext(ctx, `INSERT INTO user_sports_prefs (user_id, spoiler_free, updated_at)
 			VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET spoiler_free = excluded.spoiler_free,
 			updated_at = excluded.updated_at`, userID, *in.SpoilerFree, now); err != nil {
+			return Follows{}, err
+		}
+	}
+	if in.Reminders != nil {
+		r, err := st.reminders(ctx, tx, userID)
+		if err != nil {
+			return Follows{}, err
+		}
+		if err := r.apply(*in.Reminders); err != nil {
+			return Follows{}, err
+		}
+		var spoilerFree bool
+		err = tx.QueryRowContext(ctx, `SELECT spoiler_free FROM user_sports_prefs WHERE user_id = ?`, userID).Scan(&spoilerFree)
+		if errors.Is(err, sql.ErrNoRows) {
+			spoilerFree, err = true, nil
+		}
+		if err != nil {
+			return Follows{}, err
+		}
+		if err := saveReminders(ctx, tx, userID, spoilerFree, r, now); err != nil {
 			return Follows{}, err
 		}
 	}

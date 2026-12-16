@@ -32,6 +32,8 @@ type Message struct {
 	Fields []Field
 	// Event is the original event, sent as-is by generic webhooks.
 	Event events.Event
+	// URL is an optional link (a game reminder's watch link).
+	URL string
 }
 
 // Field is one labelled detail.
@@ -43,14 +45,15 @@ type Field struct {
 // Data keys shown as fields, in this order, with their labels. Unknown keys
 // follow alphabetically; ids and byte counts stay out of the way.
 var fieldLabels = []struct{ key, label string }{
-	{"username", "User"}, {"channel", "Channel"}, {"provider", "Provider"}, {"stream", "Stream"},
+	{"username", "User"}, {"league", "League"}, {"starts", "Starts"}, {"channel", "Channel"}, {"provider", "Provider"}, {"stream", "Stream"},
 	{"output", "Output"}, {"client_ip", "IP"}, {"source", "Guide source"}, {"status", "Status"},
 	{"total", "Streams"}, {"added", "Added"}, {"removed", "Removed"}, {"changed", "Changed"},
 	{"channels", "Channels"}, {"programmes", "Programmes"}, {"limit", "Limit"},
 	{"from_provider", "From"}, {"to_provider", "To"}, {"seconds", "Watched"}, {"error", "Error"}, {"message", "Detail"},
 }
 
-var hiddenFields = map[string]bool{"bytes": true, "from_stream": true, "to_stream": true}
+var hiddenFields = map[string]bool{"bytes": true, "from_stream": true, "to_stream": true, "notify_title": true,
+	"url": true, "destinations": true}
 
 func buildFields(data map[string]any) []Field {
 	var out []Field
@@ -135,15 +138,24 @@ func send(ctx context.Context, c *http.Client, d withConfig, m Message) error {
 		body, err = json.Marshal(discordPayload(m))
 	case KindNtfy:
 		target = d.cfg.Server + "/"
-		body, err = json.Marshal(map[string]any{"topic": d.cfg.Topic, "title": "Riskwatch: " + m.Title,
-			"message": plainText(m), "priority": ntfyPriority(m.Level), "tags": ntfyTags(m.Level)})
+		p := map[string]any{"topic": d.cfg.Topic, "title": "Riskwatch: " + m.Title,
+			"message": plainText(m), "priority": ntfyPriority(m.Level), "tags": ntfyTags(m.Level)}
+		if m.URL != "" {
+			p["click"] = m.URL
+			p["actions"] = []map[string]any{{"action": "view", "label": "Watch", "url": m.URL, "clear": true}}
+		}
+		body, err = json.Marshal(p)
 		if d.cfg.Token != "" {
 			headers["Authorization"] = "Bearer " + d.cfg.Token
 		}
 	case KindGotify:
 		target = d.cfg.Server + "/message"
-		body, err = json.Marshal(map[string]any{"title": "Riskwatch: " + m.Title, "message": plainText(m),
-			"priority": gotifyPriority(m.Level)})
+		p := map[string]any{"title": "Riskwatch: " + m.Title, "message": plainText(m),
+			"priority": gotifyPriority(m.Level)}
+		if m.URL != "" {
+			p["extras"] = map[string]any{"client::notification": map[string]any{"click": map[string]any{"url": m.URL}}}
+		}
+		body, err = json.Marshal(p)
 		headers["X-Gotify-Key"] = d.cfg.Token
 	case KindWebhook:
 		target = d.cfg.URL
@@ -227,6 +239,9 @@ func plainText(m Message) string {
 	for _, f := range m.Fields {
 		fmt.Fprintf(&b, "\n%s: %s", f.Name, f.Value)
 	}
+	if m.URL != "" {
+		b.WriteString("\n" + m.URL)
+	}
 	return b.String()
 }
 
@@ -279,18 +294,24 @@ func discordPayload(m Message) map[string]any {
 		fields = append(fields, map[string]any{"name": truncate(f.Name, 256), "value": truncate(f.Value, 1024),
 			"inline": len(f.Value) <= 40})
 	}
+	embed := map[string]any{
+		"title":       truncate(m.Title, 256),
+		"description": truncate(m.Text, 4096),
+		"color":       discordColor(m.Level),
+		"timestamp":   m.Time.UTC().Format(time.RFC3339),
+		"fields":      fields,
+		"footer":      map[string]any{"text": "Riskwatch · " + m.Topic},
+	}
+	if m.URL != "" {
+		// The title links to it, and so does a line under the text.
+		embed["url"] = m.URL
+		embed["description"] = truncate(m.Text, 3900) + "\n\n[Watch in Riskwatch](" + m.URL + ")"
+	}
 	return map[string]any{
 		"username": "Riskwatch",
 		// Never let a username or channel name ping @everyone.
 		"allowed_mentions": map[string]any{"parse": []string{}},
-		"embeds": []map[string]any{{
-			"title":       truncate(m.Title, 256),
-			"description": truncate(m.Text, 4096),
-			"color":       discordColor(m.Level),
-			"timestamp":   m.Time.UTC().Format(time.RFC3339),
-			"fields":      fields,
-			"footer":      map[string]any{"text": "Riskwatch · " + m.Topic},
-		}},
+		"embeds":           []map[string]any{embed},
 	}
 }
 
@@ -302,6 +323,7 @@ func webhookPayload(m Message) map[string]any {
 		"level":   m.Level,
 		"time":    m.Time.UTC(),
 		"fields":  m.Fields,
+		"url":     m.URL,
 		"event":   m.Event,
 	}
 }

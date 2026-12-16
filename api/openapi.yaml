@@ -1197,7 +1197,7 @@ paths:
     patch:
       operationId: updateMySports
       tags: [sports]
-      summary: Follow teams and leagues, or turn spoiler-free mode on or off
+      summary: Follow teams and leagues, turn spoiler-free mode on or off, or set game reminders
       requestBody:
         required: true
         content:
@@ -1210,6 +1210,112 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/MySports" }
         "400": { $ref: "#/components/responses/BadRequest" }
+  /me/notifications/shared:
+    get:
+      operationId: listOfferedNotificationDestinations
+      tags: [notifications]
+      summary: Shared destinations you can send your game reminders to
+      description: Enabled shared destinations whose admin turned on the game reminders topic. Names and kinds only.
+      responses:
+        "200":
+          description: By name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/NotificationOffered" }
+  /me/notifications/destinations:
+    get:
+      operationId: listMyNotificationDestinations
+      tags: [notifications]
+      summary: Your own notification destinations (game reminders)
+      description: Any role. Your own destinations only get your game reminders. URLs and tokens are never returned.
+      responses:
+        "200":
+          description: By name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/NotificationDestination" }
+    post:
+      operationId: createMyNotificationDestination
+      tags: [notifications]
+      summary: Add one of your own destinations
+      description: Topics are ignored; your own destinations carry the personal topics (game reminders).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotificationDestinationInput" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationDestination" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /me/notifications/destinations/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getMyNotificationDestination
+      tags: [notifications]
+      summary: Get one of your own destinations
+      responses:
+        "200":
+          description: The destination.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationDestination" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateMyNotificationDestination
+      tags: [notifications]
+      summary: Change one of your own destinations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotificationDestinationInput" }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationDestination" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteMyNotificationDestination
+      tags: [notifications]
+      summary: Delete one of your own destinations
+      responses:
+        "204": { description: Deleted. }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /me/notifications/destinations/{id}/test:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: testMyNotificationDestination
+      tags: [notifications]
+      summary: Send a test notification to one of your own destinations
+      responses:
+        "200":
+          description: Delivered.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [sent] }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502":
+          description: The destination refused or could not be reached (code delivery_failed).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /me/outputs:
     get:
       operationId: getMyOutputs
@@ -2939,12 +3045,25 @@ components:
       enum: [discord, ntfy, gotify, webhook]
     NotificationTopic:
       type: object
-      required: [key, label, group, default]
+      required: [key, label, group, default, personal]
       properties:
         key: { type: string, example: stream.started }
         label: { type: string }
         group: { type: string, description: "Streams, Limits, Sync, Security; later milestones add Sports." }
         default: { type: boolean, description: Preselected for new destinations. }
+        personal:
+          type: boolean
+          description: >
+            About one user (game reminders). A shared destination with this
+            topic is offered to users, and gets a user's notifications only
+            when they choose it.
+    NotificationOffered:
+      type: object
+      required: [id, name, kind]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        kind: { $ref: "#/components/schemas/NotificationKind" }
     NotificationDestination:
       type: object
       required: [id, name, kind, enabled, target, has_token, has_secret, topics, dedup_minutes, rate_per_minute,
@@ -3131,16 +3250,54 @@ components:
         active_until: { type: [string, "null"], format: date-time }
     MySports:
       type: object
-      required: [spoiler_free, teams, leagues]
+      required: [spoiler_free, teams, leagues, reminders]
       properties:
         spoiler_free: { type: boolean, description: Hide scores and results (on by default). }
         teams: { type: array, items: { $ref: "#/components/schemas/SportsTeam" } }
         leagues: { type: array, items: { $ref: "#/components/schemas/SportsLeagueRef" } }
+        reminders: { $ref: "#/components/schemas/GameReminders" }
+    GameReminders:
+      type: object
+      description: >
+        Game reminders: a notification lead_minutes before games of followed
+        teams (teams) and every game or session of followed leagues
+        (leagues), sent to your own destinations
+        (/me/notifications/destinations) and the shared ones you chose. Once
+        per game, never with scores; it links to the player once an
+        automatic event channel carries the game.
+      required: [enabled, lead_minutes, teams, leagues, quiet_start, quiet_end, time_zone, destinations, link_base]
+      properties:
+        enabled: { type: boolean, description: Off by default. }
+        lead_minutes: { type: integer, minimum: 1, maximum: 180, description: Default 15. }
+        teams: { type: boolean, description: Remind about games of followed teams. }
+        leagues: { type: boolean, description: Remind about every game or session of followed leagues and series. }
+        quiet_start: { type: string, example: "23:00", description: "HH:MM in time_zone; empty with quiet_end means no quiet hours. May wrap midnight." }
+        quiet_end: { type: string, example: "07:00" }
+        time_zone: { type: string, example: America/New_York, description: IANA zone for quiet hours and times in messages (empty is UTC). }
+        destinations:
+          type: array
+          items: { type: integer, format: int64 }
+          description: Shared destinations chosen from /me/notifications/shared.
+        link_base: { type: string, example: "https://riskwatch.example.com", description: Address for watch links when the server has no RISKWATCH_BASE_URL. }
+    GameRemindersInput:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean }
+        lead_minutes: { type: integer, minimum: 1, maximum: 180 }
+        teams: { type: boolean }
+        leagues: { type: boolean }
+        quiet_start: { type: string }
+        quiet_end: { type: string }
+        time_zone: { type: string }
+        destinations: { type: array, maxItems: 20, items: { type: integer, format: int64 } }
+        link_base: { type: string }
     MySportsInput:
       type: object
       additionalProperties: false
       properties:
         spoiler_free: { type: boolean }
+        reminders: { $ref: "#/components/schemas/GameRemindersInput" }
         team_ids: { type: array, maxItems: 500, items: { type: integer, format: int64 }, description: Replaces the followed teams. }
         league_ids: { type: array, maxItems: 500, items: { type: integer, format: int64 }, description: Replaces the followed leagues. }
     SportsLeagueRef:
