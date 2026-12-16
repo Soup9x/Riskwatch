@@ -114,7 +114,12 @@ describe("M6 helpers", () => {
     expect(isLive(e, at("2026-12-16T01:00:00Z"))).toBe(true);
     expect(isLive(e, at("2026-12-16T03:00:00Z"))).toBe(false);
     expect(isOver(e, at("2026-12-16T03:00:00Z"))).toBe(true);
-    expect(isLive(ev({ status: "live" }), at("2030-01-01T00:00:00Z"))).toBe(true);
+    // A "live" status is trusted past the estimated end (overtime), but not for hours.
+    const live = ev({ status: "live", start_at: start, estimated_end: "2026-12-16T03:00:00Z" });
+    expect(isLive(live, at("2026-12-16T05:00:00Z"))).toBe(true);
+    expect(isOver(live, at("2026-12-16T05:00:00Z"))).toBe(false);
+    expect(isLive(live, at("2026-12-16T06:30:00Z"))).toBe(false);
+    expect(isOver(live, at("2026-12-16T06:30:00Z"))).toBe(true);
     expect(isLive(ev({ time_tbd: true }), at("2026-12-16T01:00:00Z"))).toBe(false);
     expect(isOver(ev({ status: "final" }), at("2026-12-15T00:00:00Z"))).toBe(true);
   });

@@ -44,6 +44,9 @@ type team struct {
 	keys              []string
 	words             map[string]bool
 	nick              map[string]bool
+	// all lists the words of every name the team goes by (full, short,
+	// location), for abbreviated listings ("CHARLESTON SO", "MOREHEAD ST").
+	all []string
 }
 
 func newTeam(name, short, abbr, location, logo string) *team {
@@ -51,9 +54,15 @@ func newTeam(name, short, abbr, location, logo string) *team {
 	for _, k := range []string{name, short, abbr} {
 		if n := sports.Normalize(k); n != "" {
 			t.keys = append(t.keys, n)
+			if c := stripClub(n); c != n {
+				t.keys = append(t.keys, c)
+			}
 		}
 	}
-	t.words = wordSet(name + " " + short)
+	t.words = wordSet(stripClub(sports.Normalize(name + " " + short)))
+	for w := range wordSet(name + " " + short + " " + location) {
+		t.all = append(t.all, w)
+	}
 	nick := wordSet(name)
 	for w := range wordSet(location) {
 		delete(nick, w)
@@ -95,10 +104,32 @@ func dice(a, b map[string]bool) float64 {
 	return 2 * float64(n) / float64(len(a)+len(b))
 }
 
+// clubWords are football club markers that providers and schedules add or
+// leave out at will ("Arsenal FC", "Hull City AFC", "AFC Bournemouth").
+var clubWords = map[string]bool{"fc": true, "afc": true, "cf": true}
+
+// stripClub drops clubWords from a normalized name, unless nothing is left.
+func stripClub(n string) string {
+	words := strings.Fields(n)
+	out := words[:0:0]
+	for _, w := range words {
+		if !clubWords[w] {
+			out = append(out, w)
+		}
+	}
+	if len(out) == 0 {
+		return n
+	}
+	return strings.Join(out, " ")
+}
+
 // score says how well a team name from a stream fits a scheduled team.
 func (t *team) score(name string) float64 {
+	if t == nil {
+		return 0
+	}
 	n := sports.Normalize(name)
-	if t == nil || n == "" {
+	if n == "" {
 		return 0
 	}
 	for _, k := range t.keys {
@@ -106,7 +137,15 @@ func (t *team) score(name string) float64 {
 			return 1
 		}
 	}
-	w := wordSet(name)
+	if c := stripClub(n); c != n {
+		for _, k := range t.keys {
+			if c == k {
+				return 1
+			}
+		}
+		n = c
+	}
+	w := wordSet(n)
 	switch {
 	case len(n) >= 3 && subset(w, t.words): // "Raptors" in "Toronto Raptors"
 		return 0.9
@@ -116,7 +155,45 @@ func (t *team) score(name string) float64 {
 	if d := dice(w, t.words); d >= 0.5 {
 		return 0.8 * d
 	}
+	if t.prefixes(n) {
+		return 0.8
+	}
 	return 0
+}
+
+// prefixes reports whether every word of a normalized stream name starts a
+// different word of the team's names: shortened college listings
+// ("CHARLESTON SO" = Charleston Southern, "MOREHEAD ST" = Morehead State).
+// A one-word name must be at least 4 letters, and at least one word must be
+// whole, so stray initials don't match.
+func (t *team) prefixes(n string) bool {
+	words := strings.Fields(n)
+	if len(words) == 0 || (len(words) == 1 && len(words[0]) < 4) {
+		return false
+	}
+	used := make([]bool, len(t.all))
+	whole := false
+	for _, w := range words {
+		found := -1
+		for i, tw := range t.all {
+			if used[i] || !strings.HasPrefix(tw, w) || (len(w) < 2 && tw != w) {
+				continue
+			}
+			if tw == w {
+				found = i
+				break
+			}
+			if found < 0 {
+				found = i
+			}
+		}
+		if found < 0 {
+			return false
+		}
+		used[found] = true
+		whole = whole || t.all[found] == w
+	}
+	return whole
 }
 
 // Match is the matcher's verdict for one stream.
@@ -162,6 +239,9 @@ func (m *matcher) derivedLogo(p sports.ParsedName) string {
 		if len(ids) == 1 && m.teamLogos[ids[0]] != "" {
 			return m.teamLogos[ids[0]]
 		}
+	}
+	if p.Series == "" {
+		return ""
 	}
 	return m.seriesLogos[p.Series]
 }
@@ -266,6 +346,9 @@ func loadMatcher(ctx context.Context, db *sql.DB, now time.Time) (*matcher, erro
 		s := sports.SeriesOf(abbr + " " + name)
 		if s == "" {
 			s = strings.ToUpper(strings.TrimSpace(abbr))
+		}
+		if s == "" {
+			continue // no series: its logo would land on unrelated events
 		}
 		// A real schedule's logo wins over a provider league's.
 		if _, ok := m.seriesLogos[s]; !ok || src != sports.SourceProvider {
@@ -502,12 +585,13 @@ func (m *matcher) score(p sports.ParsedName, c *candidate) (float64, string) {
 	switch {
 	case p.Home != "" && p.Away != "" && c.Home != nil && c.Away != nil:
 		hs, as := c.Home.score(p.Home), c.Away.score(p.Away)
+		h2, a2 := c.Home.score(p.Away), c.Away.score(p.Home)
 		swapped := false
-		if h2, a2 := c.Home.score(p.Away), c.Away.score(p.Home); math.Min(h2, a2) > math.Min(hs, as) {
+		if math.Min(h2, a2) > math.Min(hs, as) {
 			hs, as, swapped = h2, a2, true
 		}
 		if hs < 0.6 || as < 0.6 {
-			return 0, ""
+			return m.oneSided(p, c, math.Max(hs, h2), math.Max(as, a2))
 		}
 		tf, treason, ok := m.timeFit(p, c, 18*time.Hour, 3*24*time.Hour)
 		if !ok {
@@ -558,6 +642,26 @@ func (m *matcher) score(p sports.ParsedName, c *candidate) (float64, string) {
 		return 0.9 * d * tf, "similar name, " + treason
 	}
 	return 0, ""
+}
+
+// oneSided accepts a team game where only one side is a scheduled team,
+// for opponents the schedule doesn't know (ESPN lists a Division I team's
+// game against a small college under a name the stream spells differently,
+// or not at all). It needs a strong match on one team and a dated start
+// within the hour: a team can't play two games at once.
+func (m *matcher) oneSided(p sports.ParsedName, c *candidate, hs, as float64) (float64, string) {
+	best := math.Max(hs, as)
+	if best < 0.8 || p.Start == nil || p.TimeOnly || p.DateOnly {
+		return 0, ""
+	}
+	if d := absDur(p.Start.Sub(c.Start)); d > time.Hour {
+		return 0, ""
+	}
+	known := c.Home // hs is c.Home's best score, as c.Away's
+	if as > hs {
+		known = c.Away
+	}
+	return (1 + best) / 2 * 0.95, "one team matches (" + known.Name + "), same start time"
 }
 
 // liveFor returns the event of series that is on (or about to start) now,

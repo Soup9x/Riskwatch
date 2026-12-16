@@ -69,6 +69,7 @@ type Service struct {
 	streamsDirty atomic.Bool
 	mu           sync.Mutex
 	running      map[int64]bool
+	lastLive     map[int64]time.Time // league -> last live status check
 	wg           sync.WaitGroup
 	ctx          context.Context
 	cancel       context.CancelFunc
@@ -100,7 +101,7 @@ func NewService(opts Options) *Service {
 			SourceTheSportsDB: &TheSportsDB{BaseURL: opts.TheSportsDBBaseURL, APIKey: opts.TheSportsDBKey, HTTP: opts.HTTP},
 			SourceProvider:    &Derived{DB: opts.DB, Now: opts.Now},
 		},
-		log: opts.Logger, now: opts.Now, running: map[int64]bool{}, ctx: ctx, cancel: cancel,
+		log: opts.Logger, now: opts.Now, running: map[int64]bool{}, lastLive: map[int64]time.Time{}, ctx: ctx, cancel: cancel,
 	}
 }
 
@@ -194,6 +195,101 @@ func (s *Service) Tick(ctx context.Context) error {
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+	}
+	for _, l := range list {
+		if !l.Enabled || s.Providers[l.Source] == nil {
+			continue
+		}
+		if err := s.liveCheck(ctx, l, now); err != nil {
+			s.log.Warn("live status check failed", "league_id", l.ID, "league", l.Name, "err", fetch.Redact(err))
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+// LiveProvider is a ScheduleProvider that can fetch the current state of
+// games on given days cheaply (ESPN's scoreboard), so games in progress
+// turn final within minutes rather than at the next full refresh.
+type LiveProvider interface {
+	Live(ctx context.Context, l League, days []time.Time) ([]EventData, error)
+}
+
+const (
+	// liveEvery is how often a league with a game in progress is checked.
+	liveEvery = 2 * time.Minute
+	// liveBack: games that started longer ago than this are not checked.
+	liveBack = 12 * time.Hour
+)
+
+// liveCheck updates status and scores of a league's games in progress:
+// started (by the clock) within liveBack and not final, postponed or
+// canceled. It runs at most every liveEvery per league and records no
+// refresh.
+func (s *Service) liveCheck(ctx context.Context, l League, now time.Time) error {
+	lp, ok := s.Providers[l.Source].(LiveProvider)
+	if !ok {
+		return nil
+	}
+	s.mu.Lock()
+	last, busy := s.lastLive[l.ID], s.running[l.ID]
+	s.mu.Unlock()
+	if busy || (!last.IsZero() && now.Sub(last) < liveEvery) {
+		return nil
+	}
+	rows, err := s.Store.db.QueryContext(ctx, `SELECT start_at FROM sports_events WHERE league_id = ? AND removed_at IS NULL
+		AND status IN (?, ?) AND start_at <= ? AND start_at >= ?`, l.ID, StatusScheduled, StatusLive, now.UTC(), now.Add(-liveBack).UTC())
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	var days []time.Time
+	for rows.Next() {
+		var start time.Time
+		if err := rows.Scan(&start); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		d := start.In(espnZone)
+		d = time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, espnZone)
+		if k := d.Format("20060102"); !seen[k] {
+			seen[k] = true
+			days = append(days, d)
+		}
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if len(days) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	s.lastLive[l.ID] = now
+	s.mu.Unlock()
+	evs, err := lp.Live(ctx, l, days)
+	if err != nil {
+		return err
+	}
+	return s.Store.updateLive(ctx, l.ID, evs)
+}
+
+// updateLive writes status, detail and scores of known events; nothing else
+// changes (names, times and teams wait for the full refresh).
+func (st *Store) updateLive(ctx context.Context, leagueID int64, evs []EventData) error {
+	now := st.now().UTC()
+	for _, e := range evs {
+		if e.ExtID == "" || e.Status == "" {
+			continue
+		}
+		if _, err := st.db.ExecContext(ctx, `UPDATE sports_events SET status = ?, status_detail = ?, home_score = ?,
+			away_score = ?, updated_at = ? WHERE league_id = ? AND ext_id = ? AND removed_at IS NULL
+			AND (status <> ? OR status_detail <> ? OR home_score <> ? OR away_score <> ?)`,
+			e.Status, e.StatusDetail, e.HomeScore, e.AwayScore, now, leagueID, e.ExtID,
+			e.Status, e.StatusDetail, e.HomeScore, e.AwayScore); err != nil {
+			return err
 		}
 	}
 	return nil

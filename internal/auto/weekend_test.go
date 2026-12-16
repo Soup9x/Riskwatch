@@ -675,3 +675,146 @@ func TestCollegeLabelsAndDerivedLogos(t *testing.T) {
 		t.Fatalf("logo = %q, %v", logo, err)
 	}
 }
+
+// Listings seen on the Fix page before PR 13: a late NHL game checked hours
+// after its start, and dated college slots with poll rankings.
+func TestLateNHLAndCollegeSlots(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 16, 6, 32, 0, 0, time.UTC) // 1:32 AM ET
+	nhl := f.league("espn", "NHL", "NHL", "hockey", "team")
+	caps := f.team(nhl, "Sample Capitals", "Capitals", "SCA", "Sample")
+	stars := f.team(nhl, "Other Stars", "Stars", "OST", "Other")
+	f.event(nhl, "h1", "Sample Capitals at Other Stars", time.Date(2026, 12, 16, 2, 30, 0, 0, time.UTC),
+		"", sports.SessionNone, stars, caps)
+	mcb := f.league("espn", "NCAAM", "Men's College Basketball", "basketball", "team")
+	poly := f.team(mcb, "Cal Sample Mustangs", "Mustangs", "CSM", "Cal Sample")
+	colo := f.team(mcb, "Sampleado Buffaloes", "Buffaloes", "SBF", "Sampleado")
+	weber := f.team(mcb, "Weber Sample Wildcats", "Wildcats", "WSW", "Weber Sample")
+	byu := f.team(mcb, "SYU Cougars", "Cougars", "SYU", "SYU")
+	f.event(mcb, "b1", "Cal Sample Mustangs at Sampleado Buffaloes", time.Date(2026, 12, 16, 2, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, colo, poly)
+	f.event(mcb, "b2", "Weber Sample Wildcats at SYU Cougars", time.Date(2026, 12, 16, 2, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, byu, weber)
+	f.stream(f.provA, "Sports", "NHL | 11 9:30pm Capitals @ Stars")
+	f.stream(f.provA, "Sports", "NCAAM: Cal Sample vs Sampleado @ Dec 15 9:00 PM :NCAAB 25")
+	f.stream(f.provA, "Sports", "NCAAM: Weber Sample vs #24 SYU @ Dec 15 9:00 PM :NCAAB 26")
+	f.source(SourceInput{Name: ptr("Sports")})
+	// The games are over by now (no channels any more), but every listing
+	// still matches its game.
+	if res := f.run(); res.Matched != 3 {
+		t.Errorf("result = %+v", res)
+	}
+	if issues, sum, _ := f.svc.Store.ListIssues(f.ctx, "", false); sum.Total != 0 {
+		t.Errorf("issues = %+v", issues)
+	}
+}
+
+// College listings in the "CBB NN: A @ B • NETWORK • MON D, H:MM PM ET" shape,
+// with shortened team names, small-college opponents the schedule doesn't
+// know, and basketball games filed under NCAAF.
+func TestCollegeListings(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 16, 22, 0, 0, 0, time.UTC) // 5 PM ET
+	mcb := f.league("espn", "NCAAM", "Men's College Basketball", "basketball", "team")
+	cfb := f.league("espn", "NCAAF", "College Football", "football", "team")
+	marlow := f.team(mcb, "Marlow Southern Buccaneers", "Marlow Southern", "MSB", "Marlow Southern")
+	dunmore := f.team(mcb, "Dunmore Sample Owls", "Dunmore Sample", "DSO", "Dunmore Sample")
+	hollin := f.team(mcb, "Hollin State Eagles", "Eagles", "HSE", "Hollin State")
+	gray := f.team(mcb, "Grayfield Seminary Saints", "Grayfield", "GSS", "Grayfield Seminary")
+	calS := f.team(mcb, "Cal Sample Mustangs", "Cal Sample", "CSM", "Cal Sample")
+	minor := f.team(mcb, "Westbrook College Rams", "Westbrook", "WCR", "Westbrook College")
+	north := f.team(mcb, "Northsample Tar Heels", "Northsample", "NTH", "Northsample")
+	charl := f.team(mcb, "Charlotte Sample 49ers", "Charlotte Sample", "CS9", "Charlotte Sample")
+	bowlA := f.team(cfb, "Bowl Home Tigers", "Bowl Home", "BHT", "Bowl Home")
+	bowlB := f.team(cfb, "Bowl Away Bears", "Bowl Away", "BAB", "Bowl Away")
+	f.event(cfb, "f1", "Bowl Away Bears at Bowl Home Tigers", time.Date(2026, 12, 20, 1, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, bowlA, bowlB)
+	g1 := f.event(mcb, "b1", "Marlow Southern Buccaneers at Dunmore Sample Owls", time.Date(2026, 12, 16, 23, 30, 0, 0, time.UTC),
+		"", sports.SessionNone, dunmore, marlow)
+	g2 := f.event(mcb, "b2", "Grayfield Seminary Saints at Hollin State Eagles", time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, hollin, gray)
+	g3 := f.event(mcb, "b3", "Westbrook College Rams at Cal Sample Mustangs", time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, calS, minor)
+	g4 := f.event(mcb, "b4", "Northsample Tar Heels at Charlotte Sample 49ers", time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, charl, north)
+	f.stream(f.provA, "Sports", "CBB 12: MARLOW SO @ DUNMORE SAMPLE • SEC NETWORK • DEC 16, 6:30 PM ET")
+	f.stream(f.provA, "Sports", "CBB 13: BIBLICAL STUD @ HOLLIN ST • ESPN2 • DEC 16, 7:00 PM ET")
+	f.stream(f.provA, "Sports", "NCAAM: Lady of the Glen vs Cal Sample @ Dec 16 7:00 PM :NCAAB 25")
+	f.stream(f.provA, "Sports", "NCAAF 58: 7PM Northsample at Charlotte Sample")
+	// One known team but a day later: not this game.
+	f.stream(f.provA, "Sports", "CBB 14: NOBODY U @ HOLLIN ST • ESPN • DEC 17, 7:00 PM ET")
+	f.source(SourceInput{Name: ptr("Sports")})
+	res := f.run()
+	if res.Matched != 4 {
+		t.Errorf("result = %+v", res)
+	}
+	chans := f.channelsByKey()
+	for _, id := range []int64{g1, g2, g3, g4} {
+		c, ok := chans[fmt.Sprintf("e:%d", id)]
+		if !ok || len(c.streams) != 1 {
+			t.Errorf("event %d channel = %+v (ok %v); have %v", id, c, ok, chans)
+		}
+		if strings.Contains(strings.Join(c.streams, ","), "NOBODY") {
+			t.Errorf("event %d took the next day's listing: %v", id, c.streams)
+		}
+	}
+	if c := chans[fmt.Sprintf("e:%d", g1)]; c.kind != "" && !strings.Contains(c.name, "Marlow") {
+		t.Errorf("g1 name = %q", c.name)
+	}
+}
+
+// Football listings with a written date and UK times, club suffixes, and a
+// rugby listing in the same group with two zones' times.
+func TestFootballListings(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 13, 13, 0, 0, 0, time.UTC)
+	epl := f.league("espn", "EPL", "Premier League", "soccer", "team")
+	home := f.team(epl, "Sampleton", "Sampleton", "SAM", "Sampleton")
+	away := f.team(epl, "AFC Testmouth", "Testmouth", "TES", "Testmouth")
+	hull := f.team(epl, "Hullsample City", "Hullsample", "HUL", "Hullsample")
+	spurs := f.team(epl, "Tottensample Hotspur", "Tottensample", "TOT", "Tottensample")
+	g1 := f.event(epl, "e1", "AFC Testmouth at Sampleton", time.Date(2026, 12, 13, 14, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, home, away)
+	g2 := f.event(epl, "e2", "Tottensample Hotspur at Hullsample City", time.Date(2026, 12, 14, 20, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, hull, spurs)
+	// A league without a series or abbreviation must not lend its logo
+	// to unrelated name-only events.
+	ahl := f.league("thesportsdb", "", "Some Hockey League", "ice hockey", "team")
+	f.exec(`UPDATE sports_leagues SET logo_url = 'https://example.test/hockey.png' WHERE id = ?`, ahl)
+
+	f.stream(f.provA, "EPL Sample", "EPL 05ⓧ: Sampleton FC vs. AFC Testmouth | Sunday, 13 December 2026 14:00")
+	f.stream(f.provA, "EPL Sample", "EPL 10ⓧ: Hullsample City AFC vs. Tottensample Hotspur | Monday, 14 December 2026 20:00")
+	f.stream(f.provA, "EPL Sample", "Sample Rugby League // UK Sat 21 Mar 3:55pm // ET Sat")
+	f.stream(f.provA, "EPL Sample", "Rugby Plus Event 1 | Sample Leopards vs Sample Trinity // UK Mon 14 Dec 7:50pm // ET Mon 14 Dec 2:50pm")
+	f.source(SourceInput{Name: ptr("EPL Sample"), TimeZone: ptr("Europe/London")})
+	res := f.run()
+	if res.Matched != 2 {
+		t.Errorf("result = %+v", res)
+	}
+	chans := f.channelsByKey()
+	for _, id := range []int64{g1, g2} {
+		if c, ok := chans[fmt.Sprintf("e:%d", id)]; !ok || len(c.streams) != 1 {
+			t.Errorf("event %d channel = %+v (ok %v); have %v", id, c, ok, chans)
+		}
+	}
+	// The rugby listing for March gets no channel; the one for tomorrow
+	// does, at 2:50 PM ET, without the hockey league's logo.
+	var n int
+	for k, c := range chans {
+		if strings.HasPrefix(k, "p:") {
+			n++
+			var logo string
+			var start time.Time
+			if err := f.db.QueryRow(`SELECT c.logo_url, a.starts_at FROM channels c JOIN channel_auto a ON a.channel_id = c.id WHERE c.id = ?`,
+				c.id).Scan(&logo, &start); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(c.name, "Leopards") || logo != "" || !start.Equal(time.Date(2026, 12, 14, 19, 50, 0, 0, time.UTC)) {
+				t.Errorf("name-only channel %q logo %q start %v", c.name, logo, start)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("name-only channels = %d; have %v", n, chans)
+	}
+}
