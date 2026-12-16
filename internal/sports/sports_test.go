@@ -479,3 +479,63 @@ func TestESPNCollegeGroups(t *testing.T) {
 		t.Fatal("no scoreboard calls")
 	}
 }
+
+// A game in progress turns final within minutes of ESPN saying so, without
+// waiting for the league's full refresh.
+func TestLiveStatusCheck(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.route("/espn/basketball/nba/scoreboard?dates=", "")
+	f.route("/espn/basketball/nba/scoreboard?dates=20261215", "espn_nba_20261215.json")
+	f.route("/espn/basketball/nba/teams", "espn_teams.json")
+	l := f.league(t, LeagueInput{Source: ptr(SourceESPN), SourceKey: ptr("basketball/nba"), DaysBack: ptr(1), DaysAhead: ptr(2),
+		RefreshIntervalMinutes: ptr(0)})
+	if _, err := f.svc.RefreshNow(ctx, l.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	status := func() (string, string) {
+		for _, e := range f.events(t, l.ID, false) {
+			if e.Name == "Away Hawks at Home Owls" {
+				return e.Status, e.HomeScore + "-" + e.AwayScore
+			}
+		}
+		t.Fatal("event 9001 missing")
+		return "", ""
+	}
+
+	// Before the start nothing is checked.
+	f.hits = nil
+	if err := f.svc.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.hits) != 0 {
+		t.Errorf("hits before start = %v", f.hits)
+	}
+
+	// Three hours after the start ESPN says final: one scoreboard call.
+	f.mu.Lock()
+	f.now = time.Date(2026, 12, 16, 3, 0, 0, 0, time.UTC)
+	f.hits = nil
+	f.mu.Unlock()
+	f.route("/espn/basketball/nba/scoreboard?dates=20261215", "espn_nba_live.json")
+	if err := f.svc.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if st, sc := status(); st != StatusFinal || sc != "101-99" {
+		t.Errorf("after live check: %s %s", st, sc)
+	}
+	if len(f.hits) != 1 || !strings.Contains(f.hits[0], "scoreboard?dates=20261215") {
+		t.Errorf("hits = %v", f.hits)
+	}
+	// Final games aren't checked again.
+	f.mu.Lock()
+	f.now = f.now.Add(5 * time.Minute)
+	f.hits = nil
+	f.mu.Unlock()
+	if err := f.svc.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.hits) != 0 {
+		t.Errorf("hits after final = %v", f.hits)
+	}
+}

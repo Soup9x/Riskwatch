@@ -328,3 +328,24 @@ func espnEventData(kind Kind, ev espnEvent) []EventData {
 	}
 	return []EventData{d}
 }
+
+// Live implements LiveProvider: the scoreboards of the given US-Eastern
+// days, for status and score updates of games in progress.
+func (e *ESPN) Live(ctx context.Context, l League, days []time.Time) ([]EventData, error) {
+	if l.Kind != KindTeam {
+		return nil, nil
+	}
+	base := strings.TrimRight(e.BaseURL, "/") + "/" + l.SourceKey
+	var out []EventData
+	for _, day := range days {
+		var sb espnScoreboard
+		u := fmt.Sprintf("%s/scoreboard?dates=%s&limit=500%s", base, day.In(espnZone).Format("20060102"), espnGroups(l.SourceKey))
+		if err := getJSON(ctx, e.HTTP, u, &sb); err != nil {
+			return out, fmt.Errorf("ESPN %s: %w", l.SourceKey, err)
+		}
+		for _, ev := range sb.Events {
+			out = append(out, espnEventData(l.Kind, ev)...)
+		}
+	}
+	return out, nil
+}
