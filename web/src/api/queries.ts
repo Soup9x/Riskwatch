@@ -920,14 +920,17 @@ export function useBulkIssues() {
   });
 }
 
-/** useAutoDraftPreview dry-runs unsaved source settings (the Add/Edit form), on demand. */
-export function useAutoDraftPreview() {
-  return useMutation({
-    mutationFn: async ({ sourceId, input }: { sourceId?: number; input: AutoSourceInput }) =>
+/** useAutoDraftPreview dry-runs unsaved source settings (the Add/Edit form). Nothing is saved. */
+export function useAutoDraftPreview(sourceId: number | undefined, input: AutoSourceInput | null, kind?: string) {
+  return useQuery({
+    queryKey: ["auto", "draft-preview", sourceId ?? 0, input, kind ?? ""],
+    enabled: input !== null,
+    gcTime: 30_000,
+    queryFn: async () =>
       unwrap(
         await api.POST("/auto/sources/preview", {
-          params: { query: sourceId ? { source_id: sourceId } : {} },
-          body: input,
+          params: { query: { ...(sourceId ? { source_id: sourceId } : {}), ...(kind ? { kind: kind as never } : {}) } },
+          body: input!,
         }),
       ),
   });
