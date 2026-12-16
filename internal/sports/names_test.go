@@ -21,6 +21,12 @@ func TestParseName(t *testing.T) {
 		in   string
 		want ParsedName
 	}{
+		{"college bullets with network and dated clock", "CBB 35: CAL SAMPLE @ SAMPLEADO • ESPN • DEC 15, 9:00 PM ET",
+			ParsedName{Series: "NCAAB", Title: "CAL SAMPLE @ SAMPLEADO ESPN", Feed: "ESPN", Home: "SAMPLEADO", Away: "CAL SAMPLE",
+				Start: at("2026-12-16T02:00:00Z")}},
+		{"multi-word network in capitals", "CBB 12: MARLOW SO @ DUNMORE ST • SEC NETWORK • DEC 16, 12:00 PM ET",
+			ParsedName{Series: "NCAAB", Title: "MARLOW SO @ DUNMORE ST SEC NETWORK", Feed: "SEC NETWORK", Home: "DUNMORE ST", Away: "MARLOW SO",
+				Start: at("2026-12-16T17:00:00Z")}},
 		{"numbered slot with GP and session", "(F1TV 21) | 4410 Sample Bay GP F1 Race (2026 12 06 08:00:00)",
 			ParsedName{Series: "F1", Motorsport: true, Title: "Sample Bay GP F1 Race", Meeting: "Sample Bay Grand Prix",
 				Session: SessionRace, Start: at("2026-12-06T13:00:00Z")}},

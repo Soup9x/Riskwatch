@@ -82,7 +82,7 @@ var (
 	atRe       = regexp.MustCompile(`(?i)\s+(?:@|at)\s+`)
 	// A broadcaster, and maybe a local station's call sign, after a team:
 	// "Baltimore Ravens @ PIT CBS WJZ", "Chiefs vs NE ESPN".
-	networkTailRe = regexp.MustCompile(`\s+((?:CBS|CBSSN|CBS\s+Sports\s+Network|FOX|NBC|ABC|ESPN2|ESPNU|ESPNEWS|ESPN\+?|(?i:prime\s+video)|Amazon|NFL\s+Network|NFLN|NFL\+|Peacock|Netflix|CW|TNT|TBS|truTV|Paramount\+|YouTube|Apple\s+TV\+?|FS1|FS2|BTN|B1G\+|SECN\+?|ACCN|ACCNX|NBCSN|TSN\d?|Sportsnet)(?:\s+[KW][A-Z]{2,3})?)$`)
+	networkTailRe = regexp.MustCompile(`\s+((?:CBS|CBSSN|(?i:CBS\s+Sports\s+Network|SEC\s+Network|ACC\s+Network|Big\s+Ten\s+Network|Pac-12\s+Network|ESPN\s+News)|FOX|NBC|ABC|ESPN2|ESPNU|ESPNEWS|ESPN\+?|(?i:prime\s+video)|Amazon|(?i:NFL\s+Network)|NFLN|NFL\+|Peacock|Netflix|CW|TNT|TBS|truTV|Paramount\+|YouTube|Apple\s+TV\+?|FS1|FS2|BTN|B1G\+|SECN\+?|ACCN|ACCNX|NBCSN|TSN\d?|Sportsnet)(?:\s+[KW][A-Z]{2,3})?)$`)
 	rankRe        = regexp.MustCompile(`#\d{1,2}\b|\(#?\d{1,2}\)`)
 	tbdRe         = regexp.MustCompile(`(?i)(?:^|\s)(?:tbd|tba)$`)
 	gpRe          = regexp.MustCompile(`(?i)\bgp\b`)

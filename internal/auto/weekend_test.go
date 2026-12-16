@@ -708,3 +708,57 @@ func TestLateNHLAndCollegeSlots(t *testing.T) {
 		t.Errorf("issues = %+v", issues)
 	}
 }
+
+// College listings in the "CBB NN: A @ B • NETWORK • MON D, H:MM PM ET" shape,
+// with shortened team names, small-college opponents the schedule doesn't
+// know, and basketball games filed under NCAAF.
+func TestCollegeListings(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 16, 22, 0, 0, 0, time.UTC) // 5 PM ET
+	mcb := f.league("espn", "NCAAM", "Men's College Basketball", "basketball", "team")
+	cfb := f.league("espn", "NCAAF", "College Football", "football", "team")
+	marlow := f.team(mcb, "Marlow Southern Buccaneers", "Marlow Southern", "MSB", "Marlow Southern")
+	dunmore := f.team(mcb, "Dunmore Sample Owls", "Dunmore Sample", "DSO", "Dunmore Sample")
+	hollin := f.team(mcb, "Hollin State Eagles", "Eagles", "HSE", "Hollin State")
+	gray := f.team(mcb, "Grayfield Seminary Saints", "Grayfield", "GSS", "Grayfield Seminary")
+	calS := f.team(mcb, "Cal Sample Mustangs", "Cal Sample", "CSM", "Cal Sample")
+	minor := f.team(mcb, "Westbrook College Rams", "Westbrook", "WCR", "Westbrook College")
+	north := f.team(mcb, "Northsample Tar Heels", "Northsample", "NTH", "Northsample")
+	charl := f.team(mcb, "Charlotte Sample 49ers", "Charlotte Sample", "CS9", "Charlotte Sample")
+	bowlA := f.team(cfb, "Bowl Home Tigers", "Bowl Home", "BHT", "Bowl Home")
+	bowlB := f.team(cfb, "Bowl Away Bears", "Bowl Away", "BAB", "Bowl Away")
+	f.event(cfb, "f1", "Bowl Away Bears at Bowl Home Tigers", time.Date(2026, 12, 20, 1, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, bowlA, bowlB)
+	g1 := f.event(mcb, "b1", "Marlow Southern Buccaneers at Dunmore Sample Owls", time.Date(2026, 12, 16, 23, 30, 0, 0, time.UTC),
+		"", sports.SessionNone, dunmore, marlow)
+	g2 := f.event(mcb, "b2", "Grayfield Seminary Saints at Hollin State Eagles", time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, hollin, gray)
+	g3 := f.event(mcb, "b3", "Westbrook College Rams at Cal Sample Mustangs", time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, calS, minor)
+	g4 := f.event(mcb, "b4", "Northsample Tar Heels at Charlotte Sample 49ers", time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, charl, north)
+	f.stream(f.provA, "Sports", "CBB 12: MARLOW SO @ DUNMORE SAMPLE • SEC NETWORK • DEC 16, 6:30 PM ET")
+	f.stream(f.provA, "Sports", "CBB 13: BIBLICAL STUD @ HOLLIN ST • ESPN2 • DEC 16, 7:00 PM ET")
+	f.stream(f.provA, "Sports", "NCAAM: Lady of the Glen vs Cal Sample @ Dec 16 7:00 PM :NCAAB 25")
+	f.stream(f.provA, "Sports", "NCAAF 58: 7PM Northsample at Charlotte Sample")
+	// One known team but a day later: not this game.
+	f.stream(f.provA, "Sports", "CBB 14: NOBODY U @ HOLLIN ST • ESPN • DEC 17, 7:00 PM ET")
+	f.source(SourceInput{Name: ptr("Sports")})
+	res := f.run()
+	if res.Matched != 4 {
+		t.Errorf("result = %+v", res)
+	}
+	chans := f.channelsByKey()
+	for _, id := range []int64{g1, g2, g3, g4} {
+		c, ok := chans[fmt.Sprintf("e:%d", id)]
+		if !ok || len(c.streams) != 1 {
+			t.Errorf("event %d channel = %+v (ok %v); have %v", id, c, ok, chans)
+		}
+		if strings.Contains(strings.Join(c.streams, ","), "NOBODY") {
+			t.Errorf("event %d took the next day's listing: %v", id, c.streams)
+		}
+	}
+	if c := chans[fmt.Sprintf("e:%d", g1)]; c.kind != "" && !strings.Contains(c.name, "Marlow") {
+		t.Errorf("g1 name = %q", c.name)
+	}
+}
