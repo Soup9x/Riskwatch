@@ -3008,7 +3008,7 @@ components:
         total: { type: integer }
     ParsedName:
       type: object
-      required: [placeholder, series, motorsport, title, meeting, session, feed, home, away, start, date_only]
+      required: [placeholder, series, motorsport, title, meeting, session, feed, home, away, start, date_only, time_only]
       properties:
         placeholder: { type: boolean, description: "An empty slot (e.g. a 2098 date or no title)." }
         series: { type: string }
@@ -3021,6 +3021,7 @@ components:
         away: { type: string }
         start: { type: [string, "null"], format: date-time }
         date_only: { type: boolean }
+        time_only: { type: boolean, description: "The name had a time of day but no date" }
     NamePreview:
       type: object
       required: [name, parsed, event]

@@ -262,7 +262,7 @@ func loadMatcher(ctx context.Context, db *sql.DB, now time.Time) (*matcher, erro
 // countries, leagues and the like ("US NFL Sample Hawks").
 var teamPrefixWords = map[string]bool{"us": true, "usa": true, "uk": true, "ca": true, "can": true, "nfl": true,
 	"nba": true, "nhl": true, "mlb": true, "mls": true, "wnba": true, "ncaa": true, "ncaaf": true, "ncaab": true,
-	"epl": true, "team": true, "live": true}
+	"epl": true, "team": true, "live": true, "nbalp": true, "nhlcc": true, "mlbtv": true}
 
 // teamChannel returns the team ids a stream name is just the name of.
 func (m *matcher) teamChannel(name string) []int64 {
@@ -273,7 +273,14 @@ func (m *matcher) teamChannel(name string) []int64 {
 	for len(w) > 0 && teamPrefixWords[w[0]] {
 		w = w[1:]
 	}
-	return m.teams[strings.Join(w, " ")]
+	if ids := m.teams[strings.Join(w, " ")]; ids != nil {
+		return ids
+	}
+	// A team code in front: "US NBA (BOS) Boston Celtics".
+	if len(w) > 2 && len(w[0]) <= 4 {
+		return m.teams[strings.Join(w[1:], " ")]
+	}
+	return nil
 }
 
 // teamsByNick returns the teams with these nicknames ("Bills Giants Jets"),
@@ -391,6 +398,15 @@ func (m *matcher) timeFit(p sports.ParsedName, c *candidate, within time.Duratio
 		return 0.85, "no time in the name, nearest scheduled", true
 	}
 	d := absDur(p.Start.Sub(c.Start))
+	if p.TimeOnly {
+		// A clock time without a date: same time of day, up to a week
+		// ahead (weekly listings name Sunday's games on Tuesday).
+		if c.Start.Before(m.now.Add(-duration(c)-time.Hour)) || c.Start.After(m.now.Add(max(noTimeAhead, 7*24*time.Hour))) {
+			return 0, "", false
+		}
+		d %= 24 * time.Hour
+		d = min(d, 24*time.Hour-d)
+	}
 	switch {
 	case d > within:
 		return 0, "", false

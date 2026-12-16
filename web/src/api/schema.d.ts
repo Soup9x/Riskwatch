@@ -2502,6 +2502,8 @@ export interface components {
             /** Format: date-time */
             start: string | null;
             date_only: boolean;
+            /** @description The name had a time of day but no date */
+            time_only: boolean;
         };
         NamePreview: {
             /** Format: int64 */
