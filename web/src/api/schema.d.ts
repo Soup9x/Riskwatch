@@ -1469,7 +1469,10 @@ export interface paths {
         get: operations["listAutoIgnored"];
         put?: never;
         post?: never;
-        /** Let a deleted automatic channel be created again */
+        /**
+         * Let a deleted automatic channel (or all of them) be created again
+         * @description Entries also leave the list by themselves an hour after deletion once no source produces the channel any more.
+         */
         delete: operations["restoreAutoIgnored"];
         options?: never;
         head?: never;
@@ -5507,8 +5510,10 @@ export interface operations {
     };
     restoreAutoIgnored: {
         parameters: {
-            query: {
-                key: string;
+            query?: {
+                key?: string;
+                /** @description Restore every deleted channel (key is then ignored). */
+                all?: boolean;
             };
             header?: never;
             path?: never;

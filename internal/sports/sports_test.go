@@ -403,3 +403,25 @@ func TestLeagueValidation(t *testing.T) {
 		t.Errorf("get after delete = %v", err)
 	}
 }
+
+func TestTheSportsDBTeamList(t *testing.T) {
+	f := newFixture(t)
+	f.route("/tsdb/testkey/lookupleague.php?id=7001", "tsdb_hockey_league.json")
+	f.route("/tsdb/testkey/events", "")
+	f.route("/tsdb/testkey/lookup_all_teams.php?id=7001", "tsdb_teams_lookup.json")
+	f.route("/tsdb/testkey/search_all_teams.php?l=Sample+Hockey+League", "tsdb_teams_search.json")
+	l := f.league(t, LeagueInput{Source: ptr(SourceTheSportsDB), SourceKey: ptr("7001")})
+	if _, err := f.svc.RefreshNow(context.Background(), l.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := f.svc.Store.GetLeague(context.Background(), l.ID)
+	if got.TeamCount != 3 {
+		t.Fatalf("teams = %d, want 3 (both lists merged, every team even without games)", got.TeamCount)
+	}
+	// The team list failing doesn't fail the refresh.
+	f.route("/tsdb/testkey/lookup_all_teams.php?id=7001", "missing.json")
+	f.route("/tsdb/testkey/search_all_teams.php?l=Sample+Hockey+League", "missing.json")
+	if rec, err := f.svc.RefreshNow(context.Background(), l.ID, false); err != nil || rec.Status != StatusOK {
+		t.Fatalf("refresh without team list = %+v, %v", rec, err)
+	}
+}

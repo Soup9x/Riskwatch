@@ -914,7 +914,8 @@ export function useAutoIgnored() {
 export function useRestoreIgnored() {
   const invalidate = useInvalidateAuto();
   return useMutation({
-    mutationFn: async (key: string) => unwrap(await api.DELETE("/auto/ignored", { params: { query: { key } } })),
+    mutationFn: async (key: string | "all") =>
+      unwrap(await api.DELETE("/auto/ignored", { params: { query: key === "all" ? { all: true } : { key } } })),
     onSuccess: invalidate,
   });
 }

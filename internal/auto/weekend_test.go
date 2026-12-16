@@ -513,3 +513,50 @@ func TestOneGameManyShapes(t *testing.T) {
 		t.Fatalf("channels = %v", got)
 	}
 }
+
+// A deleted channel's entry stays while something still produces it, and
+// leaves the list by itself an hour after nothing does.
+func TestIgnoredEntriesPrune(t *testing.T) {
+	f := newFixture(t)
+	f.stream(f.provA, "Live", "Sample Sports 1")
+	f.stream(f.provA, "Live", "Sample Sports 2")
+	src := f.source(SourceInput{Name: ptr("Live")})
+	f.run()
+	_, one := f.findByName("Sample Sports 1")
+	_, two := f.findByName("Sample Sports 2")
+	for _, id := range []int64{one.id, two.id} {
+		if err := f.chans.Delete(f.ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func() int {
+		l, err := f.svc.Store.ListIgnored(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(l)
+	}
+	// Deleted two hours ago (on the fixture's clock).
+	f.exec(`UPDATE auto_ignores SET created_at = ?`, f.now.Add(-2*time.Hour))
+	f.run()
+	if n := count(); n != 2 {
+		t.Fatalf("still produced, entries = %d", n)
+	}
+	// The source stops producing Sample Sports 1: its entry goes.
+	if _, err := f.svc.Store.UpdateSource(f.ctx, src.ID, SourceInput{NameExclude: ptr(`sports 1$`)}); err != nil {
+		t.Fatal(err)
+	}
+	f.run()
+	if n := count(); n != 1 {
+		t.Fatalf("after source change, entries = %d", n)
+	}
+	if len(f.channelsByKey()) != 0 {
+		t.Fatalf("deleted channel came back: %v", f.channelsByKey())
+	}
+	// Restore all.
+	if _, err := f.svc.Store.RestoreAllIgnored(f.ctx); err != nil || count() != 0 {
+		t.Fatalf("restore all: %v %d", err, count())
+	}
+	f.run()
+	f.findByName("Sample Sports 2")
+}

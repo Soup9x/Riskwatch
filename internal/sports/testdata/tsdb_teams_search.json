@@ -1,0 +1,5 @@
+{"teams": [
+ {"idTeam": "502", "strTeam": "Other Moose", "strTeamShort": "OMO"},
+ {"idTeam": "503", "strTeam": "Third Gulls", "strTeamShort": "TGU"},
+ {"idTeam": "", "strTeam": "No Id"}
+]}

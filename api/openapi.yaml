@@ -1925,12 +1925,18 @@ paths:
     delete:
       operationId: restoreAutoIgnored
       tags: [auto]
-      summary: Let a deleted automatic channel be created again
+      summary: Let a deleted automatic channel (or all of them) be created again
+      description: >
+        Entries also leave the list by themselves an hour after deletion once
+        no source produces the channel any more.
       parameters:
         - name: key
           in: query
-          required: true
           schema: { type: string }
+        - name: all
+          in: query
+          description: Restore every deleted channel (key is then ignored).
+          schema: { type: boolean }
       responses:
         "204": { description: Restored; it comes back on the next run. }
         "400": { $ref: "#/components/responses/BadRequest" }
