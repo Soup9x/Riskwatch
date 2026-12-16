@@ -125,7 +125,10 @@ type Filter struct {
 	Limit, Offset int
 }
 
-// Channel states for Filter.States.
+// Channel states for Filter.States. An event channel is live from its
+// event's start (starts_at, else the window's start) until its window ends;
+// before the start it is upcoming, even while already listed in outputs
+// during the lead time.
 const (
 	StateLive     = "live"
 	StateUpcoming = "upcoming"
@@ -145,9 +148,9 @@ type StateCounts struct {
 func stateCond(state string) (string, int, error) {
 	switch state {
 	case StateLive:
-		return `(ca.kind = 'event' AND (ca.active_from IS NULL OR ca.active_from <= ?) AND (ca.active_until IS NULL OR ca.active_until > ?))`, 2, nil
+		return `(ca.kind = 'event' AND (COALESCE(ca.starts_at, ca.active_from) IS NULL OR COALESCE(ca.starts_at, ca.active_from) <= ?) AND (ca.active_until IS NULL OR ca.active_until > ?))`, 2, nil
 	case StateUpcoming:
-		return `(ca.kind = 'event' AND ca.active_from > ?)`, 1, nil
+		return `(ca.kind = 'event' AND COALESCE(ca.starts_at, ca.active_from) > ?)`, 1, nil
 	case StateEnded:
 		return `(ca.kind = 'event' AND ca.active_until <= ?)`, 1, nil
 	case StateRegular:

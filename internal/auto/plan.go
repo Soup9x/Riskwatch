@@ -96,6 +96,9 @@ type plan struct {
 	issues   map[string]issue
 	matcher  *matcher
 	hasGuide bool
+	// leagues holds, for sources limited to some leagues, the league ids
+	// whose games they keep (see Source.Leagues).
+	leagues map[*Source]map[int64]bool
 	// pending are event and alternate feeds the schedule didn't match;
 	// they are settled once every feed has been seen (see settlePending).
 	pending []*item
@@ -214,6 +217,9 @@ func (s *Service) buildPlanFor(ctx context.Context, all []Source) (*plan, error)
 	if pl.matcher, err = loadMatcher(ctx, s.db, now); err != nil {
 		return nil, err
 	}
+	if pl.leagues, err = leagueSets(ctx, s.db, pl.sources); err != nil {
+		return nil, err
+	}
 	links, err := s.Store.userLinks(ctx)
 	if err != nil {
 		return nil, err
@@ -257,7 +263,7 @@ func (s *Service) buildPlanFor(ctx context.Context, all []Source) (*plan, error)
 			s.planEvent(ctx, pl, it, lead)
 		case KindCamera:
 			if it.match == nil {
-				if c := pl.matcher.liveFor(it.p.Series, lead); c != nil {
+				if c := pl.matcher.liveFor(it.p.Series, lead); c != nil && pl.keeps(it, c) {
 					it.match = &Match{EventID: c.ID, EventName: c.Name, LeagueName: c.LeagueName, StartAt: c.Start,
 						Confidence: 0.8, Reason: "camera feed of the " + c.Series + " session on now", cand: c}
 				}
@@ -417,7 +423,7 @@ func (pl *plan) settlePending() {
 		}
 	}
 	for _, it := range pl.pending {
-		if sib := matched[sessionKey(it)]; sib != nil && sessionKey(it) != "" {
+		if sib := matched[sessionKey(it)]; sib != nil && sessionKey(it) != "" && pl.keeps(it, sib.match.cand) {
 			m := *sib.match
 			m.Reason = "same session as " + strconv.Quote(sib.Name)
 			it.match = &m
@@ -444,11 +450,11 @@ func (s *Service) planEvent(ctx context.Context, pl *plan, it *item, lead time.D
 	threshold := pl.set.MatchThreshold
 	var best []Match
 	if it.match == nil {
-		best = pl.matcher.candidates(it.p, 3)
+		best = pl.allowed(it, pl.matcher.candidates(it.p, candidatePool(pl.leagues[it.src])))
 		stale := it.p.Start != nil && it.p.Start.Before(pl.now.Add(-12*time.Hour))
 		if (len(best) == 0 || best[0].Confidence < threshold || stale) && it.TvgID != "" && s.guide != nil {
 			// The name may be stale or thin: see what the guide says is on.
-			if m := s.fromGuide(ctx, pl, it, lead); m != nil && (len(best) == 0 || m.Confidence > best[0].Confidence || stale) {
+			if m := s.fromGuide(ctx, pl, it, lead); m != nil && pl.keeps(it, m.cand) && (len(best) == 0 || m.Confidence > best[0].Confidence || stale) {
 				best = append([]Match{*m}, best...)
 			}
 		}
@@ -476,6 +482,12 @@ func (s *Service) planEvent(ctx context.Context, pl *plan, it *item, lead time.D
 // schedule should have had it.
 func (pl *plan) unmatched(it *item) {
 	best := it.best
+	if pl.leagues[it.src] != nil {
+		// The source keeps only games of its leagues: anything else (junior
+		// games in a streaming service's group) is left out, quietly.
+		it.note = "not a game of this source's leagues; no channel"
+		return
+	}
 	recent := it.p.Start == nil || (it.p.Start.After(pl.now.Add(-12*time.Hour)) && it.p.Start.Before(pl.now.Add(matchAhead)))
 	// Shows (build-up, reviews, studio shows like "Countdown" or "Wrap Up",
 	// which name no teams) aren't in schedules: not a problem.
@@ -785,3 +797,87 @@ const staleDateWindow = 36 * time.Hour
 // quoteName quotes a stream name for messages, without Go escapes for the
 // invisible characters some providers leave in names.
 func quoteName(s string) string { return "\"" + sports.CleanName(s) + "\"" }
+
+// leagueSets resolves sources' Leagues to league ids, adding leagues of the
+// same name from another data source (NFL from ESPN and from TheSportsDB).
+func leagueSets(ctx context.Context, db *sql.DB, sources []*Source) (map[*Source]map[int64]bool, error) {
+	out := map[*Source]map[int64]bool{}
+	need := false
+	for _, s := range sources {
+		need = need || len(s.Leagues) > 0
+	}
+	if !need {
+		return out, nil
+	}
+	rows, err := db.QueryContext(ctx, `SELECT id, name FROM sports_leagues`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	names := map[int64]string{}
+	for rows.Next() {
+		var (
+			id   int64
+			name string
+		)
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, err
+		}
+		names[id] = strings.ToLower(strings.TrimSpace(name))
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, s := range sources {
+		if len(s.Leagues) == 0 {
+			continue
+		}
+		set := map[int64]bool{}
+		chosen := map[string]bool{}
+		for _, id := range s.Leagues {
+			set[id] = true
+			if n := names[id]; n != "" {
+				chosen[n] = true
+			}
+		}
+		for id, n := range names {
+			if chosen[n] {
+				set[id] = true
+			}
+		}
+		out[s] = set
+	}
+	return out, nil
+}
+
+// keeps reports whether it's source keeps games of c's league.
+func (pl *plan) keeps(it *item, c *candidate) bool {
+	set := pl.leagues[it.src]
+	return set == nil || (c != nil && set[c.LeagueID])
+}
+
+// allowed drops candidates of leagues it's source doesn't keep, keeping
+// the best three.
+func (pl *plan) allowed(it *item, ms []Match) []Match {
+	if pl.leagues[it.src] != nil {
+		out := ms[:0]
+		for _, m := range ms {
+			if pl.keeps(it, m.cand) {
+				out = append(out, m)
+			}
+		}
+		ms = out
+	}
+	if len(ms) > 3 {
+		ms = ms[:3]
+	}
+	return ms
+}
+
+// candidatePool is how many candidates to rank before filtering by league.
+func candidatePool(leagues map[int64]bool) int {
+	if leagues != nil {
+		return 50
+	}
+	return 3
+}

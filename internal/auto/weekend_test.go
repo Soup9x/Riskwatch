@@ -893,3 +893,60 @@ func TestServiceSlotsFindLeague(t *testing.T) {
 		t.Errorf("issues = %+v", issues)
 	}
 }
+
+// A source limited to some leagues keeps only their games: a streaming
+// service's group also carries junior games, which get no channel and no
+// issue. Same-named leagues from another data source count too.
+func TestSourceLeagues(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 16, 14, 20, 0, 0, time.UTC)
+	ahl := f.league("thesportsdb", "AHL", "American Hockey League", "ice hockey", "team")
+	ahl2 := f.league("espn", "AHL2", "American Hockey League", "ice hockey", "team")
+	nhl := f.league("espn", "NHL", "National Hockey League", "ice hockey", "team")
+	rock := f.team(ahl, "Rocksample IceHogs", "IceHogs", "RSI", "Rocksample")
+	mani := f.team(ahl, "Manisample Moose", "Moose", "MSM", "Manisample")
+	game := f.event(ahl, "a1", "Rocksample IceHogs vs Manisample Moose", time.Date(2026, 12, 16, 15, 30, 0, 0, time.UTC),
+		"", sports.SessionNone, rock, mani)
+	other := f.event(ahl2, "a2", "Westsample Wolves vs Eastsample Eagles", time.Date(2026, 12, 16, 19, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, f.team(ahl2, "Westsample Wolves", "Wolves", "WSW", "Westsample"),
+		f.team(ahl2, "Eastsample Eagles", "Eagles", "ESE", "Eastsample"))
+	pro := f.event(nhl, "n1", "Northsample Bears vs Southsample Stars", time.Date(2026, 12, 16, 19, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, f.team(nhl, "Northsample Bears", "Bears", "NSB", "Northsample"),
+		f.team(nhl, "Southsample Stars", "Stars", "SSS", "Southsample"))
+
+	f.stream(f.provA, "Flo Sports", "Flo Hockey 007: Rocksample vs Manisample (Home) | 2026 12 16 10:30 AM EST")
+	f.stream(f.provA, "Flo Sports", "Flo Hockey 009: Westsample vs Eastsample (Home) | 2026 12 16 02:00 PM EST")
+	f.stream(f.provA, "Flo Sports", "Flo Hockey 010: Northsample vs Southsample (Home) | 2026 12 16 02:00 PM EST")
+	f.stream(f.provA, "Flo Sports", "Flo Hockey 020: Juniorton vs Youthville (Home) | 2026 12 16 02:00 PM EST")
+	src := f.source(SourceInput{Name: ptr("Flo Sports")})
+
+	// Without leagues: every game, plus a name-only channel for the junior one.
+	f.run()
+	keys := f.channelsByKey()
+	if len(keys) != 4 {
+		t.Fatalf("unlimited channels = %v", keys)
+	}
+
+	if _, err := f.svc.Store.UpdateSource(f.ctx, src.ID, SourceInput{Leagues: &[]int64{ahl, ahl}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := f.svc.Store.GetSource(f.ctx, src.ID); len(got.Leagues) != 1 || got.Leagues[0] != ahl {
+		t.Fatalf("leagues = %v", got.Leagues)
+	}
+	if _, err := f.svc.Store.UpdateSource(f.ctx, src.ID, SourceInput{Leagues: &[]int64{999}}); err == nil {
+		t.Error("unknown league accepted")
+	}
+	f.run()
+	keys = f.channelsByKey()
+	for _, id := range []int64{game, other} {
+		if _, ok := keys[fmt.Sprintf("e:%d", id)]; !ok {
+			t.Errorf("AHL game %d has no channel; have %v", id, keys)
+		}
+	}
+	if _, ok := keys[fmt.Sprintf("e:%d", pro)]; ok || len(keys) != 2 {
+		t.Errorf("limited channels = %v, want only the AHL games", keys)
+	}
+	if issues, sum, _ := f.svc.Store.ListIssues(f.ctx, "", false); sum.Total != 0 {
+		t.Errorf("issues = %+v", issues)
+	}
+}

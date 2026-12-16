@@ -79,7 +79,9 @@ export type ChannelStateKey = "live" | "upcoming" | "ended" | "regular";
 export function channelState(c: Pick<Channel, "auto">, now: Date = new Date()): ChannelStateKey {
   const a = c.auto;
   if (!a || a.kind !== "event") return "regular";
-  if (a.active_from && new Date(a.active_from) > now) return "upcoming";
+  // Live from the game's start, not from the window's lead time.
+  const start = a.starts_at ?? a.active_from;
+  if (start && new Date(start) > now) return "upcoming";
   if (a.active_until && new Date(a.active_until) <= now) return "ended";
   return "live";
 }

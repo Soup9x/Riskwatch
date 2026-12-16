@@ -41,6 +41,10 @@ func TestStatesAndLeague(t *testing.T) {
 	mk("NFL: A @ B", "event", ev, now.Add(-h), now.Add(3*h))
 	mk("F1: Sample Grand Prix - Race", "event", nil, now.Add(5*h), now.Add(9*h))
 	mk("NFL: Old game", "event", nil, now.Add(-9*h), now.Add(-h))
+	// Listed from 3 h before its start (the lead time), but the game starts
+	// in 2 h: upcoming, not live.
+	soon := mk("FLO HOCKEY: C @ D", "event", nil, now.Add(-h), now.Add(6*h))
+	exec(`UPDATE channel_auto SET starts_at = ? WHERE channel_id = ?`, now.Add(2*h), soon)
 	mk("Sample TV", "regular", nil, time.Time{}, time.Time{})
 	if _, err := f.st.Create(ctx, Input{Name: ptr("Manual")}); err != nil {
 		t.Fatal(err)
@@ -67,12 +71,12 @@ func TestStatesAndLeague(t *testing.T) {
 		states []string
 		want   int
 	}{
-		{nil, 5},
+		{nil, 6},
 		{[]string{StateLive}, 1},
-		{[]string{StateUpcoming}, 1},
+		{[]string{StateUpcoming}, 2},
 		{[]string{StateEnded}, 1},
 		{[]string{StateRegular}, 2},
-		{[]string{StateLive, StateUpcoming, StateRegular}, 4},
+		{[]string{StateLive, StateUpcoming, StateRegular}, 5},
 	} {
 		if got := names(tc.states...); len(got) != tc.want {
 			t.Errorf("states %v = %v, want %d", tc.states, got, tc.want)
@@ -82,7 +86,7 @@ func TestStatesAndLeague(t *testing.T) {
 		t.Error("bad state accepted")
 	}
 	c, err := f.st.CountStates(ctx, Filter{})
-	if err != nil || c != (StateCounts{Live: 1, Upcoming: 1, Ended: 1, Regular: 2}) {
+	if err != nil || c != (StateCounts{Live: 1, Upcoming: 2, Ended: 1, Regular: 2}) {
 		t.Fatalf("counts = %+v %v", c, err)
 	}
 	c, _ = f.st.CountStates(ctx, Filter{Query: "nfl"})

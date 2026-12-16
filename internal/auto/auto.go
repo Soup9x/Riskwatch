@@ -44,16 +44,20 @@ const DefaultTimeZone = "America/New_York"
 
 // Source is a set of provider streams managed automatically.
 type Source struct {
-	ID              int64     `json:"id"`
-	Name            string    `json:"name"`
-	Enabled         bool      `json:"enabled"`
-	SortOrder       int       `json:"sort_order"`
-	ProviderID      *int64    `json:"provider_id"`
-	ProviderName    string    `json:"provider_name"`
-	GroupInclude    string    `json:"group_include"`
-	GroupExclude    string    `json:"group_exclude"`
-	NameInclude     string    `json:"name_include"`
-	NameExclude     string    `json:"name_exclude"`
+	ID           int64  `json:"id"`
+	Name         string `json:"name"`
+	Enabled      bool   `json:"enabled"`
+	SortOrder    int    `json:"sort_order"`
+	ProviderID   *int64 `json:"provider_id"`
+	ProviderName string `json:"provider_name"`
+	GroupInclude string `json:"group_include"`
+	GroupExclude string `json:"group_exclude"`
+	NameInclude  string `json:"name_include"`
+	NameExclude  string `json:"name_exclude"`
+	// Leagues keeps only games of these leagues (and leagues of the same
+	// name from another data source). Other event listings get no channel
+	// and raise no issue. Empty: any game.
+	Leagues         []int64   `json:"leagues"`
 	TimeZone        string    `json:"time_zone"`
 	RegularChannels bool      `json:"regular_channels"`
 	EventChannels   bool      `json:"event_channels"`
@@ -69,21 +73,22 @@ type Source struct {
 // SourceInput creates or updates a source. Nil fields are unchanged on
 // update. ProviderID, TargetGroupID and NumberStart use 0 for "none".
 type SourceInput struct {
-	Name            *string `json:"name"`
-	Enabled         *bool   `json:"enabled"`
-	SortOrder       *int    `json:"sort_order"`
-	ProviderID      *int64  `json:"provider_id"`
-	GroupInclude    *string `json:"group_include"`
-	GroupExclude    *string `json:"group_exclude"`
-	NameInclude     *string `json:"name_include"`
-	NameExclude     *string `json:"name_exclude"`
-	TimeZone        *string `json:"time_zone"`
-	RegularChannels *bool   `json:"regular_channels"`
-	EventChannels   *bool   `json:"event_channels"`
-	AlternateFeeds  *bool   `json:"alternate_feeds"`
-	GroupMode       *string `json:"group_mode"`
-	TargetGroupID   *int64  `json:"target_group_id"`
-	NumberStart     *int    `json:"number_start"`
+	Name            *string  `json:"name"`
+	Enabled         *bool    `json:"enabled"`
+	SortOrder       *int     `json:"sort_order"`
+	ProviderID      *int64   `json:"provider_id"`
+	GroupInclude    *string  `json:"group_include"`
+	GroupExclude    *string  `json:"group_exclude"`
+	NameInclude     *string  `json:"name_include"`
+	NameExclude     *string  `json:"name_exclude"`
+	Leagues         *[]int64 `json:"leagues"`
+	TimeZone        *string  `json:"time_zone"`
+	RegularChannels *bool    `json:"regular_channels"`
+	EventChannels   *bool    `json:"event_channels"`
+	AlternateFeeds  *bool    `json:"alternate_feeds"`
+	GroupMode       *string  `json:"group_mode"`
+	TargetGroupID   *int64   `json:"target_group_id"`
+	NumberStart     *int     `json:"number_start"`
 }
 
 // Store is the repository for sources, settings, links and issues.
@@ -101,7 +106,7 @@ func NewStore(db *sql.DB, now func() time.Time) *Store {
 }
 
 const sourceCols = `a.id, a.name, a.enabled, a.sort_order, a.provider_id, COALESCE(p.name, ''), a.group_include,
-	a.group_exclude, a.name_include, a.name_exclude, a.time_zone, a.regular_channels, a.event_channels, a.alternate_feeds, a.group_mode,
+	a.group_exclude, a.name_include, a.name_exclude, a.league_ids, a.time_zone, a.regular_channels, a.event_channels, a.alternate_feeds, a.group_mode,
 	a.target_group_id, a.number_start, a.created_at, a.updated_at,
 	(SELECT COUNT(*) FROM channel_auto ca WHERE ca.source_id = a.id)`
 
@@ -111,10 +116,12 @@ func scanSource(row interface{ Scan(...any) error }) (Source, error) {
 	var (
 		s                   Source
 		prov, target, start sql.NullInt64
+		leagues             string
 	)
 	err := row.Scan(&s.ID, &s.Name, &s.Enabled, &s.SortOrder, &prov, &s.ProviderName, &s.GroupInclude, &s.GroupExclude,
-		&s.NameInclude, &s.NameExclude, &s.TimeZone, &s.RegularChannels, &s.EventChannels, &s.AlternateFeeds, &s.GroupMode, &target, &start,
+		&s.NameInclude, &s.NameExclude, &leagues, &s.TimeZone, &s.RegularChannels, &s.EventChannels, &s.AlternateFeeds, &s.GroupMode, &target, &start,
 		&s.CreatedAt, &s.UpdatedAt, &s.ChannelCount)
+	s.Leagues = parseIDs(leagues)
 	if prov.Valid {
 		s.ProviderID = &prov.Int64
 	}
@@ -163,9 +170,9 @@ func (st *Store) CreateSource(ctx context.Context, in SourceInput) (Source, erro
 	}
 	now := st.now().UTC()
 	res, err := st.db.ExecContext(ctx, `INSERT INTO auto_sources (name, enabled, sort_order, provider_id, group_include,
-		group_exclude, name_include, name_exclude, time_zone, regular_channels, event_channels, alternate_feeds, group_mode,
-		target_group_id, number_start, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		s.Name, s.Enabled, s.SortOrder, s.ProviderID, s.GroupInclude, s.GroupExclude, s.NameInclude, s.NameExclude, s.TimeZone,
+		group_exclude, name_include, name_exclude, league_ids, time_zone, regular_channels, event_channels, alternate_feeds, group_mode,
+		target_group_id, number_start, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		s.Name, s.Enabled, s.SortOrder, s.ProviderID, s.GroupInclude, s.GroupExclude, s.NameInclude, s.NameExclude, joinIDs(s.Leagues), s.TimeZone,
 		s.RegularChannels, s.EventChannels, s.AlternateFeeds, s.GroupMode, s.TargetGroupID, s.NumberStart, now, now)
 	if err != nil {
 		return s, err
@@ -187,10 +194,10 @@ func (st *Store) UpdateSource(ctx context.Context, id int64, in SourceInput) (So
 		return s, err
 	}
 	_, err = st.db.ExecContext(ctx, `UPDATE auto_sources SET name = ?, enabled = ?, sort_order = ?, provider_id = ?,
-		group_include = ?, group_exclude = ?, name_include = ?, name_exclude = ?, time_zone = ?, regular_channels = ?, event_channels = ?,
-		alternate_feeds = ?, group_mode = ?, target_group_id = ?, number_start = ?, updated_at = ? WHERE id = ?`,
+		group_include = ?, group_exclude = ?, name_include = ?, name_exclude = ?, league_ids = ?, time_zone = ?, regular_channels = ?,
+		event_channels = ?, alternate_feeds = ?, group_mode = ?, target_group_id = ?, number_start = ?, updated_at = ? WHERE id = ?`,
 		s.Name, s.Enabled, s.SortOrder, s.ProviderID, s.GroupInclude, s.GroupExclude, s.NameInclude, s.NameExclude,
-		s.TimeZone, s.RegularChannels, s.EventChannels, s.AlternateFeeds, s.GroupMode, s.TargetGroupID, s.NumberStart,
+		joinIDs(s.Leagues), s.TimeZone, s.RegularChannels, s.EventChannels, s.AlternateFeeds, s.GroupMode, s.TargetGroupID, s.NumberStart,
 		st.now().UTC(), id)
 	if err != nil {
 		return s, err
@@ -270,6 +277,28 @@ func (st *Store) applyInput(ctx context.Context, s *Source, in SourceInput) erro
 			return invalid("%s is not a valid pattern: %v", f.name, err)
 		}
 		*f.out = v
+	}
+	if in.Leagues != nil {
+		ids := []int64{}
+		seen := map[int64]bool{}
+		for _, id := range *in.Leagues {
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			var n int
+			if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sports_leagues WHERE id = ?`, id).Scan(&n); err != nil {
+				return err
+			}
+			if n == 0 {
+				return invalid("league %d does not exist", id)
+			}
+			ids = append(ids, id)
+		}
+		if len(ids) > 50 {
+			return invalid("at most 50 leagues")
+		}
+		s.Leagues = ids
 	}
 	if in.TimeZone != nil {
 		tz := strings.TrimSpace(*in.TimeZone)
@@ -442,4 +471,23 @@ func (st *Store) UpdateSettings(ctx context.Context, in SettingsInput) (Settings
 		}
 	}
 	return st.Settings(ctx)
+}
+
+// parseIDs reads a comma-separated id list; bad entries are skipped.
+func parseIDs(s string) []int64 {
+	out := []int64{}
+	for _, f := range strings.Split(s, ",") {
+		if id, err := strconv.ParseInt(strings.TrimSpace(f), 10, 64); err == nil && id > 0 {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func joinIDs(ids []int64) string {
+	parts := make([]string, len(ids))
+	for i, id := range ids {
+		parts[i] = strconv.FormatInt(id, 10)
+	}
+	return strings.Join(parts, ",")
 }

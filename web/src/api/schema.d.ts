@@ -3103,6 +3103,8 @@ export interface components {
             /** @description Case-insensitive pattern; only streams whose names match are used (empty: every name). */
             name_include: string;
             name_exclude: string;
+            /** @description Keep only games of these leagues (and same-named leagues from another data source). Other event listings get no channel and raise no issue. Empty keeps every game. */
+            leagues: number[];
             /** @description Zone of times embedded in stream names. */
             time_zone: string;
             regular_channels: boolean;
@@ -3133,6 +3135,7 @@ export interface components {
             group_exclude?: string;
             name_include?: string;
             name_exclude?: string;
+            leagues?: number[];
             time_zone?: string;
             regular_channels?: boolean;
             event_channels?: boolean;
