@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { SportsEvent } from "../api/types";
 import {
   countdown,
+  cropBuckets,
+  timeSlots,
   dayKey,
   dayLabel,
   eventSubtitle,
@@ -212,5 +214,40 @@ describe("Live Events grouping", () => {
     const b = hourBuckets(list, now, 4);
     expect(b.map((x) => x.count)).toEqual([1, 2, 0, 0]);
     expect(b[1]!.firstId).toBe(2);
+  });
+});
+
+describe("Live Events time slots", () => {
+  const at = (h: number) => `2026-12-17T${String(h).padStart(2, "0")}:00:00Z`;
+  const ch = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ channel_id: i + 1, name: "C", number: null, logo_url: "", kind: "event", feed: "", programme: "" })) as SportsEvent["channels"];
+
+  it("groups by start, leagues biggest first, games by follow, ways to watch, title", () => {
+    const list = [
+      ev({ id: 1, start_at: at(0), name: "Zeta", league_abbreviation: "NCAAM", source: "provider" }),
+      ev({ id: 2, start_at: at(0), name: "Alpha", league_abbreviation: "NCAAM", source: "provider" }),
+      ev({ id: 3, start_at: at(0), name: "Mid", league_abbreviation: "NCAAM", source: "provider", channels: ch(2) }),
+      ev({ id: 4, start_at: at(0), name: "Pro", league_abbreviation: "NBA", source: "provider" }),
+      ev({ id: 5, start_at: at(1), name: "Late", league_abbreviation: "NBA", source: "provider" }),
+      ev({ id: 6, start_at: at(0), name: "Tbd", league_abbreviation: "NBA", source: "provider", time_tbd: true }),
+    ];
+    const s = timeSlots(list);
+    expect(s.map((x) => [x.tbd, x.count])).toEqual([
+      [false, 4],
+      [false, 1],
+      [true, 1],
+    ]);
+    expect(s[0]!.leagues.map((l) => l.label)).toEqual(["NCAAM", "NBA"]);
+    expect(s[0]!.leagues[0]!.events.map((e) => e.id)).toEqual([3, 2, 1]);
+    // A followed game lifts its league and itself to the top.
+    expect(timeSlots(list, (e) => e.id === 4)[0]!.leagues.map((l) => l.label)).toEqual(["NBA", "NCAAM"]);
+    expect(timeSlots(list, (e) => e.id === 1)[0]!.leagues[0]!.events.map((e) => e.id)).toEqual([1, 3, 2]);
+  });
+
+  it("crops the timeline to the busy hours with padding", () => {
+    const b = [0, 0, 0, 2, 0, 5, 0, 0, 0].map((count) => ({ count }));
+    expect(cropBuckets(b).map((x) => x.count)).toEqual([0, 2, 0, 5, 0]);
+    expect(cropBuckets([{ count: 1 }, { count: 0 }]).length).toBe(2);
+    expect(cropBuckets([{ count: 0 }])).toEqual([]);
   });
 });

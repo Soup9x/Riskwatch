@@ -350,3 +350,79 @@ export function stepLive(live: SportsEvent[], t: { kind: "channel" | "stream"; i
   if (live.length === 1) return undefined;
   return live[(cur + dir + live.length) % live.length];
 }
+
+/** waysToWatch counts an event's channels and main feeds (the "N ways to watch"). */
+export function waysToWatch(e: SportsEvent): number {
+  return e.channels.length + mainFeeds(e).length;
+}
+
+/** SlotLeague is one league's games inside a time slot, in display order. */
+export type SlotLeague = { label: string; events: SportsEvent[]; followed: boolean };
+
+/** TimeSlot is every game starting at the same moment (or all "time TBD" games of a day). */
+export type TimeSlot = { key: string; start: Date; tbd: boolean; count: number; leagues: SlotLeague[] };
+
+/**
+ * slotOrder sorts the games of one league inside a slot: games with a
+ * followed team first, then the most ways to watch, then by title.
+ */
+export function slotOrder(followed: (e: SportsEvent) => boolean = () => false) {
+  return (a: SportsEvent, b: SportsEvent) =>
+    Number(followed(b)) - Number(followed(a)) || waysToWatch(b) - waysToWatch(a) || eventTitle(a).localeCompare(eventTitle(b));
+}
+
+/**
+ * timeSlots groups time-ordered events by start time for the Live Events
+ * lists: one slot per start, TBD games in one slot at the end. Inside a
+ * slot, games are split by league: leagues with a followed game first,
+ * then the biggest, then by name; each league's games in slotOrder.
+ */
+export function timeSlots(events: SportsEvent[], followed: (e: SportsEvent) => boolean = () => false): TimeSlot[] {
+  const timed = new Map<number, SportsEvent[]>();
+  const tbd: SportsEvent[] = [];
+  for (const e of events) {
+    if (e.time_tbd) {
+      tbd.push(e);
+      continue;
+    }
+    const t = new Date(e.start_at).getTime();
+    const list = timed.get(t);
+    if (list) list.push(e);
+    else timed.set(t, [e]);
+  }
+  const build = (key: string, start: Date, isTbd: boolean, list: SportsEvent[]): TimeSlot => {
+    const by = new Map<string, SlotLeague>();
+    for (const e of list) {
+      const label = leagueLabel(e);
+      let g = by.get(label);
+      if (!g) {
+        g = { label, events: [], followed: false };
+        by.set(label, g);
+      }
+      g.events.push(e);
+      if (followed(e)) g.followed = true;
+    }
+    const order = slotOrder(followed);
+    const leagues = [...by.values()]
+      .map((g) => ({ ...g, events: [...g.events].sort(order) }))
+      .sort((a, b) => Number(b.followed) - Number(a.followed) || b.events.length - a.events.length || a.label.localeCompare(b.label));
+    return { key, start, tbd: isTbd, count: list.length, leagues };
+  };
+  const out = [...timed.entries()].sort((a, b) => a[0] - b[0]).map(([t, list]) => build(`t${t}`, new Date(t), false, list));
+  if (tbd.length > 0) out.push(build(`tbd${dayKey(tbd[0]!.start_at)}`, new Date(tbd[0]!.start_at), true, tbd));
+  return out;
+}
+
+/**
+ * cropBuckets trims the timeline to the hours from the first to the last
+ * hour with games, keeping `pad` empty hours on each side.
+ */
+export function cropBuckets<T extends { count: number }>(buckets: T[], pad = 1): T[] {
+  const first = buckets.findIndex((b) => b.count > 0);
+  if (first < 0) return [];
+  let last = first;
+  buckets.forEach((b, i) => {
+    if (b.count > 0) last = i;
+  });
+  return buckets.slice(Math.max(0, first - pad), Math.min(buckets.length, last + pad + 1));
+}

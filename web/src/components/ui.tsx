@@ -256,7 +256,7 @@ export function Toggle<T>({ options, value, onChange }: { options: { v: T; label
           aria-pressed={o.v === value}
           onClick={() => onChange(o.v)}
           className={`rounded-full px-3 py-1 text-sm font-medium transition-colors ${
-            o.v === value ? "bg-accent text-white" : "text-muted hover:text-fg"
+            o.v === value ? "bg-raised text-strong shadow-sm shadow-black/40" : "text-muted hover:text-fg"
           }`}
         >
           {o.label}
@@ -275,7 +275,7 @@ export function Chip({ on, onClick, title, children }: { on: boolean; onClick: (
       aria-pressed={on}
       title={title}
       className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium transition-colors ${
-        on ? "border-accent-line bg-accent-soft text-accent-fg" : "border-border text-fg hover:border-accent-line"
+        on ? "border-raised-line bg-raised text-strong" : "border-border text-fg hover:border-raised-line"
       }`}
     >
       {children}
@@ -313,6 +313,56 @@ export function SectionToggle({
         {children}
       </button>
       {actions && <div className="flex flex-wrap items-center gap-1.5">{actions}</div>}
+    </div>
+  );
+}
+
+/**
+ * Popover is a small menu anchored under its button (page settings, not
+ * editors: those open in a Modal). Escape or a click outside closes it.
+ */
+export function Popover({ label, icon, children }: { label: string; icon: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-label={label}
+        title={label}
+        className={`inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
+          open ? "border-raised-line bg-raised text-strong" : "border-border text-muted hover:border-raised-line hover:text-fg"
+        }`}
+      >
+        {icon}
+      </button>
+      {open && (
+        <div
+          role="dialog"
+          aria-label={label}
+          className="rw-pop fixed inset-x-4 z-30 mt-2 rounded-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:w-72 border border-[#2a2a30] bg-panel p-4 shadow-2xl shadow-black/70"
+        >
+          {children}
+        </div>
+      )}
     </div>
   );
 }
