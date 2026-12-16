@@ -1,9 +1,10 @@
-import { createContext, useContext, useSyncExternalStore } from "react";
+import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router";
 import { useWide } from "./useWide";
-import { useMySports } from "../api/queries";
+import { useMySports, useSportsEvents } from "../api/queries";
 import type { SportsEvent, WatchChannel } from "../api/types";
-import { mainFeeds } from "./sports";
+import { isLive, isWatchable, mainFeeds } from "./sports";
+import { useMinute } from "./useMinute";
 
 /** useSpoilerFree is the user's spoiler-free setting (on until known). */
 export function useSpoilerFree(): boolean {
@@ -21,11 +22,36 @@ export function useOpenEvent(): (id: number) => void {
 }
 
 /** firstWatch is what the main Watch button plays: an event channel, a guide channel, then a main feed. */
-export function firstWatch(e: SportsEvent): { channel?: WatchChannel; stream?: SportsEvent["streams"][number] } {
+export function firstWatch(e: SportsEvent): {
+  channel?: WatchChannel;
+  stream?: SportsEvent["streams"][number];
+} {
   const ch = e.channels.find((c) => c.kind === "event" && !c.feed) ?? e.channels.find((c) => c.kind === "event") ?? e.channels[0];
   if (ch) return { channel: ch };
   const s = mainFeeds(e)[0];
   return s ? { stream: s } : {};
+}
+
+/** useLiveNow lists the games live now that a channel or feed carries, for
+ * the player's channel switcher. */
+export function useLiveNow(): {
+  live: SportsEvent[];
+  all: SportsEvent[];
+  loading: boolean;
+} {
+  const now = useMinute();
+  const hour = Math.floor(now.getTime() / 3_600_000) * 3_600_000;
+  const win = useMemo(
+    () => ({
+      from: new Date(hour - 12 * 3_600_000).toISOString(),
+      to: new Date(hour + 12 * 3_600_000).toISOString(),
+    }),
+    [hour],
+  );
+  const q = useSportsEvents({ ...win, watch: true, limit: 500 });
+  const all = useMemo(() => q.data?.items ?? [], [q.data]);
+  const live = useMemo(() => all.filter((e) => isLive(e, now) && isWatchable(e)), [all, now]);
+  return { live, all, loading: q.isLoading };
 }
 
 const PANE_KEY = "riskwatch.details.pane";

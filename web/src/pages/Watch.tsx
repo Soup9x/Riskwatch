@@ -1,9 +1,11 @@
-import { useEffect } from "react";
-import { Link, useParams } from "react-router";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
 import { useChannel, useGuide, useMyOutputs } from "../api/queries";
+import { ChannelSwitcher } from "../components/ChannelSwitcher";
+import { SwitchIcon } from "../components/icons";
 import { LivePlayer } from "../components/LivePlayer";
 import { Badge, ErrorText, LiveBadge, Logo } from "../components/ui";
-import { useDock } from "../lib/dock";
+import { useDock, watchPath, type DockTarget } from "../lib/dock";
 import { formatRange, isAiring } from "../lib/guide";
 import { playLinks } from "../lib/play";
 import { useUser } from "../lib/user";
@@ -13,6 +15,46 @@ import { useUser } from "../lib/user";
 function useOnlyPlayer() {
   const { close } = useDock();
   useEffect(close, [close]);
+}
+
+/** SwitchButton opens the channel switcher over the pop-out page: other
+ * feeds of the game, other live games, any channel. */
+function SwitchButton({ current }: { current: DockTarget }) {
+  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="inline-flex items-center gap-1.5 rounded-full border border-accent-line px-3 py-1 text-sm font-medium text-accent-fg hover:bg-accent-soft"
+      >
+        <SwitchIcon size={14} /> Switch
+      </button>
+      {open && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/70 p-4 sm:p-8" onMouseDown={() => setOpen(false)}>
+          <div className="flex max-h-[85vh] w-full max-w-xl flex-col" onMouseDown={(e) => e.stopPropagation()}>
+            <ChannelSwitcher
+              heading="Switch channel or feed"
+              current={current}
+              playing={[current]}
+              onClose={() => setOpen(false)}
+              onPick={(t) => {
+                setOpen(false);
+                void navigate(watchPath(t));
+              }}
+            />
+          </div>
+        </div>
+      )}
+    </>
+  );
 }
 
 /** WatchPage plays one channel live in the browser, with what's on now. It
@@ -40,6 +82,7 @@ export default function WatchPage() {
         {c?.group_name && <Badge>{c.group_name}</Badge>}
         {c && !c.enabled && <Badge tone="warn">Disabled</Badge>}
         <div className="ml-auto flex items-center gap-3 text-sm">
+          <SwitchButton current={{ kind: "channel", id }} />
           {external && (
             <a href={external} className="text-muted hover:text-fg" title="Opens the live channel in VLC, IINA, mpv or similar">
               Open in external player
@@ -102,7 +145,10 @@ export function StreamWatchPage() {
       <div className="flex flex-wrap items-center gap-3">
         <LiveBadge />
         <h1 className="font-display text-2xl font-bold tracking-tight text-strong">Event feed</h1>
-        <Link to="/sports" className="ml-auto text-sm text-muted hover:text-fg">
+        <span className="ml-auto">
+          <SwitchButton current={{ kind: "stream", id }} />
+        </span>
+        <Link to="/sports" className="text-sm text-muted hover:text-fg">
           Back to schedule
         </Link>
       </div>

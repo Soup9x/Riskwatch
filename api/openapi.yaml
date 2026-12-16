@@ -1955,6 +1955,36 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /watch/plan:
+    post:
+      operationId: planWatch
+      tags: [channels]
+      summary: Check whether the browser can play a set of channels and feeds
+      description: >
+        Used by the player before multiview adds or replaces a tile, or the
+        channel switcher changes channel. Nothing is opened. Each tile is
+        "playing" (held by this browser), "shared" (someone already watches
+        it, so it reuses that upstream connection), "new" (opens a connection
+        on provider_id: the first source in failover order with room),
+        "blocked" (every provider of it is at its connection limit) or
+        "unavailable". drop lists tiles the browser stops as part of the
+        change, freeing their slots. Connections held by relays nobody
+        watches any more count as free, as the proxy hands them over. fits is
+        false when a tile is blocked or unavailable or the caller would go
+        over their stream limit. Any signed-in user may ask.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WatchPlanRequest" }
+      responses:
+        "200":
+          description: The plan.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WatchPlan" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
   /auto/sources:
     get:
       operationId: listAutoSources
@@ -3433,6 +3463,52 @@ components:
         programme: { type: string, description: The guide title (guide channels). }
         active_from: { type: [string, "null"], format: date-time, description: When an event channel appears in client playlists. }
         active_until: { type: [string, "null"], format: date-time }
+    WatchPlanTile:
+      type: object
+      additionalProperties: false
+      required: [kind, id]
+      properties:
+        kind: { type: string, enum: [channel, stream], description: "A channel, or a single feed of an event (as /streams/{id}/watch)." }
+        id: { type: integer, format: int64 }
+        held: { type: boolean, description: This browser already plays it. }
+    WatchPlanRequest:
+      type: object
+      additionalProperties: false
+      required: [tiles]
+      properties:
+        tiles: { type: array, maxItems: 8, items: { $ref: "#/components/schemas/WatchPlanTile" }, description: Everything that should play after the change. }
+        drop: { type: array, maxItems: 8, items: { $ref: "#/components/schemas/WatchPlanTile" }, description: Tiles this browser stops as part of the change. }
+    WatchPlan:
+      type: object
+      required: [fits, tiles, providers, user_limit, user_streams]
+      properties:
+        fits: { type: boolean }
+        tiles:
+          type: array
+          description: One per requested tile, in order.
+          items:
+            type: object
+            required: [id, name, status, provider_id, provider_name]
+            properties:
+              id: { type: integer, format: int64 }
+              name: { type: string }
+              status: { type: string, enum: [playing, shared, new, blocked, unavailable] }
+              provider_id: { type: integer, format: int64, description: "The provider it plays from (new, shared, playing) or would need (blocked)." }
+              provider_name: { type: string }
+        providers:
+          type: array
+          description: Providers the change touches, with their connections afterwards.
+          items:
+            type: object
+            required: [id, name, limit, in_use, channels]
+            properties:
+              id: { type: integer, format: int64 }
+              name: { type: string }
+              limit: { type: integer, description: Connection limit (0 = unlimited). }
+              in_use: { type: integer }
+              channels: { type: array, items: { type: string }, description: What holds its connections afterwards (anyone's). }
+        user_limit: { type: integer, description: "The caller's stream limit (0 = unlimited)." }
+        user_streams: { type: integer, description: How many streams the caller would watch afterwards. }
     MySports:
       type: object
       required: [spoiler_free, teams, leagues, reminders]

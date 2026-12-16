@@ -84,3 +84,5 @@ export type ChannelStateCounts = S["ChannelStateCounts"];
 export type UpdateStatus = S["UpdateStatus"];
 export type UpdateRun = S["UpdateRun"];
 export type UpdateChange = S["UpdateChange"];
+export type WatchPlan = S["WatchPlan"];
+export type WatchPlanRequest = S["WatchPlanRequest"];

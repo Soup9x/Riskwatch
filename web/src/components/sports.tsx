@@ -19,7 +19,7 @@ import {
 import { formatDateTime } from "../lib/time";
 import { useUser } from "../lib/user";
 import { Badge, Empty, ErrorText, LiveBadge, Logo, Modal } from "./ui";
-import { WatchButton, WatchLink } from "./WatchButton";
+import { AddToMultiview, WatchButton, WatchLink } from "./WatchButton";
 
 
 
@@ -111,14 +111,18 @@ export function QuickWatch({ e }: { e: SportsEvent }) {
   const w = firstWatch(e);
   if (w.channel) return <WatchButton channelId={w.channel.channel_id} compact />;
   if (w.stream) {
+    const target = { kind: "stream" as const, id: w.stream.stream_id, title: w.stream.feed ? `${eventTitle(e)} · ${w.stream.feed}` : eventTitle(e) };
     return (
-      <WatchLink
-        target={{ kind: "stream", id: w.stream.stream_id, title: w.stream.feed ? `${eventTitle(e)} · ${w.stream.feed}` : eventTitle(e) }}
-        title="Watch this feed in the browser"
-        className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-accent px-2.5 py-0.5 text-xs font-semibold text-white hover:bg-accent-hover"
-      >
-        ▶ Watch
-      </WatchLink>
+      <span className="inline-flex shrink-0 items-center gap-1">
+        <WatchLink
+          target={target}
+          title="Watch this feed in the browser"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-accent px-2.5 py-0.5 text-xs font-semibold text-white hover:bg-accent-hover"
+        >
+          ▶ Watch
+        </WatchLink>
+        <AddToMultiview target={target} />
+      </span>
     );
   }
   return null;
@@ -295,6 +299,7 @@ function FeedLine({ e, s, onWatch }: { e: SportsEvent; s: SportsEvent["streams"]
       >
         ▶ Watch
       </WatchLink>
+      <AddToMultiview target={{ kind: "stream", id: s.stream_id, title: s.feed ? `${eventTitle(e)} · ${s.feed}` : eventTitle(e) }} />
     </li>
   );
 }

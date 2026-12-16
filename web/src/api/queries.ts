@@ -24,6 +24,7 @@ import type {
   ProviderInput,
   SyncRuleInput,
   UserInput,
+  WatchPlanRequest,
 } from "./types";
 
 /** ApiError carries the server's stable error code and message. */
@@ -1006,6 +1007,42 @@ export function useUpdateTranscode() {
     mutationFn: async (input: TranscodeSettingsInput) =>
       unwrap(await api.PATCH("/transcode", { body: input })),
     onSuccess: (data) => qc.setQueryData(["transcode"], data),
+  });
+}
+
+// ---- Player: multiview and channel switcher ----
+
+async function fetchWatchPlan(body: WatchPlanRequest) {
+  return unwrap(await api.POST("/watch/plan", { body }));
+}
+
+/** usePlanWatch asks, before the player opens anything, whether a set of
+ * tiles fits the provider connection limits and the user's stream limit. */
+export function usePlanWatch() {
+  return useMutation({ mutationFn: fetchWatchPlan });
+}
+
+/** useWatchPlans checks several candidate changes at once (the "make room"
+ * choices when a change doesn't fit). */
+export function useWatchPlans(bodies: WatchPlanRequest[]) {
+  return useQueries({
+    queries: bodies.map((body) => ({
+      queryKey: ["watch", "plan", body],
+      queryFn: () => fetchWatchPlan(body),
+      staleTime: 5_000,
+    })),
+  });
+}
+
+/** useConnections is what the tiles playing now use, for the multiview
+ * connection meter; refreshed every 20 s while it is shown. */
+export function useConnections(body: WatchPlanRequest, enabled: boolean) {
+  return useQuery({
+    queryKey: ["watch", "connections", body],
+    enabled,
+    placeholderData: keepPreviousData,
+    queryFn: () => fetchWatchPlan(body),
+    refetchInterval: 20_000,
   });
 }
 

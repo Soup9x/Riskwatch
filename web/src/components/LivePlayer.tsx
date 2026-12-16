@@ -26,7 +26,21 @@ type Codecs = { video: string; audio: string };
  * server preset that converts it. It is live only: there is no recording,
  * timeshift or DVR.
  */
-export function LivePlayer({ channelId, streamId, externalHref }: { channelId: number; streamId?: number; externalHref?: string }) {
+export function LivePlayer({
+  channelId,
+  streamId,
+  externalHref,
+  audio = true,
+  compact = false,
+}: {
+  channelId: number;
+  streamId?: number;
+  externalHref?: string;
+  /** false mutes this player without restarting it (multiview: only the focused tile has sound). */
+  audio?: boolean;
+  /** compact leaves out the format line and stream menu, for multiview tiles. */
+  compact?: boolean;
+}) {
   // Bumped by "Try again": a new key mounts a fresh player.
   const [session, setSession] = useState(0);
   const [preset, setPreset] = useState({ channelId, streamId, name: "", auto: false });
@@ -46,6 +60,8 @@ export function LivePlayer({ channelId, streamId, externalHref }: { channelId: n
         streamId={streamId}
         preset={current.name}
         externalHref={externalHref}
+        audio={audio}
+        compact={compact}
         onFixAudio={
           available.has("audio-aac") && current.name === ""
             ? () => setPreset({ channelId, streamId, name: "audio-aac", auto: true })
@@ -58,7 +74,7 @@ export function LivePlayer({ channelId, streamId, externalHref }: { channelId: n
           return next !== "";
         }}
       />
-      {presets.length > 0 && (
+      {presets.length > 0 && !compact && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
           <label className="flex items-center gap-2">
             Stream
@@ -119,6 +135,8 @@ function PlayerView({
   streamId,
   preset,
   externalHref,
+  audio,
+  compact,
   onFixAudio,
   onRetry,
   onUnsupported,
@@ -127,6 +145,8 @@ function PlayerView({
   streamId?: number;
   preset: string;
   externalHref?: string;
+  audio: boolean;
+  compact: boolean;
   /** Switches to a server preset that converts the audio, when one exists. */
   onFixAudio?: () => void;
   onRetry: () => void;
@@ -146,6 +166,25 @@ function PlayerView({
   useEffect(() => {
     unsupportedRef.current = onUnsupported;
   });
+  // Whether this player has the sound. A muted multiview tile must not
+  // save its muting as the user's volume choice.
+  const audioRef = useRef(audio);
+  useEffect(() => {
+    if (audioRef.current === audio) return; // set up by the start effect
+    audioRef.current = audio;
+    const v = videoRef.current;
+    if (!v) return;
+    if (!audio) {
+      v.muted = true;
+      return;
+    }
+    const saved = loadVolume();
+    v.volume = saved.volume;
+    v.muted = saved.muted; // volumechange updates the mute button
+    // Unmuting needs a play() that the browser may have refused while
+    // muted autoplay was allowed; the click that focused this tile counts.
+    if (v.paused) void v.play().catch(() => undefined);
+  }, [audio]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -252,7 +291,7 @@ function PlayerView({
     // Restore the volume and mute choice from the last stream.
     const saved = loadVolume();
     video.volume = saved.volume;
-    video.muted = saved.muted;
+    video.muted = saved.muted || !audioRef.current;
     setMuted(saved.muted || saved.volume === 0);
     let audioCheck: ReturnType<typeof setTimeout> | undefined;
     const onPlaying = () => {
@@ -315,14 +354,15 @@ function PlayerView({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border bg-black">
+      <div className={`relative aspect-video w-full overflow-hidden bg-black ${compact ? "" : "rounded-lg border border-border"}`}>
         <video
           ref={videoRef}
           className="h-full w-full"
-          controls={state.kind === "playing"}
+          controls={state.kind === "playing" && (!compact || audio)}
           playsInline
           onVolumeChange={(e) => {
             const v = e.currentTarget;
+            if (!audioRef.current) return;
             saveVolume(v.volume, v.muted);
             setMuted(v.muted || v.volume === 0);
           }}
@@ -341,36 +381,38 @@ function PlayerView({
         />
         {overlay && <div className="absolute inset-0 flex items-center justify-center bg-black/70">{overlay}</div>}
       </div>
-      <div className="flex items-center justify-between text-xs text-muted">
-        <span>
-          {state.kind === "playing" && <span className="mr-2 rounded bg-live px-1 text-[10px] font-semibold text-white">LIVE</span>}
-          {codecs.length > 0 && codecs.join(" · ")}
-          {preset && <span className="ml-2 rounded bg-panel-hover px-1 text-[10px]">converted</span>}
-        </span>
-        <span className="flex items-center gap-3">
-          {state.kind === "playing" && (
-            <button
-              type="button"
-              className={`rounded px-1.5 py-0.5 ${muted ? "bg-accent-soft text-accent-fg" : "hover:text-strong"}`}
-              onClick={() => {
-                const v = videoRef.current;
-                if (!v) return;
-                if (v.muted || v.volume === 0) {
-                  v.muted = false;
-                  if (v.volume === 0) v.volume = 1;
-                } else {
-                  v.muted = true;
-                }
-              }}
-              title={muted ? "Unmute" : "Mute"}
-            >
-              {muted ? "🔇 Muted: click to unmute" : "🔊 Sound on"}
-            </button>
-          )}
-          <span>Live only. Nothing is recorded.</span>
-        </span>
-      </div>
-      {noAudio && state.kind === "playing" && (
+      {!compact && (
+        <div className="flex items-center justify-between text-xs text-muted">
+          <span>
+            {state.kind === "playing" && <span className="mr-2 rounded bg-live px-1 text-[10px] font-semibold text-white">LIVE</span>}
+            {codecs.length > 0 && codecs.join(" · ")}
+            {preset && <span className="ml-2 rounded bg-panel-hover px-1 text-[10px]">converted</span>}
+          </span>
+          <span className="flex items-center gap-3">
+            {state.kind === "playing" && (
+              <button
+                type="button"
+                className={`rounded px-1.5 py-0.5 ${muted ? "bg-accent-soft text-accent-fg" : "hover:text-strong"}`}
+                onClick={() => {
+                  const v = videoRef.current;
+                  if (!v) return;
+                  if (v.muted || v.volume === 0) {
+                    v.muted = false;
+                    if (v.volume === 0) v.volume = 1;
+                  } else {
+                    v.muted = true;
+                  }
+                }}
+                title={muted ? "Unmute" : "Mute"}
+              >
+                {muted ? "🔇 Muted: click to unmute" : "🔊 Sound on"}
+              </button>
+            )}
+            <span>Live only. Nothing is recorded.</span>
+          </span>
+        </div>
+      )}
+      {noAudio && state.kind === "playing" && !compact && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-xs">
           <span>
             No sound is coming through: this stream has no audio track the browser can play

@@ -65,6 +65,32 @@ body {
   border: 0;
   border-radius: 0;
 }
+/* One tile fills the screen; several keep 16:9 tiles in a grid that fits it. */
+.rw-player-body:fullscreen .rw-grid {
+  flex: 1;
+  min-height: 0;
+}
+.rw-player-body:fullscreen .rw-grid-single,
+.rw-player-body:fullscreen .rw-grid-single > div,
+.rw-player-body:fullscreen .rw-grid-single > div > div,
+.rw-player-body:fullscreen .rw-grid-single > div > div > div {
+  height: 100%;
+}
+.rw-player-body:fullscreen .rw-grid-single .aspect-video {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+.rw-player-body:fullscreen .rw-grid-multi {
+  flex: none;
+  margin: auto;
+  width: min(100%, var(--rw-fs-width, 100%));
+  align-content: center;
+}
+.rw-player-body:fullscreen .rw-grid-multi .aspect-video {
+  aspect-ratio: 16 / 9;
+  height: auto;
+}
 
 @keyframes rw-pop {
   from {
