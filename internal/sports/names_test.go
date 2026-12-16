@@ -21,6 +21,20 @@ func TestParseName(t *testing.T) {
 		in   string
 		want ParsedName
 	}{
+		{"college bullets with network and dated clock", "CBB 35: CAL SAMPLE @ SAMPLEADO • ESPN • DEC 15, 9:00 PM ET",
+			ParsedName{Series: "NCAAB", Title: "CAL SAMPLE @ SAMPLEADO ESPN", Feed: "ESPN", Home: "SAMPLEADO", Away: "CAL SAMPLE",
+				Start: at("2026-12-16T02:00:00Z")}},
+		{"multi-word network in capitals", "CBB 12: MARLOW SO @ DUNMORE ST • SEC NETWORK • DEC 16, 12:00 PM ET",
+			ParsedName{Series: "NCAAB", Title: "MARLOW SO @ DUNMORE ST SEC NETWORK", Feed: "SEC NETWORK", Home: "DUNMORE ST", Away: "MARLOW SO",
+				Start: at("2026-12-16T17:00:00Z")}},
+		{"written date with year and clock, circled marker", "EPL 05ⓧ: Sampleton FC vs. AFC Testmouth | Sunday, 13 December 2026 14:00",
+			ParsedName{Series: "Premier League", Title: "Sampleton FC vs. AFC Testmouth", Home: "Sampleton FC", Away: "AFC Testmouth",
+				Start: at("2026-12-13T19:00:00Z")}},
+		{"two zones, Eastern preferred", "Rugby Plus Event 1 | Sample Leopards vs Sample Trinity // UK Fri 11 Dec 7:50pm // ET Fri 11 Dec 2:50pm",
+			ParsedName{Title: "Sample Leopards vs Sample Trinity", Home: "Sample Leopards", Away: "Sample Trinity",
+				Start: at("2026-12-11T19:50:00Z")}},
+		{"two zones, Eastern without a clock", "Sample Rugby League // UK Sat 21 Mar 3:55pm // ET Sat",
+			ParsedName{Title: "Sample Rugby League", Start: at("2027-03-21T15:55:00Z")}},
 		{"numbered slot with GP and session", "(F1TV 21) | 4410 Sample Bay GP F1 Race (2026 12 06 08:00:00)",
 			ParsedName{Series: "F1", Motorsport: true, Title: "Sample Bay GP F1 Race", Meeting: "Sample Bay Grand Prix",
 				Session: SessionRace, Start: at("2026-12-06T13:00:00Z")}},
