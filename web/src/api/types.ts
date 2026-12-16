@@ -80,6 +80,7 @@ export type AutoIssue = S["AutoIssue"];
 export type AutoIssueKind = S["AutoIssueKind"];
 export type AutoIgnored = S["AutoIgnored"];
 export type ChannelAuto = S["ChannelAuto"];
+export type ChannelStateCounts = S["ChannelStateCounts"];
 export type UpdateStatus = S["UpdateStatus"];
 export type UpdateRun = S["UpdateRun"];
 export type UpdateChange = S["UpdateChange"];

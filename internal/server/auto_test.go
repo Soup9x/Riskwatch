@@ -105,6 +105,33 @@ http://provider.example.test/live/u/p/15.ts
 	}
 	call(t, admin, "GET", "/api/v1/auto/issues", "", 200, &issues)
 	call(t, admin, "GET", "/api/v1/auto/issues?kind=bogus", "", 400, nil)
+	call(t, admin, "POST", "/api/v1/auto/issues/bulk", `{"ids":[1],"action":"bogus"}`, 400, nil)
+	call(t, viewer, "POST", "/api/v1/auto/issues/bulk", `{"ids":[1],"action":"dismiss"}`, 403, nil)
+	var bulk auto.BulkResult
+	call(t, admin, "POST", "/api/v1/auto/issues/bulk", `{"ids":[999],"action":"dismiss"}`, 200, &bulk)
+	if bulk.Updated != 0 || bulk.Skipped != 1 {
+		t.Fatalf("bulk = %+v", bulk)
+	}
+
+	// The Add form previews settings before they are saved.
+	call(t, admin, "POST", "/api/v1/auto/sources/preview", `{"group_include":"("}`, 400, nil)
+	call(t, admin, "POST", fmt.Sprintf("/api/v1/auto/sources/preview?source_id=%d&kind=ignored", src.ID), `{}`, 200, &prev)
+	if prev.Total != 1 {
+		t.Fatalf("draft preview = %+v", prev)
+	}
+	call(t, admin, "POST", "/api/v1/auto/sources/preview?source_id=999", `{}`, 404, nil)
+
+	// Channel state filters.
+	var states struct {
+		Items  []channels.Channel    `json:"items"`
+		Total  int                   `json:"total"`
+		States *channels.StateCounts `json:"states"`
+	}
+	call(t, viewer, "GET", "/api/v1/channels?state=live,regular&counts=true", "", 200, &states)
+	if states.States == nil || states.States.Live != 1 || states.Total != states.States.Live+states.States.Regular {
+		t.Fatalf("states = %+v", states)
+	}
+	call(t, viewer, "GET", "/api/v1/channels?state=bogus", "", 400, nil)
 
 	// Deleting an automatic channel is remembered and can be undone.
 	call(t, admin, "DELETE", fmt.Sprintf("/api/v1/channels/%d", ev.ID), "", 204, nil)

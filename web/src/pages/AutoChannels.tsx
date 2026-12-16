@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import {
   useAutoIgnored,
+  useAutoDraftPreview,
   useAutoPreview,
   useAutoSettings,
   useAutoSources,
@@ -15,7 +16,7 @@ import {
   useSaveAutoSettings,
   useSaveAutoSource,
 } from "../api/queries";
-import type { AutoSource, AutoSourceInput, AutoStreamKind } from "../api/types";
+import type { AutoPreview, AutoSource, AutoSourceInput, AutoStreamKind } from "../api/types";
 import { Badge, Button, Card, Checkbox, Modal, Empty, ErrorText, Field, Input, PageHeader, Select } from "../components/ui";
 import { kindLabel } from "../lib/auto";
 import { formatDateTime, relativeTime } from "../lib/time";
@@ -165,9 +166,9 @@ function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: (
   const [sortOrder, setSortOrder] = useState(String(source?.sort_order ?? 0));
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const input: AutoSourceInput = {
+  const [previewing, setPreviewing] = useState<AutoSourceInput | null>(null);
+
+  const buildInput = (): AutoSourceInput => ({
       name,
       enabled,
       provider_id: providerId,
@@ -183,8 +184,10 @@ function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: (
       target_group_id: groupMode === "fixed" ? targetGroup : 0,
       number_start: numberStart ? Number(numberStart) : 0,
       sort_order: Number(sortOrder) || 0,
-    };
-    save.mutate({ id: source?.id, input }, { onSuccess: onClose });
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    save.mutate({ id: source?.id, input: buildInput() }, { onSuccess: onClose });
   };
 
   return (
@@ -278,6 +281,9 @@ function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: (
           <Button type="submit" variant="primary" disabled={save.isPending}>
             Save
           </Button>
+          <Button onClick={() => setPreviewing(buildInput())} title="See what these settings would do, before saving">
+            Preview
+          </Button>
           <Button onClick={onClose}>Cancel</Button>
           {source &&
             (confirmDelete ? (
@@ -291,6 +297,14 @@ function SourceForm({ source, onClose }: { source: AutoSource | null; onClose: (
             ))}
         </div>
       </form>
+      {previewing && (
+        <DraftPreview
+          sourceId={source?.id}
+          input={previewing}
+          title={`Preview: ${name.trim() || source?.name || "new source"} (not saved yet)`}
+          onClose={() => setPreviewing(null)}
+        />
+      )}
     </Modal>
   );
 }
@@ -300,10 +314,33 @@ const kinds: AutoStreamKind[] = ["event", "alternate", "camera", "team", "regula
 function PreviewDrawer({ source, onClose }: { source: AutoSource; onClose: () => void }) {
   const [kind, setKind] = useState<string>("");
   const preview = useAutoPreview(source.id, kind || undefined);
-  const p = preview.data;
   return (
     <Modal title={`What happens to ${source.name}`} onClose={onClose} wide>
-      <ErrorText error={preview.error} />
+      <PreviewResults p={preview.data} error={preview.error} kind={kind} setKind={setKind} />
+    </Modal>
+  );
+}
+
+/** DraftPreview dry-runs the Add/Edit form's settings, as if saved and enabled. */
+function DraftPreview({ sourceId, input, title, onClose }: { sourceId?: number; input: AutoSourceInput; title: string; onClose: () => void }) {
+  const [kind, setKind] = useState<string>("");
+  const preview = useAutoDraftPreview(sourceId, input, kind || undefined);
+  return (
+    <Modal title={title} onClose={onClose} wide>
+      <p className="mb-3 rounded-xl border border-border bg-field px-3 py-2 text-xs text-muted">
+        Nothing is saved or created yet. Streams that sources earlier in the order already claim stay theirs. Close this to keep
+        editing.
+      </p>
+      {preview.isFetching && !preview.data && <p className="text-sm text-muted">Working it out…</p>}
+      <PreviewResults p={preview.data} error={preview.error} kind={kind} setKind={setKind} />
+    </Modal>
+  );
+}
+
+function PreviewResults({ p, error, kind, setKind }: { p: AutoPreview | undefined; error: unknown; kind: string; setKind: (k: string) => void }) {
+  return (
+    <>
+      <ErrorText error={error} />
       {p && (
         <p className="mb-3 text-sm text-muted">
           {Object.values(p.counts).reduce((a, b) => a + b, 0)} streams make {p.channels} channel{p.channels === 1 ? "" : "s"}.
@@ -344,7 +381,7 @@ function PreviewDrawer({ source, onClose }: { source: AutoSource; onClose: () =>
         {p && p.items.length === 0 && <div className="px-3 py-4 text-sm text-muted">Nothing here.</div>}
       </div>
       {p && p.total > p.items.length && <p className="mt-2 text-xs text-muted">Showing {p.items.length} of {p.total}.</p>}
-    </Modal>
+    </>
   );
 }
 

@@ -192,12 +192,18 @@ func enabledSources(all []Source) []*Source {
 // buildPlan decides, for every claimed stream, which channel it belongs in.
 // It writes nothing.
 func (s *Service) buildPlan(ctx context.Context) (*plan, error) {
-	now := s.now().UTC()
-	set, err := s.Store.Settings(ctx)
+	all, err := s.Store.ListSources(ctx)
 	if err != nil {
 		return nil, err
 	}
-	all, err := s.Store.ListSources(ctx)
+	return s.buildPlanFor(ctx, all)
+}
+
+// buildPlanFor is buildPlan with the given sources (in claim order), so a
+// preview can plan with a source that isn't saved yet.
+func (s *Service) buildPlanFor(ctx context.Context, all []Source) (*plan, error) {
+	now := s.now().UTC()
+	set, err := s.Store.Settings(ctx)
 	if err != nil {
 		return nil, err
 	}

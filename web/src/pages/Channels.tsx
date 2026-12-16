@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent, type MouseEvent } from "react";
 import { useSearchParams } from "react-router";
 import {
   useBulkChannels,
@@ -11,17 +11,36 @@ import {
   useSaveGroup,
   useSetChannelStreams,
   useStreams,
+  type ChannelState,
 } from "../api/queries";
 import type { Channel, ChannelGroup, ChannelInput, ChannelStream, Stream } from "../api/types";
-import { autoState, lockedLabel } from "../lib/auto";
-import { Badge, Button, Checkbox, Modal, Empty, ErrorText, Field, Highlight, Input, Logo, PageHeader, Select } from "../components/ui";
+import { autoState, channelState, groupChannels, lockedLabel, type ChannelSection } from "../lib/auto";
+import { Badge, Button, Checkbox, Chip, Modal, Empty, ErrorText, Field, Highlight, Input, Logo, PageHeader, SectionToggle, Select, Toggle } from "../components/ui";
+import { GameLayout } from "../components/sports";
 import { WatchButton } from "../components/WatchButton";
 import { HealthBadge } from "../components/HealthBadge";
 import { healthDetail } from "../lib/health";
+import { useOpenGame } from "../lib/sportsHooks";
+import { toggled, useStoredView } from "../lib/useStored";
+import { useMinute } from "../lib/useMinute";
 import { move, toggle } from "../lib/order";
 import { useDebounced } from "../lib/useDebounced";
 
 const PAGE = 200;
+/** In the league view a page holds more, so a league isn't split across pages. */
+const LEAGUE_PAGE = 600;
+
+const ALL_STATES: ChannelState[] = ["live", "upcoming", "ended", "regular"];
+const stateLabel: Record<ChannelState, string> = { live: "Live", upcoming: "Upcoming", ended: "Ended", regular: "Regular" };
+const stateHint: Record<ChannelState, string> = {
+  live: "Event channels on air now (in apps)",
+  upcoming: "Event channels whose window hasn't opened yet",
+  ended: "Event channels whose game is over (deleted after a day)",
+  regular: "Every channel that isn't an automatic event channel",
+};
+
+/** The page's filters and layout, remembered between visits. Ended channels are hidden by default. */
+type ChannelsView = { states: ChannelState[]; byLeague: boolean; collapsed: string[] };
 
 export default function ChannelsPage() {
   const [params, setParams] = useSearchParams();
@@ -31,18 +50,33 @@ export default function ChannelsPage() {
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [open, setOpen] = useState<number | "new" | null>(params.get("channel") ? Number(params.get("channel")) : null);
+  const [view, setView] = useStoredView<ChannelsView>("riskwatch.channels.view", { states: ["live", "upcoming", "regular"], byLeague: true, collapsed: [] });
+  const states = ALL_STATES.filter((st) => view.states.includes(st));
+  const page = view.byLeague ? LEAGUE_PAGE : PAGE;
+  const now = useMinute();
 
   const filter = {
     q: query || undefined,
     group_id: groupParam !== "all" && groupParam !== "none" ? Number(groupParam) : undefined,
     ungrouped: groupParam === "none" || undefined,
-    limit: PAGE,
+    state: states.length === ALL_STATES.length || states.length === 0 ? undefined : states,
+    counts: true,
+    limit: page,
     offset,
   };
   const channels = useChannels(filter);
   const groups = useChannelGroups();
-  const items = channels.data?.items ?? [];
+  const items = useMemo(() => channels.data?.items ?? [], [channels.data]);
   const total = channels.data?.total ?? 0;
+  const counts = channels.data?.states;
+  const sections = useMemo(() => groupChannels(items, now), [items, now]);
+  const toggleState = (st: ChannelState) => {
+    const next = toggled(states, st);
+    setOffset(0);
+    // Nothing picked shows everything rather than an empty page.
+    setView({ states: next.length === 0 ? ALL_STATES : next });
+  };
+  const hiddenEnded = !states.includes("ended") && (counts?.ended ?? 0) > 0;
 
   const selectGroup = (g: string) => {
     setOffset(0);
@@ -56,86 +90,278 @@ export default function ChannelsPage() {
   const allOnPage = items.length > 0 && items.every((c) => selected.has(c.id));
 
   return (
-    <section className="flex gap-5">
-      <GroupSidebar groups={groups.data ?? []} current={groupParam} onSelect={selectGroup} />
-      <div className="min-w-0 flex-1">
-        <PageHeader
-          title="Channels"
-          subtitle={`${total.toLocaleString()} channel${total === 1 ? "" : "s"}. Search matches channel names and the raw provider names of their streams.`}
-          actions={
-            <Button variant="primary" onClick={() => setOpen("new")}>
-              + New channel
-            </Button>
-          }
-        />
-        <Input
-          value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
-            setOffset(0);
-          }}
-          placeholder="Search channels, e.g. raptors hornets or espn"
-          className="mb-3 w-full"
-          type="search"
-        />
-        {selected.size > 0 && <BulkBar ids={[...selected]} groups={groups.data ?? []} onDone={() => setSelected(new Set())} />}
-        <ErrorText error={channels.error} />
-        {items.length === 0 && !channels.isPending ? (
-          <Empty>{query ? "No channels match." : "No channels here yet. Create one, or add a sync rule to build them from a provider."}</Empty>
-        ) : (
-          <div className="overflow-hidden rounded-lg border border-border">
-            <table className="w-full text-sm">
-              <thead className="bg-panel text-left text-[11px] uppercase tracking-wide text-muted">
-                <tr>
-                  <th className="w-8 px-3 py-2">
-                    <input
-                      type="checkbox"
-                      className="accent-accent"
-                      checked={allOnPage}
-                      onChange={() =>
-                        setSelected(allOnPage ? new Set() : new Set([...selected, ...items.map((c) => c.id)]))
-                      }
-                      aria-label="Select all on page"
+    <GameLayout>
+      <section className="flex gap-5">
+        <GroupSidebar groups={groups.data ?? []} current={groupParam} onSelect={selectGroup} />
+        <div className="@container min-w-0 flex-1">
+          <PageHeader
+            title="Channels"
+            subtitle={`${total.toLocaleString()} channel${total === 1 ? "" : "s"}. Search matches channel names and the raw provider names of their streams.`}
+            actions={
+              <Button variant="primary" onClick={() => setOpen("new")}>
+                + New channel
+              </Button>
+            }
+          />
+          <Input
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setOffset(0);
+            }}
+            placeholder="Search channels, e.g. raptors hornets or espn"
+            className="mb-3 w-full"
+            type="search"
+          />
+          <div className="mb-3 flex flex-wrap items-center gap-1.5">
+            {ALL_STATES.map((st) => (
+              <Chip key={st} on={states.includes(st)} onClick={() => toggleState(st)} title={stateHint[st]}>
+                {st === "live" && (counts?.live ?? 0) > 0 && <span className="h-1.5 w-1.5 rounded-full bg-live" />}
+                {stateLabel[st]} <span className="text-muted">{counts ? counts[st] : ""}</span>
+              </Chip>
+            ))}
+            {hiddenEnded && <span className="text-xs text-muted">{counts?.ended} ended hidden</span>}
+            <span className="ml-auto">
+              <Toggle
+                options={[
+                  { v: true, label: "By league" },
+                  { v: false, label: "By number" },
+                ]}
+                value={view.byLeague}
+                onChange={(v) => {
+                  setOffset(0);
+                  setView({ byLeague: v });
+                }}
+              />
+            </span>
+          </div>
+          {selected.size > 0 && <BulkBar ids={[...selected]} groups={groups.data ?? []} onDone={() => setSelected(new Set())} />}
+          <ErrorText error={channels.error} />
+          {items.length === 0 && !channels.isPending ? (
+            <Empty>
+              {query || filter.state ? "No channels match these filters." : "No channels here yet. Create one, or add a sync rule to build them from a provider."}
+            </Empty>
+          ) : view.byLeague ? (
+            <div className="grid items-start gap-3 @[80rem]:grid-cols-2 @[130rem]:grid-cols-3">
+              {sections.map((sec) => (
+                <Section
+                  key={sec.key}
+                  sec={sec}
+                  now={now}
+                  query={query}
+                  open={!view.collapsed.includes(sec.key)}
+                  onToggle={() => setView({ collapsed: toggled(view.collapsed, sec.key) })}
+                  selected={selected}
+                  onSelect={setSelected}
+                  onOpen={setOpen}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-lg border border-border">
+              <table className="w-full text-sm">
+                <thead className="bg-panel text-left text-[11px] uppercase tracking-wide text-muted">
+                  <tr>
+                    <th className="w-8 px-3 py-2">
+                      <input
+                        type="checkbox"
+                        className="accent-accent"
+                        checked={allOnPage}
+                        onChange={() =>
+                          setSelected(allOnPage ? new Set() : new Set([...selected, ...items.map((c) => c.id)]))
+                        }
+                        aria-label="Select all on page"
+                      />
+                    </th>
+                    <th className="w-16 px-2 py-2">#</th>
+                    <th className="px-2 py-2">Channel</th>
+                    <th className="px-2 py-2">Group</th>
+                    <th className="px-2 py-2">Streams</th>
+                    <th className="px-2 py-2" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((c) => (
+                    <ChannelRow
+                      key={c.id}
+                      c={c}
+                      query={query}
+                      checked={selected.has(c.id)}
+                      onCheck={() => setSelected(toggle(selected, c.id))}
+                      onOpen={() => setOpen(c.id)}
                     />
-                  </th>
-                  <th className="w-16 px-2 py-2">#</th>
-                  <th className="px-2 py-2">Channel</th>
-                  <th className="px-2 py-2">Group</th>
-                  <th className="px-2 py-2">Streams</th>
-                  <th className="px-2 py-2" />
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((c) => (
-                  <ChannelRow
-                    key={c.id}
-                    c={c}
-                    query={query}
-                    checked={selected.has(c.id)}
-                    onCheck={() => setSelected(toggle(selected, c.id))}
-                    onOpen={() => setOpen(c.id)}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {total > page && (
+            <div className="mt-3 flex items-center gap-2 text-sm text-muted">
+              <Button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - page))}>
+                ← Prev
+              </Button>
+              {offset + 1}–{Math.min(offset + page, total)} of {total.toLocaleString()}
+              <Button disabled={offset + page >= total} onClick={() => setOffset(offset + page)}>
+                Next →
+              </Button>
+            </div>
+          )}
+        </div>
+        {open !== null && (
+          <ChannelDrawer id={open === "new" ? null : open} groups={groups.data ?? []} onClose={() => setOpen(null)} onCreated={(id) => setOpen(id)} />
         )}
-        {total > PAGE && (
-          <div className="mt-3 flex items-center gap-2 text-sm text-muted">
-            <Button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
-              ← Prev
-            </Button>
-            {offset + 1}–{Math.min(offset + PAGE, total)} of {total.toLocaleString()}
-            <Button disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>
-              Next →
-            </Button>
-          </div>
+      </section>
+    </GameLayout>
+  );
+}
+
+/** stateText says when an event channel is on, for its badge. */
+function stateText(c: Channel, now: Date): { label: string; tone: "ok" | "muted" | "warn" } | null {
+  if (c.auto?.kind !== "event") return null;
+  const st = channelState(c, now);
+  if (st === "live") return { label: "On air", tone: "ok" };
+  const at = st === "upcoming" ? c.auto.starts_at ?? c.auto.active_from : c.auto.active_until;
+  const when = at
+    ? new Date(at).toLocaleString(undefined, {
+        ...(new Date(at).toDateString() === now.toDateString() ? {} : { weekday: "short" }),
+        hour: "numeric",
+        minute: "2-digit",
+      })
+    : "";
+  return st === "upcoming" ? { label: when ? `Starts ${when}` : "Upcoming", tone: "muted" } : { label: "Ended", tone: "warn" };
+}
+
+/** GameButton opens an event channel's game: beside the list on wide screens, else in a window. */
+function GameButton({ eventId }: { eventId: number }) {
+  const open = useOpenGame();
+  return (
+    <button
+      type="button"
+      onClick={(e: MouseEvent) => {
+        e.stopPropagation();
+        open(eventId);
+      }}
+      title="Game details and where else to watch"
+      className="shrink-0 rounded-full border border-border px-2.5 py-0.5 text-xs font-medium text-muted transition-colors hover:border-accent-line hover:text-fg"
+    >
+      Game
+    </button>
+  );
+}
+
+/** Section is one league (event channels) or channel group (everything else) in the league view. */
+function Section({
+  sec,
+  now,
+  query,
+  open,
+  onToggle,
+  selected,
+  onSelect,
+  onOpen,
+}: {
+  sec: ChannelSection;
+  now: Date;
+  query: string;
+  open: boolean;
+  onToggle: () => void;
+  selected: Set<number>;
+  onSelect: (s: Set<number>) => void;
+  onOpen: (id: number) => void;
+}) {
+  const ids = sec.channels.map((c) => c.id);
+  const all = ids.every((id) => selected.has(id));
+  return (
+    <div className="rounded-2xl border border-border bg-panel/40 p-2">
+      <SectionToggle
+        open={open}
+        onToggle={onToggle}
+        label={sec.label}
+        count={sec.channels.length}
+        actions={
+          <label className="flex items-center gap-1.5 px-1 text-xs text-muted" title="Select every channel in this section">
+            <input
+              type="checkbox"
+              className="accent-accent"
+              checked={all}
+              onChange={() => {
+                const next = new Set(selected);
+                for (const id of ids) {
+                  if (all) next.delete(id);
+                  else next.add(id);
+                }
+                onSelect(next);
+              }}
+            />
+            All
+          </label>
+        }
+      >
+        {sec.kind === "group" && <span className="text-xs font-normal text-muted">group</span>}
+        {sec.live > 0 && (
+          <span className="flex items-center gap-1 text-xs font-normal text-live">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-live" />
+            {sec.live} live
+          </span>
         )}
-      </div>
-      {open !== null && (
-        <ChannelDrawer id={open === "new" ? null : open} groups={groups.data ?? []} onClose={() => setOpen(null)} onCreated={(id) => setOpen(id)} />
+      </SectionToggle>
+      {open && (
+        <ul className="mt-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-panel">
+          {sec.channels.map((c) => (
+            <ChannelLine
+              key={c.id}
+              c={c}
+              now={now}
+              query={query}
+              checked={selected.has(c.id)}
+              onCheck={() => onSelect(toggle(selected, c.id))}
+              onOpen={() => onOpen(c.id)}
+            />
+          ))}
+        </ul>
       )}
-    </section>
+    </div>
+  );
+}
+
+/** ChannelLine is a compact channel row for the league view. */
+function ChannelLine({ c, now, query, checked, onCheck, onOpen }: { c: Channel; now: Date; query: string; checked: boolean; onCheck: () => void; onOpen: () => void }) {
+  const st = stateText(c, now);
+  const dead = c.stream_count > 0 && c.active_stream_count === 0;
+  return (
+    <li
+      role="button"
+      tabIndex={0}
+      onClick={onOpen}
+      onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && onOpen()}
+      className={`flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-sm hover:bg-panel-hover ${c.enabled ? "" : "opacity-50"}`}
+    >
+      <input
+        type="checkbox"
+        className="accent-accent"
+        checked={checked}
+        onClick={(e) => e.stopPropagation()}
+        onChange={onCheck}
+        aria-label={`Select ${c.name}`}
+      />
+      <span className="w-11 shrink-0 text-right text-xs tabular-nums text-muted">{c.number ?? "—"}</span>
+      <Logo src={c.logo_url} name={c.name} />
+      <span className="min-w-0 flex-1 truncate font-medium" title={c.name}>
+        <Highlight text={c.name} query={query} />
+      </span>
+      {st && <Badge tone={st.tone}>{st.label}</Badge>}
+      {c.auto && c.auto.locked.length > 0 && (
+        <span className="text-xs text-muted" title={lockedLabel(c.auto.locked)}>
+          ✎
+        </span>
+      )}
+      {!c.enabled && <Badge>disabled</Badge>}
+      <span className="w-10 shrink-0 text-right text-xs tabular-nums text-muted" title="Streams (live / linked)">
+        {c.stream_count === 0 ? <Badge tone="warn">none</Badge> : dead ? <Badge tone="bad">0/{c.stream_count}</Badge> : c.stream_count}
+      </span>
+      {c.auto?.event_id != null && <GameButton eventId={c.auto.event_id} />}
+      {c.enabled && c.active_stream_count > 0 && <WatchButton channelId={c.id} compact />}
+    </li>
   );
 }
 
@@ -204,9 +430,10 @@ function ChannelRow({ c, query, checked, onCheck, onOpen }: { c: Channel; query:
           )}
           {autoBadge(c)}
           {!c.enabled && <Badge>disabled</Badge>}
-          {c.enabled && c.active_stream_count > 0 && (
-            <span className="ml-auto">
-              <WatchButton channelId={c.id} compact />
+          {(c.auto?.event_id != null || (c.enabled && c.active_stream_count > 0)) && (
+            <span className="ml-auto flex items-center gap-1.5">
+              {c.auto?.event_id != null && <GameButton eventId={c.auto.event_id} />}
+              {c.enabled && c.active_stream_count > 0 && <WatchButton channelId={c.id} compact />}
             </span>
           )}
         </div>

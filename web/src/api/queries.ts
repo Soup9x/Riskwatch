@@ -335,10 +335,13 @@ export function useSearch(q: string) {
 
 // ---- Channels and groups ----
 
+export type ChannelState = "live" | "upcoming" | "ended" | "regular";
 export type ChannelQuery = {
   group_id?: number;
   ungrouped?: boolean;
   q?: string;
+  state?: ChannelState[];
+  counts?: boolean;
   limit?: number;
   offset?: number;
 };
@@ -1323,6 +1326,32 @@ export function useDismissIssue() {
         }),
       ),
     onSuccess: invalidate,
+  });
+}
+
+/** useBulkIssues dismisses, restores or marks "not an event" a group of Fix issues at once. */
+export function useBulkIssues() {
+  const invalidate = useInvalidateAuto();
+  return useMutation({
+    mutationFn: async ({ ids, action }: { ids: number[]; action: "dismiss" | "restore" | "not_event" }) =>
+      unwrap(await api.POST("/auto/issues/bulk", { body: { ids, action } })),
+    onSuccess: invalidate,
+  });
+}
+
+/** useAutoDraftPreview dry-runs unsaved source settings (the Add/Edit form). Nothing is saved. */
+export function useAutoDraftPreview(sourceId: number | undefined, input: AutoSourceInput | null, kind?: string) {
+  return useQuery({
+    queryKey: ["auto", "draft-preview", sourceId ?? 0, input, kind ?? ""],
+    enabled: input !== null,
+    gcTime: 30_000,
+    queryFn: async () =>
+      unwrap(
+        await api.POST("/auto/sources/preview", {
+          params: { query: { ...(sourceId ? { source_id: sourceId } : {}), ...(kind ? { kind: kind as never } : {}) } },
+          body: input!,
+        }),
+      ),
   });
 }
 

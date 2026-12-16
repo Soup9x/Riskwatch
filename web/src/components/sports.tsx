@@ -1,7 +1,8 @@
-import { useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useMySports, useSportsEvent, useSportsEvents, useUpdateMySports } from "../api/queries";
-import { firstWatch, useOpenEvent, useSpoilerFree } from "../lib/sportsHooks";
+import { firstWatch, PaneContext, useDetailsPane, useOpenGame, useSpoilerFree } from "../lib/sportsHooks";
+import { useWide } from "../lib/useWide";
 import type { SportsEvent, SportsTeamRef, WatchChannel } from "../api/types";
 import {
   alternateFeeds,
@@ -298,6 +299,98 @@ function FeedLine({ e, s, onWatch }: { e: SportsEvent; s: SportsEvent["streams"]
   );
 }
 
+/**
+ * GameLayout puts a game's details (?game=<id>) beside the page on wide
+ * screens, as a column next to the list rather than a window over it; on
+ * narrower screens the same id opens the event window.
+ */
+export function GameLayout({ children }: { children: ReactNode }) {
+  const [params, setParams] = useSearchParams();
+  const wide = useWide();
+  const id = Number(params.get("game")) || null;
+  const close = () => {
+    const next = new URLSearchParams(params);
+    next.delete("game");
+    setParams(next);
+  };
+  let body: ReactNode = children;
+  if (id && !wide) {
+    body = (
+      <>
+        {children}
+        <EventModal id={id} onClose={close} />
+      </>
+    );
+  } else if (id) {
+    body = (
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(420px,520px)] items-start gap-6">
+        <div className="min-w-0">{children}</div>
+        <EventPane id={id} onClose={close} />
+      </div>
+    );
+  }
+  return <PaneContext.Provider value={true}>{body}</PaneContext.Provider>;
+}
+
+/** EventPane is the event window's content in a sticky column beside the list. */
+function EventPane({ id, onClose }: { id: number; onClose: () => void }) {
+  const ev = useSportsEvent(id);
+  const spoilerFree = useSpoilerFree();
+  const [params, setParams] = useSearchParams();
+  const [, setPane] = useDetailsPane();
+  const e = ev.data;
+  // Escape closes the pane too, unless a window is open over it.
+  useEffect(() => {
+    const onKey = (k: KeyboardEvent) => {
+      if (k.key === "Escape" && !document.querySelector("[data-rw-modal]")) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  const toWindow = () => {
+    setPane(false);
+    const next = new URLSearchParams(params);
+    next.delete("game");
+    next.set("event", String(id));
+    setParams(next);
+  };
+  return (
+    <aside
+      aria-label="Game details"
+      className="rw-pop sticky top-6 flex max-h-[calc(100vh-3rem)] flex-col overflow-hidden rounded-2xl border border-[#2a2a30] bg-panel shadow-2xl shadow-black/60"
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3">
+        <h2 className="truncate font-display text-base font-bold text-strong">{e ? eventTitle(e) : "Event"}</h2>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={toWindow}
+            title="Open game details in a centred window from now on"
+            className="rounded-lg px-2 py-1 text-xs text-muted transition-colors hover:bg-panel-hover hover:text-strong"
+          >
+            Use a window
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close details"
+            className="rounded-lg border border-border bg-field p-1.5 text-muted transition-colors hover:border-accent-line hover:text-strong"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div className="overflow-y-auto px-5 py-4">
+        <ErrorText error={ev.error} />
+        {!e && !ev.error && <p className="text-sm text-muted">Loading…</p>}
+        {e && <EventDetails key={e.id} e={e} spoilerFree={spoilerFree} onClose={() => undefined} compact />}
+      </div>
+    </aside>
+  );
+}
+
 /** EventModal is the event window: details, where to watch, feeds and the race weekend. */
 function EventModal({ id, onClose }: { id: number; onClose: () => void }) {
   const ev = useSportsEvent(id);
@@ -312,7 +405,7 @@ function EventModal({ id, onClose }: { id: number; onClose: () => void }) {
   );
 }
 
-function EventDetails({ e, spoilerFree, onClose }: { e: SportsEvent; spoilerFree: boolean; onClose: () => void }) {
+function EventDetails({ e, spoilerFree, onClose, compact }: { e: SportsEvent; spoilerFree: boolean; onClose: () => void; compact?: boolean }) {
   const user = useUser();
   const main = mainFeeds(e);
   const alts = alternateFeeds(e);
@@ -322,7 +415,7 @@ function EventDetails({ e, spoilerFree, onClose }: { e: SportsEvent; spoilerFree
     : formatDateTime(e.start_at);
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-start gap-6">
+      <div className={compact ? "flex flex-col gap-3" : "flex flex-wrap items-start gap-6"}>
         <div className="min-w-0 flex-1">
           <Matchup e={e} large />
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
@@ -333,10 +426,10 @@ function EventDetails({ e, spoilerFree, onClose }: { e: SportsEvent; spoilerFree
             {e.kind === "motorsport" && e.round && <span>Round {e.round}</span>}
           </div>
         </div>
-        <div className="flex flex-col items-end gap-2">
+        <div className={compact ? "flex flex-wrap items-center gap-2" : "flex flex-col items-end gap-2"}>
           <StatusBadge e={e} spoilerFree={spoilerFree} />
           <Score e={e} spoilerFree={spoilerFree} />
-          <div className="flex flex-wrap justify-end gap-1.5">
+          <div className={`flex flex-wrap gap-1.5 ${compact ? "" : "justify-end"}`}>
             {e.home && e.away && e.source !== "provider" && (
               <>
                 <FollowButton kind="team" id={e.away.id} label={teamName(e.away)} />
@@ -378,7 +471,7 @@ function EventDetails({ e, spoilerFree, onClose }: { e: SportsEvent; spoilerFree
 
       {alts.length > 0 && (
         <Section title={e.kind === "motorsport" ? "Driver cams, onboards and trackers" : "Other feeds"}>
-          <ul className="grid gap-1.5 md:grid-cols-2">
+          <ul className={`grid gap-1.5 ${compact ? "" : "md:grid-cols-2"}`}>
             {alts.map((s) => (
               <FeedLine key={s.stream_id} e={e} s={s} onWatch={onClose} />
             ))}
@@ -393,7 +486,7 @@ function EventDetails({ e, spoilerFree, onClose }: { e: SportsEvent; spoilerFree
 
 /** WeekendSessions lists every session of a race weekend (or golf rounds of one event). */
 function WeekendSessions({ e, spoilerFree }: { e: SportsEvent; spoilerFree: boolean }) {
-  const open = useOpenEvent();
+  const open = useOpenGame();
   const start = new Date(e.start_at).getTime();
   const day = 86_400_000;
   const list = useSportsEvents({

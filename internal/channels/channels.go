@@ -15,6 +15,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/health"
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/search"
+	"github.com/Soup9x/Riskwatch/internal/sports"
 )
 
 // Errors returned to API callers.
@@ -75,6 +76,9 @@ type AutoInfo struct {
 	// Active is false for an event channel outside its window: outputs
 	// don't list it.
 	Active bool `json:"active"`
+	// League is an event channel's league (abbreviation, else name), or
+	// the series its name starts with when it has no scheduled event.
+	League string `json:"league"`
 }
 
 // ChannelStream is a stream linked to a channel, in priority order.
@@ -111,10 +115,45 @@ type Input struct {
 
 // Filter narrows List.
 type Filter struct {
-	GroupID       int64
-	Ungrouped     bool
-	Query         string
+	GroupID   int64
+	Ungrouped bool
+	Query     string
+	// States keeps channels in any of these states (empty keeps all):
+	// live, upcoming and ended event channels, and regular (every channel
+	// that isn't an automatic event channel).
+	States        []string
 	Limit, Offset int
+}
+
+// Channel states for Filter.States.
+const (
+	StateLive     = "live"
+	StateUpcoming = "upcoming"
+	StateEnded    = "ended"
+	StateRegular  = "regular"
+)
+
+// StateCounts counts channels per state (for the filter chips).
+type StateCounts struct {
+	Live     int `json:"live"`
+	Upcoming int `json:"upcoming"`
+	Ended    int `json:"ended"`
+	Regular  int `json:"regular"`
+}
+
+// stateCond is the SQL condition for a state; now is bound once per "?".
+func stateCond(state string) (string, int, error) {
+	switch state {
+	case StateLive:
+		return `(ca.kind = 'event' AND (ca.active_from IS NULL OR ca.active_from <= ?) AND (ca.active_until IS NULL OR ca.active_until > ?))`, 2, nil
+	case StateUpcoming:
+		return `(ca.kind = 'event' AND ca.active_from > ?)`, 1, nil
+	case StateEnded:
+		return `(ca.kind = 'event' AND ca.active_until <= ?)`, 1, nil
+	case StateRegular:
+		return `(ca.kind IS NULL OR ca.kind <> 'event')`, 0, nil
+	}
+	return "", 0, invalid("state must be live, upcoming, ended or regular")
 }
 
 // Store is the channel manager repository.
@@ -148,6 +187,8 @@ const channelCols = `c.id, c.name, c.number, c.group_id, COALESCE(g.name, ''), c
 	(SELECT COUNT(*) FROM channel_streams cs WHERE cs.channel_id = c.id),
 	(SELECT COUNT(*) FROM channel_streams cs JOIN streams s ON s.id = cs.stream_id WHERE cs.channel_id = c.id AND s.removed_at IS NULL),
 	ca.kind, COALESCE(ca.locked, ''), ca.event_id, COALESCE(ca.feed, ''), ca.starts_at, ca.active_from, ca.active_until,
+	COALESCE((SELECT CASE WHEN l.abbreviation <> '' THEN l.abbreviation ELSE l.name END
+		FROM sports_events e JOIN sports_leagues l ON l.id = e.league_id WHERE e.id = ca.event_id), ''),
 	c.stream_order`
 
 const channelFrom = ` FROM channels c LEFT JOIN channel_groups g ON g.id = c.group_id
@@ -164,13 +205,17 @@ func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
 		eventID  sql.NullInt64
 		feed     string
 		times    [3]sql.NullTime
+		league   string
 	)
 	err := row.Scan(&c.ID, &c.Name, &num, &groupID, &c.GroupName, &c.LogoURL, &c.TvgID, &c.Enabled, &ruleID,
 		&c.CreatedAt, &c.UpdatedAt, &c.StreamCount, &c.ActiveStreamCount,
-		&autoKind, &locked, &eventID, &feed, &times[0], &times[1], &times[2], &c.StreamOrder)
+		&autoKind, &locked, &eventID, &feed, &times[0], &times[1], &times[2], &league, &c.StreamOrder)
 	if autoKind.Valid {
 		a := &AutoInfo{Kind: autoKind.String, Locked: splitLocks(locked), EventID: int64Ptr(eventID), Feed: feed,
-			StartsAt: timePtr(times[0]), ActiveFrom: timePtr(times[1]), ActiveUntil: timePtr(times[2]), Active: true}
+			StartsAt: timePtr(times[0]), ActiveFrom: timePtr(times[1]), ActiveUntil: timePtr(times[2]), Active: true, League: league}
+		if a.Kind == "event" && a.League == "" {
+			a.League = sports.SeriesOf(c.Name)
+		}
 		c.Auto = a
 	}
 	if num.Valid {
@@ -259,8 +304,8 @@ func int64Ptr(v sql.NullInt64) *int64 {
 	return &v.Int64
 }
 
-// List returns a page of channels ordered by number, then name.
-func (st *Store) List(ctx context.Context, f Filter) ([]Channel, int, error) {
+// baseWhere is List's filter without states: group and search.
+func baseWhere(f Filter) ([]string, []any) {
 	var (
 		where []string
 		args  []any
@@ -280,6 +325,50 @@ func (st *Store) List(ctx context.Context, f Filter) ([]Channel, int, error) {
 			WHERE cs.channel_id = c.id AND (LOWER(s.name) LIKE ? OR LOWER(s.group_title) LIKE ?))`); cond != "" {
 		where = append(where, cond)
 		args = append(args, a...)
+	}
+	return where, args
+}
+
+// CountStates counts the channels List would return for each state, with
+// the same group and search.
+func (st *Store) CountStates(ctx context.Context, f Filter) (StateCounts, error) {
+	var out StateCounts
+	where, args := baseWhere(f)
+	cond := ""
+	if len(where) > 0 {
+		cond = " WHERE " + strings.Join(where, " AND ")
+	}
+	now := st.now().UTC()
+	live, _, _ := stateCond(StateLive)
+	up, _, _ := stateCond(StateUpcoming)
+	ended, _, _ := stateCond(StateEnded)
+	reg, _, _ := stateCond(StateRegular)
+	q := `SELECT COALESCE(SUM(CASE WHEN ` + live + ` THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN ` + up + ` THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN ` + ended + ` THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN ` + reg + ` THEN 1 ELSE 0 END), 0)` + channelFrom + cond
+	all := append([]any{now, now, now, now}, args...)
+	err := st.db.QueryRowContext(ctx, q, all...).Scan(&out.Live, &out.Upcoming, &out.Ended, &out.Regular)
+	return out, err
+}
+
+// List returns a page of channels ordered by number, then name.
+func (st *Store) List(ctx context.Context, f Filter) ([]Channel, int, error) {
+	where, args := baseWhere(f)
+	if len(f.States) > 0 {
+		now := st.now().UTC()
+		var ors []string
+		for _, state := range f.States {
+			c, n, err := stateCond(state)
+			if err != nil {
+				return nil, 0, err
+			}
+			ors = append(ors, c)
+			for range n {
+				args = append(args, now)
+			}
+		}
+		where = append(where, "("+strings.Join(ors, " OR ")+")")
 	}
 	cond := ""
 	if len(where) > 0 {
