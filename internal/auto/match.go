@@ -399,9 +399,11 @@ func (m *matcher) timeFit(p sports.ParsedName, c *candidate, within time.Duratio
 	}
 	d := absDur(p.Start.Sub(c.Start))
 	if p.TimeOnly {
-		// A clock time without a date: same time of day, up to a week
-		// ahead (weekly listings name Sunday's games on Tuesday).
-		if c.Start.Before(m.now.Add(-duration(c)-time.Hour)) || c.Start.After(m.now.Add(max(noTimeAhead, 7*24*time.Hour))) {
+		// A clock time without a date: same time of day, from games that
+		// started up to 12 hours ago (an 8 PM game seen after midnight)
+		// to a week ahead (weekly listings name Sunday's games on Tuesday).
+		back := max(duration(c)+time.Hour, 12*time.Hour)
+		if c.Start.Before(m.now.Add(-back)) || c.Start.After(m.now.Add(max(noTimeAhead, 7*24*time.Hour))) {
 			return 0, "", false
 		}
 		d %= 24 * time.Hour

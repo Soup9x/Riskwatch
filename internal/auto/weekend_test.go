@@ -451,3 +451,30 @@ func TestListingShapes(t *testing.T) {
 		t.Fatalf("res = %+v channels = %v", res, got)
 	}
 }
+
+// "NHL | 09 8pm A @ B" seen hours after an 8 PM start: the time-only name
+// still matches tonight's game (it used to be unmatched, and alerted, once
+// the game was past its usual length).
+func TestTimeOnlyLateNight(t *testing.T) {
+	start := time.Date(2026, 12, 16, 1, 0, 0, 0, time.UTC) // Dec 15, 8 PM ET
+	for _, now := range []time.Time{
+		time.Date(2026, 12, 16, 3, 1, 0, 0, time.UTC), // 10:01 PM ET
+		time.Date(2026, 12, 16, 5, 1, 0, 0, time.UTC), // 12:01 AM ET
+	} {
+		f := newFixture(t)
+		f.now = now
+		nhl := f.league("espn", "NHL", "NHL", "hockey", "team")
+		leafs := f.team(nhl, "Sample Maple Leafs", "Maple Leafs", "SML", "Sample")
+		wild := f.team(nhl, "Other Wild", "Wild", "OWL", "Other")
+		f.event(nhl, "h1", "Sample Maple Leafs at Other Wild", start, "", sports.SessionNone, wild, leafs)
+		f.stream(f.provA, "NHL", "NHL | 09 8pm Maple Leafs @ Wild")
+		f.source(SourceInput{Name: ptr("NHL")})
+		res := f.run()
+		if res.Matched != 1 {
+			t.Errorf("%s: result = %+v", now, res)
+		}
+		if _, sum, _ := f.svc.Store.ListIssues(f.ctx, "", false); sum.Total != 0 {
+			t.Errorf("%s: issues = %+v", now, sum)
+		}
+	}
+}
