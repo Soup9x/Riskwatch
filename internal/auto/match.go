@@ -447,7 +447,7 @@ func (m *matcher) candidates(p sports.ParsedName, limit int) []Match {
 				conf *= 0.95
 				out = append(out, Match{EventID: c.ID, EventName: c.Name, LeagueName: c.LeagueName, StartAt: c.Start,
 					Confidence: math.Round(math.Min(conf, 0.99)*100) / 100,
-					Reason: "listed as " + p.Series + ", found in " + c.LeagueName + ": " + reason, cand: c})
+					Reason:     "listed as " + p.Series + ", found in " + c.LeagueName + ": " + reason, cand: c})
 			}
 		}
 	}
