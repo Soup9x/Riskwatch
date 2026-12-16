@@ -49,7 +49,8 @@ const clockLookBack = 6 * time.Hour
 
 var (
 	// "(2026 12 06 08:00:00)", "2026-12-06 08:00", "2026.12.06".
-	timestampRe = regexp.MustCompile(`\(?\b(\d{4})[ ./-](\d{1,2})[ ./-](\d{1,2})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?\b\)?`)
+	// "2026 12 16 10:30 AM EST": a 12-hour clock and a zone may follow.
+	timestampRe = regexp.MustCompile(`(?i)\(?\b(\d{4})[ ./-](\d{1,2})[ ./-](\d{1,2})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*(am|pm)\b)?(?:\s*(et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest)\b)?)?\b\)?`)
 	// A clock time at the end: "7:00 PM ET", "19:45 UK", "8pm ET".
 	clockRe = regexp.MustCompile(`(?i)(?:^|[\s@,-])(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest)?\s*$`)
 	// A month-name date just before the clock: "Dec 15", "15 Dec".
@@ -178,10 +179,26 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		if year >= placeholderYear {
 			p.Placeholder = true
 		}
+		hour := n(4)
+		if m[14] >= 0 { // am/pm
+			switch pm := strings.EqualFold(s[m[14]:m[15]], "pm"); {
+			case pm && hour >= 1 && hour < 12:
+				hour += 12
+			case !pm && hour == 12:
+				hour = 0
+			}
+		}
+		tl := loc
+		if m[16] >= 0 {
+			if l, err := time.LoadLocation(zoneAbbr[strings.ToLower(s[m[16]:m[17]])]); err == nil {
+				tl = l
+			}
+		}
 		if month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 1990 {
-			t := time.Date(year, time.Month(month), day, n(4), n(5), n(6), 0, loc).UTC()
+			t := time.Date(year, time.Month(month), day, hour, n(5), n(6), 0, tl).UTC()
 			p.Start, p.DateOnly = &t, m[8] < 0
-			s = s[:m[0]] + " " + s[m[1]:]
+			// "Title | 2026 12 16 ...": the separator before the stamp goes too.
+			s = strings.TrimSpace(strings.TrimRight(strings.TrimSpace(s[:m[0]]), " |-,") + " " + s[m[1]:])
 		}
 	}
 

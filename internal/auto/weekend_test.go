@@ -861,3 +861,35 @@ func TestStaleTimeOnlyListings(t *testing.T) {
 		}
 	}
 }
+
+// A streaming service's slots ("Flo Hockey 007: City vs City (Home) |
+// 2026 12 16 10:30 AM EST") name a sport but no league: the game is found
+// among that sport's scheduled games, with city-only team names.
+func TestServiceSlotsFindLeague(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 16, 14, 20, 0, 0, time.UTC)
+	ahl := f.league("thesportsdb", "AHL", "American Hockey League", "ice hockey", "team")
+	rock := f.team(ahl, "Rocksample IceHogs", "IceHogs", "RSI", "Rocksample")
+	mani := f.team(ahl, "Manisample Moose", "Moose", "MSM", "Manisample")
+	game := f.event(ahl, "a1", "Rocksample IceHogs vs Manisample Moose", time.Date(2026, 12, 16, 15, 30, 0, 0, time.UTC),
+		"", sports.SessionNone, rock, mani)
+	// A basketball game between same-named cities at the same time must not be picked.
+	nba := f.league("espn", "NBA", "NBA", "basketball", "team")
+	f.event(nba, "b1", "Rocksample Owls vs Manisample Hawks", time.Date(2026, 12, 16, 15, 30, 0, 0, time.UTC), "",
+		sports.SessionNone, f.team(nba, "Rocksample Owls", "Owls", "RSO", "Rocksample"),
+		f.team(nba, "Manisample Hawks", "Hawks", "MSH", "Manisample"))
+
+	f.stream(f.provA, "Flo Sports", "Flo Hockey 007: Rocksample vs Manisample (Home) | 2026 12 16 10:30 AM EST")
+	f.stream(f.provA, "Flo Sports", "Flo Hockey 008: Rocksample vs Manisample (Away) | 2026 12 16 10:30 AM EST")
+	f.source(SourceInput{Name: ptr("Flo Sports")})
+	if res := f.run(); res.Matched != 2 {
+		t.Errorf("result = %+v", res)
+	}
+	c, ok := f.channelsByKey()[fmt.Sprintf("e:%d", game)]
+	if !ok || len(c.streams) != 2 {
+		t.Fatalf("AHL game channel = %+v (ok %v); have %v", c, ok, f.channelsByKey())
+	}
+	if issues, sum, _ := f.svc.Store.ListIssues(f.ctx, "", false); sum.Total != 0 {
+		t.Errorf("issues = %+v", issues)
+	}
+}
