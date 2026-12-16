@@ -13,6 +13,8 @@ import {
   type CastDevice,
   type CastSdk,
   type CastState,
+  chromecastBlocked,
+  type SdkState,
 } from "../lib/cast";
 import type { DockTarget } from "../lib/dock";
 import { AirPlayIcon, CastIcon, CloseIcon } from "./icons";
@@ -32,13 +34,18 @@ export function CastProvider({ children }: { children: ReactNode }) {
     setStateRaw(s);
   }, []);
   const [sdk, setSdk] = useState<CastSdk | null>(null);
+  const [sdkState, setSdkState] = useState<SdkState>("idle");
   const [found, setFound] = useState(false);
   const [views, setViews] = useState(0);
   const [notice, setNotice] = useState("");
 
   const loadSdk = useCallback(() => {
     if (support.chromecast !== "yes") return;
-    void loadCastSdk().then(setSdk);
+    setSdkState((s) => (s === "idle" ? "loading" : s));
+    void loadCastSdk().then((s) => {
+      setSdk(s);
+      setSdkState(s ? "ready" : "failed");
+    });
   }, [support.chromecast]);
 
   // Follow the Cast SDK: whether a Chromecast is around, and a session
@@ -112,14 +119,21 @@ export function CastProvider({ children }: { children: ReactNode }) {
 
       void (async () => {
         const s = await loadCastSdk();
-        if (!s) return fail("receiver_unavailable");
+        // Nothing has changed yet: a problem here is a short notice, and the
+        // player keeps playing.
+        if (!s) {
+          setSdkState("failed");
+          return setNotice(chromecastBlocked(support, "failed"));
+        }
         const ctx = s.framework.CastContext.getInstance();
         if (!ctx.getCurrentSession()) {
           // Called straight from the click, so Chrome shows its device menu.
           try {
             await ctx.requestSession();
           } catch (err) {
-            return fail(err);
+            const msg = castError(err);
+            if (msg) setNotice(msg);
+            return;
           }
         }
         setState(base);
@@ -149,7 +163,7 @@ export function CastProvider({ children }: { children: ReactNode }) {
         }
       })();
     },
-    [setState],
+    [setState, support],
   );
 
   const stop = useCallback(() => {
@@ -171,6 +185,7 @@ export function CastProvider({ children }: { children: ReactNode }) {
     () => ({
       support,
       chromecastFound: found,
+      sdk: sdkState,
       state,
       notice,
       start,
@@ -179,7 +194,7 @@ export function CastProvider({ children }: { children: ReactNode }) {
       registerView,
       showNotice: setNotice,
     }),
-    [support, found, state, notice, start, stop, loadSdk, registerView],
+    [support, found, sdkState, state, notice, start, stop, loadSdk, registerView],
   );
 
   return (
@@ -227,9 +242,10 @@ function CastBar() {
  * plays, shown only where the browser can cast. While it is cast, the
  * button is lit and stops the cast. */
 export function CastButtons({ target, title, held = true, className }: { target: DockTarget; title: string; held?: boolean; className: string }) {
-  const { support, chromecastFound, state, start, stop, loadSdk, showNotice } = useCast();
+  const { support, chromecastFound, sdk, state, start, stop, loadSdk, showNotice } = useCast();
   useEffect(loadSdk, [loadSdk]);
   const casting = isCasting(state, target) ? state?.device : undefined;
+  const blocked = chromecastBlocked(support, sdk);
   const lit = "!bg-accent !text-white";
   return (
     <>
@@ -245,27 +261,24 @@ export function CastButtons({ target, title, held = true, className }: { target:
           <AirPlayIcon />
         </button>
       )}
-      {support.chromecast === "insecure" && (
+      {support.chromecast !== "no" && (
         <button
           type="button"
-          className={`${className} opacity-50`}
-          onClick={() =>
-            showNotice(
-              "Chromecast needs Riskwatch opened over HTTPS (Google's rule for casting from web pages). AirPlay and the external player still work.",
-            )
+          className={`${className} ${casting === "chromecast" ? lit : ""} ${blocked ? "opacity-50" : ""}`}
+          onClick={() => {
+            if (casting === "chromecast") stop();
+            else if (blocked) showNotice(blocked);
+            else start("chromecast", target, title, held);
+          }}
+          title={
+            casting === "chromecast"
+              ? "Stop casting"
+              : blocked
+                ? "Chromecast isn't available here: click for why"
+                : chromecastFound
+                  ? "Cast to a TV"
+                  : "Cast to a TV (no Chromecast found yet)"
           }
-          title="Chromecast needs Riskwatch over HTTPS"
-          aria-label="Chromecast unavailable"
-        >
-          <CastIcon />
-        </button>
-      )}
-      {support.chromecast === "yes" && (chromecastFound || casting === "chromecast") && (
-        <button
-          type="button"
-          className={`${className} ${casting === "chromecast" ? lit : ""}`}
-          onClick={() => (casting === "chromecast" ? stop() : start("chromecast", target, title, held))}
-          title={casting === "chromecast" ? "Stop casting" : "Cast to a TV"}
           aria-label={casting === "chromecast" ? "Stop casting" : "Cast"}
           aria-pressed={casting === "chromecast"}
         >
