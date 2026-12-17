@@ -1004,3 +1004,43 @@ func TestDerivedSport(t *testing.T) {
 		}
 	}
 }
+
+// One name-only game listed by two services under different brands merges
+// into one channel; the same teams playing again later that day don't.
+func TestDerivedMergeAcrossBrands(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 16, 23, 30, 0, 0, time.UTC)
+	f.stream(f.provA, "Events", "BRAND A 04: Sampleport vs Testfield (12.16 3:40PM ET)")
+	f.stream(f.provA, "Events", "Other Event 37: Testfield vs. Sampleport (16 Dec 03:40 PM ET)")
+	f.stream(f.provA, "College", "BRAND B 01: Westsample at Eastsample (12.16 6:00PM ET)")
+	f.stream(f.provA, "College", "(US) (SVC 001) | Basketball (W): Westsample at Eastsample (2026 12 16 17:50:00)")
+	f.stream(f.provA, "Flo Sports", "Flo Hockey 003: Juniorton vs Youthville | 2026 12 16 03:30 PM EST")
+	f.stream(f.provA, "Flo Sports", "Flo Hockey 007: Juniorton vs Youthville | 2026 12 16 06:00 PM EST")
+	f.stream(f.provA, "Fights", "SAMPLE TV 04: Boxer vs. Fighter: Press Conference (12.16 6:00PM ET)")
+	f.source(SourceInput{Name: ptr("All")})
+	f.run()
+	keys := f.channelsByKey()
+	if len(keys) != 5 {
+		t.Fatalf("channels = %v, want 5 (two merged games, two Flo games, one press conference)", keys)
+	}
+	for k, c := range keys {
+		switch {
+		case strings.Contains(k, "sampleport"), strings.Contains(k, "westsample"):
+			if len(c.streams) != 2 {
+				t.Errorf("%s (%s) has streams %v, want both listings", k, c.name, c.streams)
+			}
+		default:
+			if len(c.streams) != 1 {
+				t.Errorf("%s (%s) has streams %v, want one", k, c.name, c.streams)
+			}
+		}
+	}
+	var start, end time.Time
+	if err := f.db.QueryRowContext(f.ctx, `SELECT ca.starts_at, ca.ends_at FROM channel_auto ca JOIN channels c ON c.id = ca.channel_id
+		WHERE c.name LIKE '%Boxer%'`).Scan(&start, &end); err != nil {
+		t.Fatal(err)
+	}
+	if d := end.Sub(start); d != time.Hour {
+		t.Errorf("press conference lasts %v, want 1h", d)
+	}
+}

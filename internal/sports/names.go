@@ -399,9 +399,18 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		p.parseMotorsport(series)
 		return p
 	}
-	if parts := atRe.Split(p.Title, 2); len(parts) == 2 && hasLetters(parts[0]) && hasLetters(parts[1]) {
+	// "A vs. B: Press Conference": what follows the matchup describes it
+	// and is no part of the second team.
+	matchup := p.Title
+	if i := strings.LastIndex(matchup, ": "); i > 0 {
+		head, tail := matchup[:i], matchup[i+2:]
+		if (vsRe.MatchString(head) || atRe.MatchString(head)) && !vsRe.MatchString(tail) && !atRe.MatchString(tail) {
+			matchup = head
+		}
+	}
+	if parts := atRe.Split(matchup, 2); len(parts) == 2 && hasLetters(parts[0]) && hasLetters(parts[1]) {
 		p.Away, p.Home = cleanTeam(parts[0], series), cleanTeam(parts[1], series)
-	} else if parts := vsRe.Split(p.Title, 2); len(parts) == 2 && hasLetters(parts[0]) && hasLetters(parts[1]) {
+	} else if parts := vsRe.Split(matchup, 2); len(parts) == 2 && hasLetters(parts[0]) && hasLetters(parts[1]) {
 		p.Home, p.Away = cleanTeam(parts[0], series), cleanTeam(parts[1], series)
 	}
 	// A market's broadcast of the game: the network (and station) is the feed.
