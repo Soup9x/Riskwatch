@@ -125,3 +125,12 @@ func TestRokuPackage(t *testing.T) {
 	call(t, asViewer, "POST", "/api/v1/tv/roku/install", `{"host":"192.168.1.50","password":"x"}`, 403, nil)
 	call(t, env.asAdmin(), "POST", "/api/v1/tv/roku/install", `{"host":"http://192.168.1.50/x","password":"x"}`, 400, nil)
 }
+
+func TestAndroidAPK(t *testing.T) {
+	env := newEnv(t, "test-key")
+	rec := send(env.h, "GET", "/tv/android.apk", "", nil) // no sign-in: the Downloader app can't
+	want := "https://github.com/Soup9x/Riskwatch/releases/download/tv-android/riskwatch-tv.apk"
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != want {
+		t.Fatalf("apk = %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+}
