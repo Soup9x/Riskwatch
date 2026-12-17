@@ -193,7 +193,14 @@ func (s *Service) Upload(ctx context.Context, id int64, r io.Reader, force bool)
 	return s.refresh(ctx, id, force, r)
 }
 
-// RefreshDue refreshes every enabled provider whose interval has elapsed. It
+// LiveRefreshInterval is how often a provider is re-read while one of its
+// streams feeds an event channel inside its window. Providers reuse numbered
+// event slots ("NBA 03: ...") and move games between them during the day, so
+// names read hours earlier can point at another game's stream.
+const LiveRefreshInterval = 10 * time.Minute
+
+// RefreshDue refreshes every enabled provider whose interval has elapsed
+// (LiveRefreshInterval at most while it carries a current event channel). It
 // is the body of the scheduled providers job.
 func (s *Service) RefreshDue(ctx context.Context) error {
 	list, err := s.Store.List(ctx)
@@ -201,11 +208,19 @@ func (s *Service) RefreshDue(ctx context.Context) error {
 		return err
 	}
 	now := s.now()
+	live, err := s.Store.liveProviders(ctx, now)
+	if err != nil {
+		return err
+	}
 	for _, p := range list {
 		if !p.Enabled || p.Kind == KindM3UUpload || p.RefreshIntervalMinutes == 0 {
 			continue
 		}
-		if p.LastRefreshAt != nil && now.Sub(*p.LastRefreshAt) < time.Duration(p.RefreshIntervalMinutes)*time.Minute {
+		every := time.Duration(p.RefreshIntervalMinutes) * time.Minute
+		if live[p.ID] {
+			every = min(every, LiveRefreshInterval)
+		}
+		if p.LastRefreshAt != nil && now.Sub(*p.LastRefreshAt) < every {
 			continue
 		}
 		if !s.claim(p.ID) {
@@ -600,6 +615,27 @@ func (st *Store) Refreshes(ctx context.Context, id int64, limit int) ([]Refresh,
 		r.Sample = DiffSample{Added: []string{}, Removed: []string{}, Changed: []string{}}
 		_ = json.Unmarshal([]byte(sample), &r.Sample)
 		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// liveProviders returns the providers with a stream linked to an event
+// channel whose window covers now.
+func (st *Store) liveProviders(ctx context.Context, now time.Time) (map[int64]bool, error) {
+	rows, err := st.db.QueryContext(ctx, `SELECT DISTINCT s.provider_id
+		FROM channel_auto a JOIN channel_streams cs ON cs.channel_id = a.channel_id JOIN streams s ON s.id = cs.stream_id
+		WHERE a.kind = 'event' AND a.active_from <= ? AND a.active_until > ? AND s.removed_at IS NULL`, now.UTC(), now.UTC())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
 	}
 	return out, rows.Err()
 }
