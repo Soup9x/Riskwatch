@@ -685,7 +685,7 @@ func (pl *plan) addDerivedTarget(it *item) {
 			kind = sports.KindMotorsport
 		}
 		start := ev.Start
-		end := start.Add(typicalLength(kind, "", it.p.Session))
+		end := start.Add(typicalLength(kind, derivedSport(it), it.p.Session))
 		from, until := pl.window(start, end, false)
 		t = &target{key: key, kind: "event", src: it.src, title: derivedTitle(it.p, ev.Name),
 			description: "From the provider's stream name", category: "Sports", starts: timePtr(start),
@@ -710,6 +710,22 @@ func (pl *plan) addDerivedTarget(it *item) {
 	t.streams = append(t.streams, it)
 	it.target = t
 	it.note = "no scheduled event; channel named from the stream"
+}
+
+// derivedSport is the sport a name-only listing's prefix or group names
+// ("Flo Hockey 007:", a "Basketball" group), so its channel lasts as long
+// as that sport's games rather than the 3-hour default. "Football" is left
+// out: it is soccer to half the providers.
+func derivedSport(it *item) string {
+	for _, s := range []string{it.p.Series, it.Group} {
+		if w := sportWord(s); w != "" {
+			if w == "football" {
+				return ""
+			}
+			return w
+		}
+	}
+	return ""
 }
 
 // addRegular merges a linear channel with the same channel from elsewhere:

@@ -216,18 +216,26 @@ export default function ChannelsPage() {
 }
 
 /** stateText says when an event channel is on, for its badge. */
-function stateText(c: Channel, now: Date): { label: string; tone: "ok" | "muted" | "warn" } | null {
+function stateText(c: Channel, now: Date): { label: string; tone: "ok" | "muted" | "warn"; title?: string } | null {
   if (c.auto?.kind !== "event") return null;
   const st = channelState(c, now);
-  if (st === "live") return { label: "On air", tone: "ok" };
-  const at = st === "upcoming" ? c.auto.starts_at ?? c.auto.active_from : c.auto.active_until;
-  const when = at
-    ? new Date(at).toLocaleString(undefined, {
-        ...(new Date(at).toDateString() === now.toDateString() ? {} : { weekday: "short" }),
-        hour: "numeric",
-        minute: "2-digit",
-      })
-    : "";
+  const fmt = (at: string | null | undefined) =>
+    at
+      ? new Date(at).toLocaleString(undefined, {
+          ...(new Date(at).toDateString() === now.toDateString() ? {} : { weekday: "short" }),
+          hour: "numeric",
+          minute: "2-digit",
+        })
+      : "";
+  if (st === "live") {
+    // Name-only channels have no schedule behind them: their times are the
+    // provider's listing plus a typical game length.
+    const parts = [c.auto.starts_at && `Started ${fmt(c.auto.starts_at)}`, c.auto.active_until && `listed until ${fmt(c.auto.active_until)}`];
+    let title = parts.filter(Boolean).join(", ");
+    if (c.auto.event_id == null) title += `${title ? ". " : ""}Times come from the provider's stream name; no league schedule confirms the game is on.`;
+    return { label: "On air", tone: "ok", title };
+  }
+  const when = fmt(st === "upcoming" ? (c.auto.starts_at ?? c.auto.active_from) : c.auto.active_until);
   return st === "upcoming" ? { label: when ? `Starts ${when}` : "Upcoming", tone: "muted" } : { label: "Ended", tone: "warn" };
 }
 
@@ -349,7 +357,11 @@ function ChannelLine({ c, now, query, checked, onCheck, onOpen }: { c: Channel; 
       <span className="min-w-0 flex-1 truncate font-medium" title={c.name}>
         <Highlight text={c.name} query={query} />
       </span>
-      {st && <Badge tone={st.tone}>{st.label}</Badge>}
+      {st && (
+        <Badge tone={st.tone} title={st.title}>
+          {st.label}
+        </Badge>
+      )}
       {c.auto && c.auto.locked.length > 0 && (
         <span className="text-xs text-muted" title={lockedLabel(c.auto.locked)}>
           ✎

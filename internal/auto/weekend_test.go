@@ -950,3 +950,57 @@ func TestSourceLeagues(t *testing.T) {
 		t.Errorf("issues = %+v", issues)
 	}
 }
+
+// Name-only channels last as long as the sport their prefix or group names:
+// a "Flo Hockey" slot is a hockey game (2h45), not the 3-hour default.
+func TestDerivedSportLength(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 16, 19, 20, 0, 0, time.UTC)
+	f.stream(f.provA, "Flo Sports", "Flo Hockey 020: Juniorton vs Youthville (Home) | 2026 12 16 02:00 PM EST")
+	f.stream(f.provA, "Events", "Football Event: Northsample vs Southsample | 2026 12 16 02:00 PM EST")
+	f.source(SourceInput{Name: ptr("All")})
+	f.run()
+	ends := map[string]time.Duration{}
+	rows, err := f.db.QueryContext(f.ctx, `SELECT c.name, ca.starts_at, ca.ends_at FROM channel_auto ca JOIN channels c ON c.id = ca.channel_id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var (
+			name       string
+			start, end time.Time
+		)
+		if err := rows.Scan(&name, &start, &end); err != nil {
+			t.Fatal(err)
+		}
+		ends[name] = end.Sub(start)
+	}
+	_ = rows.Close()
+	if len(ends) != 2 {
+		t.Fatalf("channels = %v", ends)
+	}
+	for name, d := range ends {
+		want := 3 * time.Hour // "football" may be soccer: default length
+		if strings.Contains(name, "Hockey") || strings.Contains(name, "HOCKEY") {
+			want = 165 * time.Minute
+		}
+		if d != want {
+			t.Errorf("%s lasts %v, want %v", name, d, want)
+		}
+	}
+}
+
+func TestDerivedSport(t *testing.T) {
+	for _, tc := range []struct{ series, group, want string }{
+		{"FLO HOCKEY", "Flo Sports", "hockey"},
+		{"", "NCAA Basketball", "basketball"},
+		{"FOOTBALL EVENT", "Events", ""},
+		{"DAZN UK", "DAZN", ""},
+	} {
+		it := &item{p: sports.ParsedName{Series: tc.series}}
+		it.Group = tc.group
+		if got := derivedSport(it); got != tc.want {
+			t.Errorf("derivedSport(%q, %q) = %q, want %q", tc.series, tc.group, got, tc.want)
+		}
+	}
+}
