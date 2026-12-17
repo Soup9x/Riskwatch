@@ -20,6 +20,7 @@ import {
   PageHeader,
   Select,
 } from "../components/ui";
+import { dayLabel, groupByDay, localDayStart } from "../lib/sports";
 import { useDebounced } from "../lib/useDebounced";
 import { useMinute } from "../lib/useMinute";
 
@@ -76,7 +77,7 @@ export default function TeamsPage() {
   );
 
   return (
-    <section className="flex flex-col gap-6">
+    <section className="@container flex flex-col gap-6">
       <PageHeader
         title="My teams"
         subtitle="Follow teams and whole series. They come first on Live Events, fill your calendar and can remind you before they play."
@@ -84,45 +85,74 @@ export default function TeamsPage() {
       <ErrorText error={leagues.error ?? mine.error ?? update.error} />
       {leagues.data?.length === 0 && <NoLeagues />}
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-        <div className="flex flex-col gap-6">
-          <Card title="Following">
+      {/*
+        Wide screens: Following | Coming up | Find, side by side. Medium:
+        Following over Coming up, Find beside them (sticky). Coming up
+        scrolls in its own box, so a long list doesn't stretch the page.
+      */}
+      <div className="grid items-start gap-6 @5xl:grid-cols-2 @[110rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.1fr)]">
+        <div className="flex min-w-0 flex-col gap-6">
+          <Card
+            title={
+              <span>
+                Following
+                {hasFollows && (
+                  <span className="ml-2 text-xs font-normal tabular-nums text-muted">
+                    {followedLeagues.length + (mine.data?.teams.length ?? 0)}
+                  </span>
+                )}
+              </span>
+            }
+          >
             {mine.data && !hasFollows && (
               <p className="text-sm text-muted">
-                Nothing yet. Pick teams or series on the right.
+                Nothing yet. Pick teams or series in Find teams and series.
               </p>
             )}
             {mine.data && hasFollows && (
-              <ul className="flex flex-col gap-1.5">
-                {followedLeagues.map(({ l, ids }) => (
-                  <li
-                    key={`l${l.id}`}
-                    className="flex items-center gap-3 rounded-xl border border-border bg-field px-3 py-2"
-                  >
-                    <Logo src={l.logo_url} name={l.abbreviation || l.name} />
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-strong">
-                      {l.name}
-                    </span>
-                    <span className="text-xs text-muted">
-                      whole {l.kind === "motorsport" ? "series" : "league"}
-                    </span>
-                    <FollowButton kind="league" id={l.id} ids={ids} />
-                  </li>
-                ))}
-                {mine.data.teams.map((t) => (
-                  <li
-                    key={`t${t.id}`}
-                    className="flex items-center gap-3 rounded-xl border border-border bg-field px-3 py-2"
-                  >
-                    <Logo src={t.logo_url} name={t.abbreviation || t.name} />
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-strong">
-                      {t.name}
-                    </span>
-                    <span className="text-xs text-muted">{t.league_name}</span>
-                    <FollowButton kind="team" id={t.id} />
-                  </li>
-                ))}
-              </ul>
+              <div className="@container">
+                <ul className="grid gap-1.5 @md:grid-cols-2">
+                  {followedLeagues.map(({ l, ids }) => (
+                    <li
+                      key={`l${l.id}`}
+                      className="flex min-w-0 items-center gap-2.5 rounded-xl border border-border bg-field px-2.5 py-1.5"
+                    >
+                      <Logo src={l.logo_url} name={l.abbreviation || l.name} />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-medium text-strong">
+                          {l.name}
+                        </div>
+                        <div className="truncate text-xs text-muted">
+                          whole {l.kind === "motorsport" ? "series" : "league"}
+                        </div>
+                      </div>
+                      <FollowButton
+                        kind="league"
+                        id={l.id}
+                        ids={ids}
+                        label=""
+                      />
+                    </li>
+                  ))}
+                  {mine.data.teams.map((t) => (
+                    <li
+                      key={`t${t.id}`}
+                      className="flex min-w-0 items-center gap-2.5 rounded-xl border border-border bg-field px-2.5 py-1.5"
+                    >
+                      <Logo src={t.logo_url} name={t.abbreviation || t.name} />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-medium text-strong">
+                          {t.name}
+                        </div>
+                        <div className="truncate text-xs text-muted">
+                          {t.league_name}
+                        </div>
+                      </div>
+                      <FollowButton kind="team" id={t.id} label="" />
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
             {mine.data && (
               <div className="mt-4 border-t border-border pt-4">
@@ -139,109 +169,144 @@ export default function TeamsPage() {
             )}
           </Card>
           <RemindersCard />
-          {hasFollows && (
-            <Card
-              title="Coming up"
-              actions={
-                <Link
-                  to="/calendar?mine=1"
-                  className="text-xs text-muted hover:text-fg"
-                >
-                  Calendar
-                </Link>
-              }
-            >
-              <ErrorText error={upcoming.error} />
-              {upcoming.data?.items.length === 0 && (
-                <p className="text-sm text-muted">
-                  Nothing in the next three weeks.
-                </p>
-              )}
-              <div className="-mx-5 -my-2 divide-y divide-border">
-                {upcoming.data?.items.map((e) => (
-                  <EventRow
-                    key={e.id}
-                    e={e}
-                    spoilerFree={spoilerFree}
-                    onOpen={open}
-                    showDay
-                  />
-                ))}
-              </div>
-            </Card>
-          )}
         </div>
 
-        <Card title="Find teams and series">
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
-            Whole leagues and series
-          </h3>
-          <div className="mb-5 flex flex-wrap gap-1.5">
-            {leagueChips.map((g) => (
-              <span
-                key={g.label}
-                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-field py-0.5 pr-0.5 pl-3 text-sm"
-              >
-                {g.label}
-                <FollowButton kind="league" id={g.first} ids={g.ids} label="" />
+        {hasFollows && (
+          <Card
+            className="min-w-0 @[110rem]:col-start-2 @[110rem]:row-start-1"
+            title={
+              <span>
+                Coming up
+                {upcoming.data && (
+                  <span className="ml-2 text-xs font-normal tabular-nums text-muted">
+                    {upcoming.data.items.length}
+                  </span>
+                )}
               </span>
-            ))}
-          </div>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
-            Teams
-          </h3>
-          <div className="mb-3 flex flex-wrap gap-2">
-            <Input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              type="search"
-              placeholder="Team or city…"
-              className="min-w-0 flex-1"
-            />
-            <Select
-              value={leagueId}
-              onChange={(e) =>
-                setLeagueId(e.target.value ? Number(e.target.value) : "")
-              }
-              aria-label="League"
-            >
-              <option value="">All leagues</option>
-              {teamLeagues.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <ErrorText error={teams.error} />
-          {query === "" && leagueId === "" && (
-            <Empty>Type a name or pick a league to list its teams.</Empty>
-          )}
-          {teams.data &&
-            (query !== "" || leagueId !== "") &&
-            teams.data.length === 0 && <Empty>No teams match.</Empty>}
-          {(query !== "" || leagueId !== "") && (
-            <ul className="grid gap-1.5 md:grid-cols-2">
-              {teams.data?.map((t) => (
-                <li
-                  key={t.id}
-                  className="flex items-center gap-2.5 rounded-xl border border-border bg-field px-3 py-2"
-                >
-                  <Logo src={t.logo_url} name={t.abbreviation || t.name} />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium text-strong">
-                      {t.name}
-                    </div>
-                    <div className="truncate text-xs text-muted">
-                      {t.league_name}
-                    </div>
+            }
+            actions={
+              <Link
+                to="/calendar?mine=1"
+                className="text-xs text-muted hover:text-fg"
+              >
+                Calendar
+              </Link>
+            }
+          >
+            <ErrorText error={upcoming.error} />
+            {upcoming.data?.items.length === 0 && (
+              <p className="text-sm text-muted">
+                Nothing in the next three weeks.
+              </p>
+            )}
+            <div className="-mx-5 -my-2 max-h-[70vh] overflow-y-auto">
+              {groupByDay(upcoming.data?.items ?? []).map((g) => (
+                <div key={g.day}>
+                  <div className="sticky top-0 z-10 border-b border-border bg-panel/95 px-5 py-1.5 text-xs font-semibold text-strong backdrop-blur">
+                    {dayLabel(g.day)}
+                    <span className="ml-2 font-normal text-muted">
+                      {localDayStart(g.day).toLocaleDateString(undefined, {
+                        weekday: "short",
+                        month: "short",
+                        day: "numeric",
+                      })}
+                    </span>
                   </div>
-                  <FollowButton kind="team" id={t.id} />
-                </li>
+                  <div className="divide-y divide-border">
+                    {g.events.map((e) => (
+                      <EventRow
+                        key={e.id}
+                        e={e}
+                        spoilerFree={spoilerFree}
+                        onOpen={open}
+                      />
+                    ))}
+                  </div>
+                </div>
               ))}
-            </ul>
-          )}
-        </Card>
+            </div>
+          </Card>
+        )}
+
+        <div
+          className={`min-w-0 @5xl:sticky @5xl:top-4 @5xl:col-start-2 @5xl:row-start-1 ${hasFollows ? "@5xl:row-span-2 @[110rem]:col-start-3 @[110rem]:row-span-1" : ""}`}
+        >
+          <Card title="Find teams and series">
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+              Whole leagues and series
+            </h3>
+            <div className="mb-5 flex flex-wrap gap-1.5">
+              {leagueChips.map((g) => (
+                <span
+                  key={g.label}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-field py-0.5 pr-0.5 pl-3 text-sm"
+                >
+                  {g.label}
+                  <FollowButton
+                    kind="league"
+                    id={g.first}
+                    ids={g.ids}
+                    label=""
+                  />
+                </span>
+              ))}
+            </div>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+              Teams
+            </h3>
+            <div className="mb-3 flex flex-wrap gap-2">
+              <Input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                type="search"
+                placeholder="Team or city…"
+                className="min-w-0 flex-1"
+              />
+              <Select
+                value={leagueId}
+                onChange={(e) =>
+                  setLeagueId(e.target.value ? Number(e.target.value) : "")
+                }
+                aria-label="League"
+              >
+                <option value="">All leagues</option>
+                {teamLeagues.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <ErrorText error={teams.error} />
+            {query === "" && leagueId === "" && (
+              <Empty>Type a name or pick a league to list its teams.</Empty>
+            )}
+            {teams.data &&
+              (query !== "" || leagueId !== "") &&
+              teams.data.length === 0 && <Empty>No teams match.</Empty>}
+            {(query !== "" || leagueId !== "") && (
+              <ul className="grid gap-1.5 md:grid-cols-2">
+                {teams.data?.map((t) => (
+                  <li
+                    key={t.id}
+                    className="flex items-center gap-2.5 rounded-xl border border-border bg-field px-3 py-2"
+                  >
+                    <Logo src={t.logo_url} name={t.abbreviation || t.name} />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium text-strong">
+                        {t.name}
+                      </div>
+                      <div className="truncate text-xs text-muted">
+                        {t.league_name}
+                      </div>
+                    </div>
+                    <FollowButton kind="team" id={t.id} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
       </div>
     </section>
   );

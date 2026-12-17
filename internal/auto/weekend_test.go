@@ -1174,3 +1174,47 @@ func TestCountrySlotListings(t *testing.T) {
 		t.Errorf("issue = %+v", is)
 	}
 }
+
+// Entries remember whether a source still produces them, and Clear finished
+// drops the ones nothing lists without waiting for the grace period.
+func TestIgnoredListedAndClearFinished(t *testing.T) {
+	f := newFixture(t)
+	f.stream(f.provA, "Live", "Sample Sports 1")
+	f.stream(f.provA, "Live", "Sample Sports 2")
+	src := f.source(SourceInput{Name: ptr("Live")})
+	f.run()
+	for _, n := range []string{"Sample Sports 1", "Sample Sports 2"} {
+		_, c := f.findByName(n)
+		if err := f.chans.Delete(f.ctx, c.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.svc.Store.UpdateSource(f.ctx, src.ID, SourceInput{NameExclude: ptr(`sports 1$`)}); err != nil {
+		t.Fatal(err)
+	}
+	f.run()
+	listed := func() map[string]bool {
+		l, err := f.svc.Store.ListIgnored(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]bool{}
+		for _, i := range l {
+			m[i.Name] = i.Listed
+		}
+		return m
+	}
+	if got := listed(); len(got) != 2 || got["Sample Sports 1"] || !got["Sample Sports 2"] {
+		t.Fatalf("listed = %v", got)
+	}
+	if n, err := f.svc.Store.ClearFinishedIgnored(f.ctx); err != nil || n != 1 {
+		t.Fatalf("clear finished = %d, %v", n, err)
+	}
+	if got := listed(); len(got) != 1 || !got["Sample Sports 2"] {
+		t.Fatalf("after clear = %v", got)
+	}
+	f.run()
+	if len(f.channelsByKey()) != 0 {
+		t.Fatalf("deleted channel came back: %v", f.channelsByKey())
+	}
+}

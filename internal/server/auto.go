@@ -277,8 +277,16 @@ func (s *server) handleRestoreAutoIgnored(w http.ResponseWriter, r *http.Request
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	if r.URL.Query().Get("finished") == "true" {
+		if _, err := s.auto.Store.ClearFinishedIgnored(r.Context()); err != nil {
+			s.writeDomainError(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if key == "" {
-		writeError(w, http.StatusBadRequest, "invalid", "key (or all=true) is required")
+		writeError(w, http.StatusBadRequest, "invalid", "key, all=true or finished=true is required")
 		return
 	}
 	if err := s.auto.Store.RestoreIgnored(r.Context(), key); err != nil {

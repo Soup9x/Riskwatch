@@ -439,37 +439,96 @@ function SettingsCard() {
   );
 }
 
+const IGNORED_SHOWN = 10;
+
+/**
+ * IgnoredCard lists deleted automatic channels: a "don't create again"
+ * list. Removing an entry (Restore) brings the channel back, so the only
+ * other action is clearing entries that nothing lists any more (they would
+ * leave by themselves an hour after deletion).
+ */
 function IgnoredCard() {
   const ignored = useAutoIgnored();
   const restore = useRestoreIgnored();
+  const [q, setQ] = useState("");
+  const [all, setAll] = useState(false);
+  const list = ignored.data ?? [];
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matching = words.length
+    ? list.filter((i) => words.every((w) => `${i.name} ${i.key}`.toLowerCase().includes(w)))
+    : list;
+  const shown = all || words.length ? matching : matching.slice(0, IGNORED_SHOWN);
+  const finished = list.filter((i) => !i.listed).length;
   return (
-    <Card title="Deleted automatic channels">
-      <div className="mb-2 flex items-start gap-2">
-        <p className="flex-1 text-xs text-muted">
-          Channels you deleted are not created again. Restore one to let Riskwatch bring it back. An entry leaves this list by
-          itself once nothing produces that channel any more.
-        </p>
-        {(ignored.data?.length ?? 0) > 1 && (
-          <Button variant="ghost" onClick={() => restore.mutate("all")} disabled={restore.isPending}>
-            Restore all
-          </Button>
+    <Card
+      title={
+        <span>
+          Blocked automatic channels
+          {list.length > 0 && <span className="ml-2 text-xs font-normal tabular-nums text-muted">{list.length}</span>}
+        </span>
+      }
+    >
+      <p className="mb-3 text-xs text-muted">
+        Automatic channels you deleted. Riskwatch won't create them again while a source still lists them. Restore one to bring
+        it back. Ones nothing lists any more clear themselves an hour after you deleted them, or right away with{" "}
+        <em>Clear finished</em>.
+      </p>
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        {list.length > IGNORED_SHOWN && (
+          <Input
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Find a blocked channel…"
+            className="min-w-0 flex-1"
+          />
         )}
+        <span className="ml-auto flex gap-1.5">
+          {finished > 0 && (
+            <Button
+              variant="ghost"
+              onClick={() => restore.mutate("finished")}
+              disabled={restore.isPending}
+              title="Remove the entries no source lists any more. Nothing comes back."
+            >
+              Clear finished ({finished})
+            </Button>
+          )}
+          {list.length > 1 && (
+            <Button variant="ghost" onClick={() => restore.mutate("all")} disabled={restore.isPending} title="Every blocked channel comes back on the next run">
+              Restore all
+            </Button>
+          )}
+        </span>
       </div>
       <ErrorText error={ignored.error ?? restore.error} />
-      {ignored.data?.length === 0 && <p className="text-sm text-muted">None.</p>}
+      {list.length === 0 && <p className="text-sm text-muted">None.</p>}
+      {list.length > 0 && matching.length === 0 && <p className="text-sm text-muted">No blocked channel matches.</p>}
       <ul className="flex flex-col divide-y divide-border">
-        {ignored.data?.map((i) => (
+        {shown.map((i) => (
           <li key={i.key} className="flex items-center gap-2 py-1.5 text-sm">
             <span className="min-w-0 flex-1 truncate" title={i.key}>
               {i.name || i.key}
             </span>
-            <span className="text-xs text-muted">{relativeTime(i.created_at)}</span>
+            {i.listed ? (
+              <Badge title="A source still produces this channel; it stays blocked">still listed</Badge>
+            ) : (
+              <Badge tone="ok" title="Nothing lists it any more; it clears itself an hour after deletion">
+                finished
+              </Badge>
+            )}
+            <span className="w-20 text-right text-xs text-muted">{relativeTime(i.created_at)}</span>
             <Button variant="ghost" onClick={() => restore.mutate(i.key)} disabled={restore.isPending}>
               Restore
             </Button>
           </li>
         ))}
       </ul>
+      {!words.length && matching.length > IGNORED_SHOWN && (
+        <button type="button" onClick={() => setAll(!all)} className="mt-2 text-xs text-muted hover:text-fg">
+          {all ? "Show fewer" : `Show all ${matching.length}`}
+        </button>
+      )}
     </Card>
   );
 }
