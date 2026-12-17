@@ -211,6 +211,15 @@ export function isWatchable(e: SportsEvent): boolean {
   return e.channels.length > 0 || e.streams.length > 0;
 }
 
+/**
+ * isWaiting: the game has automatic event channels and every one of them
+ * shows the provider's "waiting for the live signal" screen right now.
+ */
+export function isWaiting(e: SportsEvent): boolean {
+  const ev = e.channels.filter((c) => c.kind === "event");
+  return ev.length > 0 && ev.every((c) => c.waiting);
+}
+
 /** leagueCounts lists leagues by how many events they have, most first (ties by name). */
 export function leagueCounts(events: SportsEvent[]): { label: string; count: number }[] {
   const m = new Map<string, number>();
@@ -436,7 +445,8 @@ const MAJOR_LEAGUES = new Set(["NFL", "NBA", "NHL", "MLB", "NCAAF", "EPL", "UCL"
 
 /**
  * byPopularity ranks live games for Live now: games with a followed team
- * or league first, then the most ways to watch (providers carry more
+ * or league first, then games with a picture (not only the provider's
+ * waiting screen), then the most ways to watch (providers carry more
  * feeds for bigger games), then major leagues, then the earliest start,
  * then by title.
  */
@@ -445,6 +455,7 @@ export function byPopularity(events: SportsEvent[], followed: (e: SportsEvent) =
   return [...events].sort(
     (a, b) =>
       Number(followed(b)) - Number(followed(a)) ||
+      Number(isWaiting(a)) - Number(isWaiting(b)) ||
       waysToWatch(b) - waysToWatch(a) ||
       Number(major(b)) - Number(major(a)) ||
       new Date(a.start_at).getTime() - new Date(b.start_at).getTime() ||

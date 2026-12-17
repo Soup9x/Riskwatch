@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type Mpegts from "mpegts.js";
-import { createCast, stopCast, useTranscode } from "../api/queries";
+import { createCast, stopCast, useMarkWaitingScreen, useTranscode } from "../api/queries";
 import { castError } from "../lib/cast";
 import {
   codecName,
@@ -14,6 +14,7 @@ import {
   type PlayerProblem,
 } from "../lib/player";
 import { isIOS } from "../lib/push";
+import { useUser } from "../lib/user";
 import { Button, Select } from "./ui";
 
 type State =
@@ -506,6 +507,7 @@ function PlayerView({
                 {muted ? "🔇 Muted: click to unmute" : "🔊 Sound on"}
               </button>
             )}
+            {state.kind === "playing" && <WaitingScreenLink channelId={channelId} streamId={streamId} />}
             <span>Live only. Nothing is recorded.</span>
           </span>
         </div>
@@ -530,5 +532,52 @@ function PlayerView({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * WaitingScreenLink lets an admin say the picture is the provider's
+ * "waiting for the live signal" screen: Riskwatch learns it from what the
+ * stream showed in the last few minutes and moves the channel to another
+ * stream. Undo dismisses it again.
+ */
+function WaitingScreenLink({ channelId, streamId }: { channelId: number; streamId?: number }) {
+  const user = useUser();
+  const mark = useMarkWaitingScreen();
+  const [done, setDone] = useState<{ stream: number; pictures: number } | null>(null);
+  if (user.role !== "admin") return null;
+  const target = streamId ? { stream_id: streamId } : { channel_id: channelId };
+  if (done) {
+    return (
+      <span className="flex items-center gap-2">
+        <span className="text-strong">
+          {streamId ? "Marked as a waiting screen." : "Marked as a waiting screen. Switching to another stream if the channel has one."}
+        </span>
+        <button
+          type="button"
+          className="hover:text-strong hover:underline"
+          disabled={mark.isPending}
+          onClick={() => mark.mutate({ stream_id: done.stream, waiting: false }, { onSuccess: () => setDone(null) })}
+        >
+          Undo
+        </button>
+      </span>
+    );
+  }
+  return (
+    <span className="flex items-center gap-2">
+      {mark.error && <span className="text-accent-fg">{mark.error.message}</span>}
+      <button
+        type="button"
+        className="hover:text-strong hover:underline"
+        disabled={mark.isPending}
+        title="The provider's “temporarily unavailable / waiting for the live signal” picture? Riskwatch learns it and plays another stream instead."
+        onClick={() =>
+          mark.mutate({ ...target, waiting: true }, { onSuccess: (r) => setDone({ stream: r.stream_id, pictures: r.pictures }) })
+        }
+      >
+        Waiting screen?
+      </button>
+    </span>
   );
 }

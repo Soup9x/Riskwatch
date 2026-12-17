@@ -49,6 +49,7 @@ function chan(id: number, over: Partial<WatchChannel> = {}): WatchChannel {
     programme: "",
     active_from: null,
     active_until: null,
+    waiting: false,
     ...over,
   };
 }

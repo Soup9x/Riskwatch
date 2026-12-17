@@ -56,6 +56,15 @@ func TestOrder(t *testing.T) {
 	if got := Order(OrderHealth, items); !reflect.DeepEqual(got, []int{3, 4, 0, 1, 2}) {
 		t.Errorf("Order with wrong = %v", got)
 	}
+	// A stream on the provider's waiting screen goes after live ones, before
+	// the wrong game; in manual mode too.
+	items[0].Waiting = true
+	if got := Order(OrderHealth, items); !reflect.DeepEqual(got, []int{3, 4, 1, 0, 2}) {
+		t.Errorf("Order with waiting = %v", got)
+	}
+	if got := Order(OrderManual, items); !reflect.DeepEqual(got, []int{3, 1, 4, 0, 2}) {
+		t.Errorf("Order(manual) with waiting = %v", got)
+	}
 }
 
 func TestOrderPicture(t *testing.T) {

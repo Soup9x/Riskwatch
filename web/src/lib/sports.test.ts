@@ -13,6 +13,7 @@ import {
   groupByLeague,
   homeSections,
   hourBuckets,
+  isWaiting,
   isWatchable,
   leagueCounts,
   isFollowed,
@@ -265,5 +266,17 @@ describe("Live now ranking", () => {
       ev({ id: 5, name: "Early", league_abbreviation: "NCAAM", source: "provider", start_at: "2026-12-15T23:00:00Z" }),
     ];
     expect(byPopularity(list, (e) => e.id === 4).map((e) => e.id)).toEqual([4, 3, 2, 5, 1]);
+  });
+  it("puts games showing only the provider's waiting screen after games with a picture", () => {
+    const waiting = ch(3).map((c) => ({ ...c, waiting: true }));
+    const mixed = ch(2).map((c, i) => ({ ...c, waiting: i === 0 }));
+    const slate = ev({ id: 1, name: "Slate", channels: waiting });
+    const half = ev({ id: 2, name: "Half", channels: mixed });
+    const guide = ev({ id: 3, name: "Guide", channels: ch(1).map((c) => ({ ...c, kind: "guide" as const, waiting: false })) });
+    expect(isWaiting(slate)).toBe(true);
+    expect(isWaiting(half)).toBe(false);
+    expect(isWaiting(guide)).toBe(false);
+    expect(isWaiting(ev({ id: 4 }))).toBe(false);
+    expect(byPopularity([slate, half]).map((e) => e.id)).toEqual([2, 1]);
   });
 });

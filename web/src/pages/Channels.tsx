@@ -748,6 +748,14 @@ function ChannelEditor({ channel, groups, onClose, onCreated }: { channel: Chann
                     </span>
                     <QualityBadge quality={s.quality} />
                     <CheckBadge check={s.check} />
+                    {s.waiting && (
+                      <Badge
+                        tone="warn"
+                        title="It shows the provider's “waiting for the live signal” screen right now. New viewers try it after streams that show a picture."
+                      >
+                        waiting screen
+                      </Badge>
+                    )}
                   </div>
                   <div className="truncate text-xs text-muted">
                     {s.provider_name} · {s.group_title || "no group"}

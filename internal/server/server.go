@@ -26,6 +26,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/quality"
 	"github.com/Soup9x/Riskwatch/internal/redzone"
+	"github.com/Soup9x/Riskwatch/internal/slate"
 	"github.com/Soup9x/Riskwatch/internal/sports"
 	"github.com/Soup9x/Riskwatch/internal/stream"
 	"github.com/Soup9x/Riskwatch/internal/transcode"
@@ -67,6 +68,9 @@ type Options struct {
 	// Pictures holds streams' measured pictures (1080p60, ...). Nil leaves
 	// them out of the stream health list.
 	Pictures *quality.Store
+	// Slates learns providers' waiting screens. Nil makes /waiting-screens
+	// answer 503.
+	Slates *slate.Store
 	// Activity keeps the streaming log and spots shared accounts. Nil makes
 	// the streaming log answer 503.
 	Activity *activity.Store
@@ -108,6 +112,7 @@ type server struct {
 	checker        *verify.Checker
 	redzone        *redzone.Service
 	pictures       *quality.Store
+	slates         *slate.Store
 	activity       *activity.Store
 	events         *events.Bus
 	notify         *notify.Service
@@ -145,7 +150,7 @@ func New(opts Options) http.Handler {
 		now = time.Now
 	}
 	s := &server{log: opts.Logger, db: opts.DB, providers: opts.Providers, channels: opts.Channels, epg: opts.EPG,
-		auth: opts.Auth, streams: opts.Streams, health: opts.Health, checks: opts.Checks, checker: opts.Checker, redzone: opts.RedZone, pictures: opts.Pictures, activity: opts.Activity, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, auto: opts.Auto, updater: opts.Updater, baseURL: opts.BaseURL, castURL: opts.CastURL, trustedProxies: opts.TrustedProxies,
+		auth: opts.Auth, streams: opts.Streams, health: opts.Health, checks: opts.Checks, checker: opts.Checker, redzone: opts.RedZone, pictures: opts.Pictures, slates: opts.Slates, activity: opts.Activity, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, auto: opts.Auto, updater: opts.Updater, baseURL: opts.BaseURL, castURL: opts.CastURL, trustedProxies: opts.TrustedProxies,
 		started: now(), now: now}
 	s.loginLimit, s.tokenLimit = newLimiters(now)
 	// A TV starts a pairing, and again each time a code expires; a
@@ -263,6 +268,10 @@ func (s *server) routesV1(r chi.Router) {
 					r.Patch("/stream-checks/settings", s.handleUpdateStreamCheckSettings)
 					r.Post("/stream-checks/{id}/recheck", s.handleRecheckStream)
 					r.Put("/stream-checks/{id}/ignored", s.handleSetStreamCheckIgnored)
+					r.Get("/waiting-screens", s.handleListWaitingScreens)
+					r.Post("/waiting-screens/mark", s.handleMarkWaitingScreen)
+					r.Delete("/waiting-screens/{id}", s.handleDeleteWaitingScreen)
+					r.Put("/waiting-screens/{id}/ignored", s.handleSetWaitingScreenIgnored)
 				})
 				r.Get("/search", s.handleSearch)
 

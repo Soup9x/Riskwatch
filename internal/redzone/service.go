@@ -396,8 +396,12 @@ func (s *Service) candidates(ctx context.Context, cfg Config, now time.Time) ([]
 	cq := `SELECT ca.event_id, ca.channel_id FROM channel_auto ca JOIN channels c ON c.id = ca.channel_id
 		WHERE ca.event_id IN (` + ph + `) AND c.enabled = ?
 		AND EXISTS (SELECT 1 FROM channel_streams cs JOIN streams st ON st.id = cs.stream_id JOIN providers p ON p.id = st.provider_id
-			WHERE cs.channel_id = c.id AND st.removed_at IS NULL AND p.enabled = ?)`
-	cargs := append(append([]any{}, a...), true, true)
+			LEFT JOIN stream_slate ss ON ss.stream_id = st.id
+			WHERE cs.channel_id = c.id AND st.removed_at IS NULL AND p.enabled = ?
+			AND (ss.waiting_until IS NULL OR ss.waiting_until <= ?))`
+	// A channel whose every stream shows the provider's waiting screen
+	// (package slate) has nothing to look in on yet.
+	cargs := append(append([]any{}, a...), true, true, now.UTC())
 	if len(cfg.SourceIDs) > 0 {
 		sph, sa := placeholders(cfg.SourceIDs)
 		cq += ` AND ca.source_id IN (` + sph + `)`
