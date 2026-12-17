@@ -52,7 +52,7 @@ var (
 	// three-letter timing code). They are onboard feeds, never channels.
 	// Slate names providers give idle event slots: "Offline", "No Event
 	// Scheduled", "Off Air", "Coming Soon".
-	slateRe = regexp.MustCompile(`(?i)^\s*(?:offline|off[\s-]*air|no\s+(?:live\s+)?(?:events?|games?|stream|signal)(?:\s+(?:scheduled|today|on|now|available))*|coming\s+soon|tba|tbd|not\s+(?:live|started)|event\s+(?:not\s+started|ended)|stand\s*by|channel\s+(?:offline|unavailable))\s*$`)
+	slateRe = regexp.MustCompile(`(?i)^\s*(?:offline|off[\s-]*air|(?:no|nothing)\s+scheduled(?:\s+(?:events?|games?|today))?|no\s+(?:live\s+)?(?:events?|games?|stream|signal)(?:\s+(?:scheduled|today|on|now|available))*|coming\s+soon|tba|tbd|not\s+(?:live|started)|event\s+(?:not\s+started|ended)|stand\s*by|channel\s+(?:offline|unavailable))\s*$`)
 	// Local stations carrying a team's games:
 	// "NFL Teams: CBS Hawks Owls (WABC) Sample City ST" -> network, team
 	// nicknames, call sign, market.
@@ -66,8 +66,10 @@ func classify(raw string, p sports.ParsedName) Kind {
 		return KindPlaceholder
 	}
 	camera := cameraRe.MatchString(raw) || driverInfoRe.MatchString(raw)
+	// A team series' numbered slot ("NBA 2: ...") lists games, even when
+	// the name has no time and no "vs".
 	eventish := p.Title != "" && (p.Start != nil || (p.Home != "" && p.Away != "") ||
-		(p.Meeting != "" && p.Session != sports.SessionNone))
+		(p.Meeting != "" && p.Session != sports.SessionNone) || p.Slotted)
 	switch {
 	case eventish && (camera || !isMainFeed(p)):
 		return KindAlternate

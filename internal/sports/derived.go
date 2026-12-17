@@ -67,6 +67,12 @@ func (d *Derived) Fetch(ctx context.Context, l League, from, to time.Time) (Sche
 			sch.Skipped++
 			continue
 		}
+		// A listing left up from an older game ("(11.21 1:00 PM ET)" in
+		// December) or dated past the window isn't this schedule's.
+		if p.Start.Before(from.Add(-12*time.Hour)) || p.Start.After(to) {
+			sch.Skipped++
+			continue
+		}
 		ev, key := derivedEvent(p, loc)
 		link := EventStreamData{StreamID: id, Feed: p.Feed}
 		if i, ok := byKey[key]; ok {

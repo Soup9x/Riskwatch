@@ -37,6 +37,10 @@ type ParsedName struct {
 	// TimeOnly means the name had a time of day but no date ("1pm A At B"):
 	// Start is the next such time, but the game may be days later.
 	TimeOnly bool `json:"time_only"`
+	// Slotted means a numbered slot of a team sport's series ("NBA 2:",
+	// "NFL 05 |") carries the name: whatever follows is a game listing,
+	// never a linear channel, even with no time or "vs" in it.
+	Slotted bool `json:"-"`
 }
 
 // ClockStart is the start a time-only listing seen at ref means: listed
@@ -99,6 +103,9 @@ var (
 	leadNumRe   = regexp.MustCompile(`^\d{1,5}\s+`)
 	// A numbered slot prefix: "NBA 01:", "F1 07:", "EPL 12 -".
 	slotRe = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+&' ]{0,24}?)\s+\d{2,3}\s*(?::|-|\||$)\s*`)
+	// "NBA 5: ...": a one-digit slot, only when the prefix names a series
+	// ("Sky Sports 1: Golf" stays a channel name).
+	shortSlotRe = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+&' ]{0,24}?)\s+\d\s*:\s*`)
 	// The same slot at the end: "Reds vs Blues @ Dec 12 6:30 PM :MLS 02".
 	tailSlotRe = regexp.MustCompile(`(?:^|\s+):\s*([A-Za-z][A-Za-z0-9+&']{0,11})\s+\d{1,3}\s*$`)
 	vsRe       = regexp.MustCompile(`(?i)\s+(?:vs\.?|v\.?|x)\s+`)
@@ -283,6 +290,9 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		clock, feed := "", ""
 		if last := strings.TrimSpace(parts[len(parts)-1]); clockSegRe.MatchString(last) {
 			clock, parts = last, parts[:len(parts)-1]
+		} else if when, ok := dateClockSeg(last, loc, ref); ok {
+			// "| Wed 16th Dec 7:00PM ET": a day and a clock.
+			clock, parts = when, parts[:len(parts)-1]
 		}
 		if n := len(parts); n >= 2 && feedSegRe.MatchString(strings.TrimSpace(parts[n-1])) {
 			feed, parts = strings.TrimSpace(parts[n-1]), parts[:n-1]
@@ -359,6 +369,11 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		hints = append(hints, slot)
 		s = s[len(m[0]):]
 	}
+	if m := shortSlotRe.FindStringSubmatch(s); m != nil && slot == "" && seriesOf(m[1]) != nil {
+		slot = strings.TrimSpace(m[1])
+		hints = append(hints, slot)
+		s = s[len(m[0]):]
+	}
 	s = strings.TrimSpace(leadNumRe.ReplaceAllString(s, ""))
 
 	if pendingDate != "" {
@@ -407,6 +422,9 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 	} else if slot != "" {
 		p.Series = strings.ToUpper(slot)
 	}
+	if sd := seriesOf(slot); sd != nil && !sd.motorsport {
+		p.Slotted = true
+	}
 	if p.Title == "" {
 		return p
 	}
@@ -442,6 +460,31 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		p.Home, p.Away = "", ""
 	}
 	return p
+}
+
+// seriesOf returns the series a slot prefix names, if any.
+func seriesOf(s string) *seriesDef {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	for i := range seriesDefs {
+		if seriesDefs[i].re.MatchString(s) {
+			return &seriesDefs[i]
+		}
+	}
+	return nil
+}
+
+// dateClockSeg reads a name segment that is only a day and a clock ("Wed
+// 16th Dec 7:00PM ET", "Dec 16 7:00 PM"), returning it without the weekday.
+func dateClockSeg(seg string, loc *time.Location, ref time.Time) (string, bool) {
+	when := strings.TrimSpace(spaces.ReplaceAllString(weekdayRe.ReplaceAllString(seg, " "), " "))
+	var probe ParsedName
+	rest := probe.parseClock(when, loc, ref)
+	if probe.Start == nil || probe.TimeOnly || strings.Trim(rest, " ,-") != "" {
+		return "", false
+	}
+	return when, true
 }
 
 // isMonthDay says whether s is just a month-name date: "DEC 12", "12 Dec".

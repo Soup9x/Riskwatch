@@ -1124,3 +1124,53 @@ func TestStaleUndatedListingsByNameAge(t *testing.T) {
 		}
 	}
 }
+
+// Country-prefixed slots with the day after a bar ("USA | NBA 01ⓧ: A at B |
+// Wed 16th Dec 7:00PM ET"), their slates, one-digit slots and slot titles
+// that name two teams without "vs".
+func TestCountrySlotListings(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 16, 23, 0, 0, 0, time.UTC) // Dec 16, 6 PM ET
+	nba := f.league("espn", "NBA", "NBA", "basketball", "team")
+	wiz := f.team(nba, "Sample Wizards", "Wizards", "SWZ", "Sample")
+	celts := f.team(nba, "Other Celtics", "Celtics", "OCE", "Other")
+	lakers := f.team(nba, "Sample Lakers", "Lakers", "SLK", "Sample")
+	wolves := f.team(nba, "Other Timberwolves", "Timberwolves", "OTW", "Other")
+	hawks := f.team(nba, "Third Warriors", "Warriors", "TWA", "Third")
+	owls := f.team(nba, "Fourth Owls", "Owls", "FOW", "Fourth")
+	g1 := f.event(nba, "n1", "Sample Wizards at Other Celtics", time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, celts, wiz)
+	g2 := f.event(nba, "n2", "Sample Lakers at Other Timberwolves", time.Date(2026, 12, 17, 2, 30, 0, 0, time.UTC),
+		"", sports.SessionNone, wolves, lakers)
+	f.event(nba, "n3", "Third Warriors at Fourth Owls", time.Date(2026, 12, 17, 1, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, owls, hawks)
+
+	f.stream(f.provA, "NBA", "USA | NBA 01ⓧ: Sample Wizards at Other Celtics | Wed 16th Dec 7:00PM ET")
+	f.stream(f.provA, "NBA", "USA | NBA 13ⓧ: Sample Lakers at Other Timberwolves | Wed 16th Dec 9:30PM ET")
+	f.stream(f.provA, "NBA", "USA | NBA 15ⓧ: No Scheduled Event")
+	f.stream(f.provA, "NBA", "NBA 5: No Games Scheduled")
+	f.stream(f.provA, "NBA", "NBA 4: Lakers Timberwolves")
+	typo := f.stream(f.provA, "NBA", "NBA 2: worriors owls")
+	f.source(SourceInput{Name: ptr("NBA"), RegularChannels: ptr(true)})
+	res := f.run()
+
+	got := f.channelsByKey()
+	if c := got["e:"+itoa(g1)]; len(c.streams) != 1 {
+		t.Errorf("Wizards game channel = %+v", c)
+	}
+	if c := got["e:"+itoa(g2)]; len(c.streams) != 2 {
+		t.Errorf("Lakers game channel = %+v (want the dated listing and the one without vs)", c)
+	}
+	if len(got) != 2 || res.Placeholders != 2 {
+		t.Fatalf("res = %+v channels = %v", res, got)
+	}
+	// The misspelt listing isn't linked, but Fix suggests its game.
+	issues, sum, err := f.svc.Store.ListIssues(f.ctx, "", false)
+	if err != nil || sum.Total != 1 {
+		t.Fatalf("issues = %+v %v", issues, err)
+	}
+	if is := issues[0]; is.Kind != IssueUnmatched || is.StreamID == nil || *is.StreamID != typo ||
+		!strings.Contains(is.Message, "closest: Third Warriors at Fourth Owls") {
+		t.Errorf("issue = %+v", is)
+	}
+}
