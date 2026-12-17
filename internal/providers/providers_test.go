@@ -390,3 +390,61 @@ func TestCheckKey(t *testing.T) {
 		t.Errorf("changed key err = %v", err)
 	}
 }
+
+// name_since records when a stream got its current name: set on insert,
+// moved by a rename or a revival, kept by other changes.
+func TestStreamNameSince(t *testing.T) {
+	conn := testDB(t)
+	box, err := secrets.New("test-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	s := NewService(Options{DB: conn, Box: box, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Now: func() time.Time { return now }})
+	t.Cleanup(s.Close)
+	ctx := context.Background()
+	pl := &playlist{}
+	srv := httptest.NewServer(pl)
+	defer srv.Close()
+	p, err := s.Store.Create(ctx, Input{Name: ptr("Test M3U"), Kind: ptr(KindM3UURL), URL: ptr(srv.URL + "/get.php")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	since := func(name string) time.Time {
+		t.Helper()
+		var v sql.NullTime
+		if err := conn.QueryRow(`SELECT name_since FROM streams WHERE name = ?`, name).Scan(&v); err != nil || !v.Valid {
+			t.Fatalf("name_since of %q: %v %v", name, v, err)
+		}
+		return v.Time.UTC()
+	}
+	refresh := func(body string) {
+		t.Helper()
+		pl.set(200, body)
+		if _, err := s.RefreshNow(ctx, p.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t0 := now
+	refresh(m3uOf("Slot 1: A vs B 3:00 PM", "Slot 2: C vs D 5:00 PM"))
+	if got := since("Slot 1: A vs B 3:00 PM"); !got.Equal(t0) {
+		t.Errorf("inserted: name_since = %v, want %v", got, t0)
+	}
+	// A rename moves it; a stream whose only change is its logo keeps it.
+	now = now.Add(24 * time.Hour)
+	body := m3uOf("Slot 1: E vs F 1:00 PM", "Slot 2: C vs D 5:00 PM")
+	body = strings.Replace(body, `tvg-id="slot 2: c vs d 5:00 pm.test"`, `tvg-id="slot 2: c vs d 5:00 pm.test" tvg-logo="http://logo.example.test/x.png"`, 1)
+	refresh(body)
+	if got := since("Slot 1: E vs F 1:00 PM"); !got.Equal(now) {
+		t.Errorf("renamed: name_since = %v, want %v", got, now)
+	}
+	var logo string
+	_ = conn.QueryRow(`SELECT tvg_logo FROM streams WHERE name = 'Slot 2: C vs D 5:00 PM'`).Scan(&logo)
+	if logo == "" {
+		t.Fatal("logo change not applied")
+	}
+	if got := since("Slot 2: C vs D 5:00 PM"); !got.Equal(t0) {
+		t.Errorf("logo change: name_since = %v, want %v", got, t0)
+	}
+}

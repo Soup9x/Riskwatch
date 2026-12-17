@@ -1044,3 +1044,83 @@ func TestDerivedMergeAcrossBrands(t *testing.T) {
 		t.Errorf("press conference lasts %v, want 1h", d)
 	}
 }
+
+// A group still holding last week's cup games under time-only names
+// ("UEFA 03: A vs B 12:45 PM"): the schedule had those teams at that time
+// of day days ago, so they are old listings, not today's games. The
+// listings name no series, so any scheduled team game counts.
+func TestStaleUndatedListingsFromLastWeek(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 17, 1, 14, 0, 0, time.UTC) // Dec 16, 8:14 PM ET
+	uel := f.league("espn", "UEL", "UEFA Sample League", "soccer", "team")
+	alpha := f.team(uel, "Alphasample FC", "Alphasample", "ALS", "Alphasample")
+	beta := f.team(uel, "Betasample", "Betasample", "BTS", "Betasample")
+	gamma := f.team(uel, "Gammasample United", "Gammasample", "GMS", "Gammasample")
+	delta := f.team(uel, "Deltasample City", "Deltasample", "DLS", "Deltasample")
+	// Last Thursday: 12:45 PM and 3:00 PM ET.
+	f.event(uel, "u1", "Betasample at Alphasample FC", time.Date(2026, 12, 10, 17, 45, 0, 0, time.UTC),
+		"", sports.SessionNone, alpha, beta)
+	f.event(uel, "u2", "Deltasample City at Gammasample United", time.Date(2026, 12, 10, 20, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, gamma, delta)
+
+	f.stream(f.provA, "UEFA Championship", "UEFA 03: Alphasample vs Betasample 12:45 PM")
+	f.stream(f.provA, "UEFA Championship", "UEFA 04: Gammasample United vs Deltasample City 3:00 PM ET")
+	// Teams the schedule doesn't know, tonight: still a name-only channel.
+	f.stream(f.provA, "UEFA Championship", "UEFA 05: Epsilonsample vs Zetasample 9:00 PM ET")
+	f.source(SourceInput{Name: ptr("UEFA")})
+	f.run()
+	if issues, sum, _ := f.svc.Store.ListIssues(f.ctx, "", false); sum.Total != 0 {
+		t.Errorf("issues = %+v", issues)
+	}
+	var names []string
+	for k, c := range f.channelsByKey() {
+		if strings.HasPrefix(k, "p:") {
+			names = append(names, c.name)
+		}
+	}
+	if len(names) != 1 || !strings.Contains(names[0], "Epsilonsample") {
+		t.Errorf("name-only channels = %q, want only tonight's unknown game", names)
+	}
+}
+
+// Without any schedule, a time-only listing's age tells: a stream named
+// days ago (or last night, for a 1 PM game) means that day's game, not
+// today's. Streams whose naming time is unknown keep the old reading.
+func TestStaleUndatedListingsByNameAge(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 17, 1, 14, 0, 0, time.UTC) // Dec 16, 8:14 PM ET
+	named := func(name string, at time.Time) {
+		id := f.stream(f.provA, "Soccer", name)
+		f.exec(`UPDATE streams SET name_since = ? WHERE id = ?`, at, id)
+	}
+	named("SOC 01: Etasample vs Thetasample 3:00 PM ET", time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC))
+	// Named last night for a 1 PM game: today's 1 PM, over by now.
+	named("SOC 02: Iotasample vs Kappasample 1:00 PM ET", time.Date(2026, 12, 16, 2, 0, 0, 0, time.UTC))
+	// Named this afternoon for tonight.
+	named("SOC 03: Lambdasample vs Musample 9:00 PM ET", time.Date(2026, 12, 16, 20, 0, 0, 0, time.UTC))
+	// Named this morning for the 7:30 PM game on now.
+	named("SOC 04: Nusample vs Xisample 7:30 PM ET", time.Date(2026, 12, 16, 15, 0, 0, 0, time.UTC))
+	// Unknown age (named before name_since existed).
+	f.stream(f.provA, "Soccer", "SOC 05: Omicronsample vs Pisample 10:00 PM ET")
+	f.source(SourceInput{Name: ptr("Soccer")})
+	f.run()
+	var names []string
+	for k, c := range f.channelsByKey() {
+		if strings.HasPrefix(k, "p:") {
+			names = append(names, c.name)
+		}
+	}
+	all := strings.Join(names, " | ")
+	for _, team := range []string{"Lambdasample", "Nusample", "Omicronsample"} {
+		if !strings.Contains(all, team) {
+			t.Errorf("no channel for the current %s listing; have %q", team, names)
+		}
+	}
+	for _, c := range f.channelsByKey() {
+		for _, team := range []string{"Etasample", "Iotasample"} {
+			if strings.Contains(c.name, team) {
+				t.Errorf("channel for an old listing: %q", c.name)
+			}
+		}
+	}
+}

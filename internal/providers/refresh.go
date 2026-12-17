@@ -448,14 +448,15 @@ func (s *Service) apply(ctx context.Context, providerID int64, items []incoming,
 
 	now := s.now().UTC()
 	ins, err := tx.PrepareContext(ctx, `INSERT INTO streams
-		(provider_id, stream_key, remote_id, name, group_title, tvg_id, tvg_name, tvg_logo, tvg_chno, url_enc, fingerprint, first_seen_at, last_seen_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		(provider_id, stream_key, remote_id, name, group_title, tvg_id, tvg_name, tvg_logo, tvg_chno, url_enc, fingerprint, first_seen_at, last_seen_at, name_since)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = ins.Close() }()
 	upd, err := tx.PrepareContext(ctx, `UPDATE streams SET remote_id = ?, name = ?, group_title = ?, tvg_id = ?, tvg_name = ?,
-		tvg_logo = ?, tvg_chno = ?, url_enc = ?, fingerprint = ?, removed_at = NULL WHERE id = ?`)
+		tvg_logo = ?, tvg_chno = ?, url_enc = ?, fingerprint = ?, removed_at = NULL,
+		name_since = CASE WHEN ? THEN ? ELSE name_since END WHERE id = ?`)
 	if err != nil {
 		return err
 	}
@@ -479,11 +480,14 @@ func (s *Service) apply(ctx context.Context, providerID int64, items []incoming,
 		switch {
 		case !ok:
 			_, err = ins.ExecContext(ctx, providerID, it.Key, it.RemoteID, it.Name, it.Group, it.TvgID, it.TvgName,
-				it.Logo, it.Chno, urlEnc, fp, now, now)
+				it.Logo, it.Chno, urlEnc, fp, now, now, now)
 			rec.Added++
 			sample.Added = appendSample(sample.Added, it.Name)
 		default:
-			_, err = upd.ExecContext(ctx, it.RemoteID, it.Name, it.Group, it.TvgID, it.TvgName, it.Logo, it.Chno, urlEnc, fp, e.id)
+			// A new name (or a revived stream) is a new listing.
+			renamed := e.removed || e.name != it.Name
+			_, err = upd.ExecContext(ctx, it.RemoteID, it.Name, it.Group, it.TvgID, it.TvgName, it.Logo, it.Chno, urlEnc, fp,
+				renamed, now, e.id)
 			if e.removed {
 				rec.Added++
 				sample.Added = appendSample(sample.Added, it.Name)

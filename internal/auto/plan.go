@@ -23,18 +23,20 @@ type item struct {
 	Group      string
 	TvgID      string
 	Logo       string
-	src        *Source
-	loc        *time.Location
-	p          sports.ParsedName
-	kind       Kind
-	match      *Match
-	manual     bool
-	ignored    bool
-	alternate  bool
-	feed       string
-	target     *target
-	note       string
-	best       []Match
+	// nameSince: when the stream got its current name (nil: unknown).
+	nameSince *time.Time
+	src       *Source
+	loc       *time.Location
+	p         sports.ParsedName
+	kind      Kind
+	match     *Match
+	manual    bool
+	ignored   bool
+	alternate bool
+	feed      string
+	target    *target
+	note      string
+	best      []Match
 	// backup: a stream no source claims, added to a regular channel as a
 	// backup because it is the same channel (see addBackups).
 	backup bool
@@ -160,7 +162,7 @@ func loadItems(ctx context.Context, db *sql.DB, sources []*Source) ([]*item, err
 	for i, s := range sources {
 		comp[i] = compileSource(s)
 	}
-	rows, err := db.QueryContext(ctx, `SELECT s.id, s.provider_id, s.name, s.group_title, s.tvg_id, s.tvg_logo
+	rows, err := db.QueryContext(ctx, `SELECT s.id, s.provider_id, s.name, s.group_title, s.tvg_id, s.tvg_logo, s.name_since
 		FROM streams s JOIN providers p ON p.id = s.provider_id
 		WHERE s.removed_at IS NULL AND p.enabled = ? ORDER BY s.provider_id, s.id`, true)
 	if err != nil {
@@ -170,8 +172,13 @@ func loadItems(ctx context.Context, db *sql.DB, sources []*Source) ([]*item, err
 	var out []*item
 	for rows.Next() {
 		it := &item{}
-		if err := rows.Scan(&it.ID, &it.ProviderID, &it.Name, &it.Group, &it.TvgID, &it.Logo); err != nil {
+		var since sql.NullTime
+		if err := rows.Scan(&it.ID, &it.ProviderID, &it.Name, &it.Group, &it.TvgID, &it.Logo, &since); err != nil {
 			return nil, err
+		}
+		if since.Valid {
+			t := since.Time.UTC()
+			it.nameSince = &t
 		}
 		for _, c := range comp {
 			if c.matches(it.ProviderID, it.Group, it.Name) {
@@ -502,7 +509,8 @@ func (pl *plan) unmatched(it *item) {
 	// A time-only listing left up after its game ("A @ B | 8:00 PM ET" the
 	// morning after) is stale too.
 	past := pl.matcher.pastGame(it.p)
-	if past != nil {
+	listed := staleListing(it)
+	if past != nil || listed != nil {
 		recent = false
 	}
 	if pl.matcher.scheduled[it.p.Series] && recent && !it.alternate && !show {
@@ -523,7 +531,28 @@ func (pl *plan) unmatched(it *item) {
 			past.Start.In(it.loc).Format("Jan 2 3:04 PM"))
 		return
 	}
+	if listed != nil {
+		it.note = fmt.Sprintf("time-only listing named %s, so for %s; no channel",
+			it.nameSince.In(it.loc).Format("Jan 2 3:04 PM"), listed.In(it.loc).Format("Jan 2 3:04 PM"))
+		return
+	}
 	pl.addDerivedTarget(it)
+}
+
+// staleListing returns the start a time-only listing meant when the stream
+// got its name, if that is an earlier day than the one the name reads as
+// now: "A vs B 3:00 PM" named last Thursday is last Thursday's game, not
+// today's. Nil when the start isn't time-only or the name's age is unknown.
+func staleListing(it *item) *time.Time {
+	if !it.p.TimeOnly || it.p.Start == nil || it.nameSince == nil {
+		return nil
+	}
+	local := it.p.Start.In(it.loc)
+	listed := sports.ClockStart(local.Hour(), local.Minute(), it.loc, *it.nameSince)
+	if !listed.Before(it.p.Start.Add(-timeOnlyBack)) {
+		return nil
+	}
+	return &listed
 }
 
 // fromGuide reads the stream's guide programme around now and matches it.
