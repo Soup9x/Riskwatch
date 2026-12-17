@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codecName, codecProblem, fallbackPreset, statusProblem, streamWatchURL, watchURL } from "./player";
+import { codecName, codecProblem, fallbackPreset, statusProblem, streamWatchURL, watchURL, prefersNativeHls, sameOriginPath } from "./player";
 
 describe("watchURL", () => {
   it("is absolute and same-origin", () => {
@@ -56,5 +56,17 @@ describe("fallbackPreset", () => {
   });
   it("adds the preset to the watch URL", () => {
     expect(watchURL(7, "https://tv.test/", "browser")).toBe("https://tv.test/api/v1/channels/7/watch?preset=browser");
+  });
+});
+
+describe("native HLS on iPhone and iPad", () => {
+  it("uses Safari's player for a single tile only", () => {
+    expect(prefersNativeHls({ ios: true, canPlayHls: true }, false)).toBe(true);
+    expect(prefersNativeHls({ ios: true, canPlayHls: true }, true)).toBe(false);
+    expect(prefersNativeHls({ ios: false, canPlayHls: true }, false)).toBe(false);
+    expect(prefersNativeHls({ ios: true, canPlayHls: false }, false)).toBe(false);
+  });
+  it("plays cast URLs from the page's own address", () => {
+    expect(sameOriginPath("http://192.168.1.20:9191/cast/abc/live.m3u8")).toBe("/cast/abc/live.m3u8");
   });
 });

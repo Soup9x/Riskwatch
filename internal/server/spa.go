@@ -25,8 +25,16 @@ func spaHandler(ui fs.FS) http.HandlerFunc {
 
 		if ui != nil && name != "" && name != "index.html" {
 			if st, err := fs.Stat(ui, name); err == nil && !st.IsDir() {
-				if strings.HasPrefix(name, "assets/") {
+				switch {
+				case strings.HasPrefix(name, "assets/"):
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				default:
+					// The service worker and web app manifest must be
+					// rechecked, or an update never reaches installed apps.
+					w.Header().Set("Cache-Control", "no-cache")
+				}
+				if path.Ext(name) == ".webmanifest" {
+					w.Header().Set("Content-Type", "application/manifest+json")
 				}
 				http.ServeFileFS(w, r, ui, name) //nolint:gosec // name is path.Clean-ed and fs.FS rejects ".." segments
 				return

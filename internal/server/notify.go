@@ -32,6 +32,18 @@ func (s *server) routesNotify(r chi.Router) {
 func (s *server) routesMyNotify(r chi.Router) {
 	s.routesDests(r, "/me/notifications/destinations", s.myDests)
 	r.Get("/me/notifications/shared", s.handleListOfferedDests)
+	r.Get("/notifications/push-key", s.handlePushKey)
+}
+
+// PushKey is the key browsers subscribe to Web Push with.
+type PushKey struct {
+	// PublicKey is the VAPID application server key (base64url), or "" when
+	// push is off because RISKWATCH_SECRET_KEY isn't set.
+	PublicKey string `json:"public_key"`
+}
+
+func (s *server) handlePushKey(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, PushKey{PublicKey: s.notify.PushKey()})
 }
 
 func (s *server) sharedDests(*http.Request) *notify.Store { return s.notify.Store }

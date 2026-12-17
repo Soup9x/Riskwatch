@@ -19,6 +19,7 @@ import (
 
 	"github.com/Soup9x/Riskwatch/internal/events"
 	"github.com/Soup9x/Riskwatch/internal/secrets"
+	"github.com/Soup9x/Riskwatch/internal/webpush"
 )
 
 // Options configure a Service.
@@ -29,6 +30,9 @@ type Options struct {
 	Now    func() time.Time
 	// Client overrides the HTTP client (tests).
 	Client *http.Client
+	// PushSubject is the contact URL sent to push services with Web Push
+	// messages (VAPID "sub"). Default: the project's page.
+	PushSubject string
 	// RetryDelay is the wait before the one retry of a failed send when the
 	// service gave no Retry-After. Default 5 s.
 	RetryDelay time.Duration
@@ -42,6 +46,8 @@ type Service struct {
 	now    func() time.Time
 	client *http.Client
 	retry  time.Duration
+	// push signs Web Push messages; nil without RISKWATCH_SECRET_KEY.
+	push *webpush.VAPID
 
 	in     chan events.Event
 	ctx    context.Context
@@ -96,7 +102,32 @@ func New(opts Options) *Service {
 		in: make(chan events.Event, inboxSize), ctx: ctx, cancel: cancel, dirty: true,
 		workers: map[int64]*worker{}, seen: map[string]time.Time{}}
 	s.Store.onChange = s.markDirty
+	if opts.Box.HasKey() {
+		subject := opts.PushSubject
+		if subject == "" {
+			subject = DefaultPushSubject
+		}
+		// The key is derived from the secret key, so it never needs storing
+		// and browsers stay subscribed across restarts.
+		if v, err := webpush.NewVAPID([]byte(opts.Box.MAC("riskwatch/v1/webpush-vapid")), subject); err == nil {
+			s.push = v
+		} else {
+			log.Error("web push key", "err", err)
+		}
+	}
 	return s
+}
+
+// DefaultPushSubject is the VAPID contact sent to push services.
+const DefaultPushSubject = "https://github.com/Soup9x/Riskwatch"
+
+// PushKey is the public key browsers subscribe with, or "" when push is off
+// (no RISKWATCH_SECRET_KEY).
+func (s *Service) PushKey() string {
+	if s.push == nil {
+		return ""
+	}
+	return s.push.PublicKey()
 }
 
 func newClient() *http.Client {
@@ -236,7 +267,7 @@ func (s *Service) startWorker(d withConfig) *worker {
 
 // deliver sends m, retrying once when the service asks us to.
 func (s *Service) deliver(ctx context.Context, d withConfig, m Message) {
-	err := send(ctx, s.client, d, m)
+	err := send(ctx, s.client, s.push, d, m)
 	if retry, after := isRetryable(err); retry && ctx.Err() == nil {
 		if after <= 0 {
 			after = s.retry
@@ -247,7 +278,7 @@ func (s *Service) deliver(ctx context.Context, d withConfig, m Message) {
 			return
 		case <-time.After(after):
 		}
-		err = send(ctx, s.client, d, m)
+		err = send(ctx, s.client, s.push, d, m)
 	}
 	if ctx.Err() != nil {
 		return
@@ -259,6 +290,12 @@ func (s *Service) deliver(ctx context.Context, d withConfig, m Message) {
 	defer cancel()
 	if rerr := s.Store.recordResult(rctx, d.ID, err); rerr != nil {
 		s.log.Error("record notification result", "destination_id", d.ID, "err", rerr)
+	}
+	if isGone(err) {
+		// The browser unsubscribed or the app was removed: stop sending.
+		if derr := s.Store.disable(rctx, d.ID); derr != nil {
+			s.log.Error("disable push destination", "destination_id", d.ID, "err", derr)
+		}
 	}
 }
 
@@ -402,9 +439,14 @@ func (s *Service) TestIn(ctx context.Context, st *Store, id int64, by string) er
 	m.Event = events.Event{Type: "notify.test", Level: events.Info, Time: now, Message: m.Text, Data: map[string]any{"username": by}}
 	ctx, cancel := context.WithTimeout(ctx, sendTimout)
 	defer cancel()
-	err = send(ctx, s.client, d, m)
+	err = send(ctx, s.client, s.push, d, m)
 	if rerr := s.Store.recordResult(context.WithoutCancel(ctx), id, err); rerr != nil {
 		s.log.Error("record notification result", "destination_id", id, "err", rerr)
+	}
+	if isGone(err) {
+		if derr := s.Store.disable(context.WithoutCancel(ctx), id); derr != nil {
+			s.log.Error("disable push destination", "destination_id", id, "err", derr)
+		}
 	}
 	if err != nil {
 		return &DeliveryError{Msg: err.Error()}

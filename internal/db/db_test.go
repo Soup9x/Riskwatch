@@ -84,3 +84,44 @@ func TestMigrationsDownUp(t *testing.T) {
 		t.Fatalf("up again: %v", err)
 	}
 }
+
+// TestWebPushMigrationKeepsDestinations: 00017 rebuilds the destinations
+// table to allow webpush and must keep every row and id.
+func TestWebPushMigrationKeepsDestinations(t *testing.T) {
+	ctx := context.Background()
+	conn, err := Open(ctx, filepath.Join(t.TempDir(), "rw.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	p, err := newProvider(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 15); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if _, err := conn.ExecContext(ctx, `INSERT INTO notification_destinations (id, name, kind, config_enc, topics, created_at, updated_at)
+		VALUES (7, 'Discord', 'discord', 'x', 'stream.started', ?, ?)`, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO notification_destinations (name, kind, config_enc, created_at, updated_at)
+		VALUES ('Phone', 'webpush', 'x', ?, ?)`, now, now); err == nil {
+		t.Fatal("webpush accepted before 00017")
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var name, topics string
+	if err := conn.QueryRowContext(ctx, `SELECT name, topics FROM notification_destinations WHERE id = 7`).Scan(&name, &topics); err != nil {
+		t.Fatal(err)
+	}
+	if name != "Discord" || topics != "stream.started" {
+		t.Fatalf("row = %q %q", name, topics)
+	}
+	if _, err := conn.ExecContext(ctx, `INSERT INTO notification_destinations (name, kind, config_enc, created_at, updated_at)
+		VALUES ('Phone', 'webpush', 'x', ?, ?)`, now, now); err != nil {
+		t.Fatalf("webpush refused after 00017: %v", err)
+	}
+}
