@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SportsEvent } from "../api/types";
 import {
   countdown,
+  byPopularity,
   cropBuckets,
   timeSlots,
   dayKey,
@@ -249,5 +250,20 @@ describe("Live Events time slots", () => {
     expect(cropBuckets(b).map((x) => x.count)).toEqual([0, 2, 0, 5, 0]);
     expect(cropBuckets([{ count: 1 }, { count: 0 }]).length).toBe(2);
     expect(cropBuckets([{ count: 0 }])).toEqual([]);
+  });
+});
+
+describe("Live now ranking", () => {
+  const ch = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ channel_id: i + 1, name: "C", number: null, logo_url: "", kind: "event", feed: "", programme: "" })) as SportsEvent["channels"];
+  it("ranks follows, then ways to watch, then major leagues, then start", () => {
+    const list = [
+      ev({ id: 1, name: "Small", league_abbreviation: "NCAAM", source: "provider" }),
+      ev({ id: 2, name: "Pro", league_abbreviation: "NBA", source: "provider" }),
+      ev({ id: 3, name: "Busy", league_abbreviation: "NCAAM", source: "provider", channels: ch(3) }),
+      ev({ id: 4, name: "Mine", league_abbreviation: "AHL", source: "provider" }),
+      ev({ id: 5, name: "Early", league_abbreviation: "NCAAM", source: "provider", start_at: "2026-12-15T23:00:00Z" }),
+    ];
+    expect(byPopularity(list, (e) => e.id === 4).map((e) => e.id)).toEqual([4, 3, 2, 5, 1]);
   });
 });
