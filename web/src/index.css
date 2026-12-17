@@ -45,6 +45,9 @@ body {
 /* Home-screen app on iPhone/iPad (viewport-fit=cover): keep content clear of
    the rounded corners and notch in landscape and of the home indicator. */
 #root {
+  /* Nothing may widen the page sideways: on a phone that zooms it out and
+     pushes fixed bars (the mini player) off screen. */
+  overflow-x: clip;
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
   padding-bottom: env(safe-area-inset-bottom);
@@ -66,44 +69,85 @@ body {
 }
 
 /* In fullscreen the floating player's video fills the screen. */
-.rw-player-body:fullscreen {
+.rw-player-body:is(:fullscreen, .rw-fill) {
   display: flex;
   flex-direction: column;
   justify-content: center;
   background: #000;
   padding: 0;
 }
-.rw-player-body:fullscreen .aspect-video {
+.rw-player-body:is(:fullscreen, .rw-fill) .aspect-video {
   aspect-ratio: auto;
   height: 100%;
   border: 0;
   border-radius: 0;
 }
 /* One tile fills the screen; several keep 16:9 tiles in a grid that fits it. */
-.rw-player-body:fullscreen .rw-grid {
+.rw-player-body:is(:fullscreen, .rw-fill) .rw-grid {
   flex: 1;
   min-height: 0;
 }
-.rw-player-body:fullscreen .rw-grid-single,
-.rw-player-body:fullscreen .rw-grid-single > div,
-.rw-player-body:fullscreen .rw-grid-single > div > div,
-.rw-player-body:fullscreen .rw-grid-single > div > div > div {
+.rw-player-body:is(:fullscreen, .rw-fill) .rw-grid-single,
+.rw-player-body:is(:fullscreen, .rw-fill) .rw-grid-single > div,
+.rw-player-body:is(:fullscreen, .rw-fill) .rw-grid-single > div > div,
+.rw-player-body:is(:fullscreen, .rw-fill) .rw-grid-single > div > div > div {
   height: 100%;
 }
-.rw-player-body:fullscreen .rw-grid-single .aspect-video {
+.rw-player-body:is(:fullscreen, .rw-fill) .rw-grid-single .aspect-video {
   flex: 1;
   min-height: 0;
   height: auto;
 }
-.rw-player-body:fullscreen .rw-grid-multi {
+.rw-player-body:is(:fullscreen, .rw-fill) .rw-grid-multi {
   flex: none;
   margin: auto;
   width: min(100%, var(--rw-fs-width, 100%));
   align-content: center;
 }
-.rw-player-body:fullscreen .rw-grid-multi .aspect-video {
+.rw-player-body:is(:fullscreen, .rw-fill) .rw-grid-multi .aspect-video {
   aspect-ratio: 16 / 9;
   height: auto;
+}
+
+/* Phone player. The open sheet covers the page, which stops scrolling. */
+.rw-sheet-open,
+.rw-sheet-open body {
+  overflow: hidden;
+}
+.rw-sheet {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+/* Turned sideways, the open player is only the picture. */
+.rw-player-body.rw-fill {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+/* The mini bar keeps room at the bottom of the page and shows only the
+   picture of the tile with sound. */
+.rw-mini-open main {
+  padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+}
+.rw-mini [data-tile]:not([data-focus]),
+.rw-mini .rw-tile-bar,
+.rw-mini .rw-player-extra,
+.rw-fill .rw-player-extra {
+  display: none;
+}
+.rw-mini video {
+  pointer-events: none;
+}
+/* Phones can't hover: the tile with sound shows its own buttons. */
+.rw-sheet [data-focus] .rw-tile-bar {
+  opacity: 1;
+}
+/* Messages ("Tuning in…", errors) are read in the open player. */
+.rw-mini .rw-player-overlay > * {
+  display: none;
+}
+.rw-mini video::-webkit-media-controls {
+  display: none !important;
 }
 
 @keyframes rw-pop {

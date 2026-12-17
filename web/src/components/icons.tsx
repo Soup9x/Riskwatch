@@ -203,3 +203,15 @@ export const AppIcon = ({ size }: P) => (
     <rect x="14" y="14" width="7" height="7" rx="1.5" />
   </Icon>
 );
+export const MoreIcon = ({ size }: P) => (
+  <Icon size={size} fill>
+    <circle cx="5" cy="12" r="2" />
+    <circle cx="12" cy="12" r="2" />
+    <circle cx="19" cy="12" r="2" />
+  </Icon>
+);
+export const BackIcon = ({ size }: P) => (
+  <Icon size={size}>
+    <path d="M19 12H5M11 6l-6 6 6 6" />
+  </Icon>
+);

@@ -282,7 +282,7 @@ function Section({
   const ids = sec.channels.map((c) => c.id);
   const all = ids.every((id) => selected.has(id));
   return (
-    <div className="rounded-2xl border border-border bg-panel/40 p-2">
+    <div className="min-w-0 rounded-2xl border border-border bg-panel/40 p-2">
       <SectionToggle
         open={open}
         onToggle={onToggle}
