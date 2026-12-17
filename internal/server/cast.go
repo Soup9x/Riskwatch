@@ -26,6 +26,9 @@ type CastRequest struct {
 	// Held: the browser plays it now and stops when the TV takes over, so
 	// the cast may briefly hold one stream more than the user's limit.
 	Held bool `json:"held"`
+	// Client "tv" is a Riskwatch TV app playing the HLS itself: the
+	// streaming log shows it as output "tv" with the app's User-Agent.
+	Client string `json:"client"`
 }
 
 // CastSession is a cast the TV can open.
@@ -157,6 +160,9 @@ func (s *server) handleCreateCast(w http.ResponseWriter, r *http.Request) {
 	}
 	viewer := stream.Viewer{UserID: u.ID, Username: u.Username, MaxStreams: maxStreams,
 		ClientIP: s.clientIP(r), UserAgent: "cast", Output: "cast", Preset: in.Preset}
+	if in.Client == "tv" {
+		viewer.UserAgent, viewer.Output = r.UserAgent(), "tv"
+	}
 	sess, err := s.cast.Create(u.ID, fmt.Sprintf("%s:%d", in.Kind, in.ID), func(ctx context.Context) (cast.Source, error) {
 		sub, err := s.streams.Open(ctx, key, viewer)
 		if err != nil {
@@ -168,7 +174,11 @@ func (s *server) handleCreateCast(w http.ResponseWriter, r *http.Request) {
 		s.writeDomainError(w, r, err)
 		return
 	}
-	link := s.castBase(r) + "/cast/" + sess.Token + "/live.m3u8"
+	base := s.castBase(r)
+	if in.Client == "tv" {
+		base = s.requestBase(r) // the app reached us here, so it can again
+	}
+	link := base + "/cast/" + sess.Token + "/live.m3u8"
 	writeJSON(w, http.StatusCreated, CastSession{ID: sess.ID, URL: link, Local: isLocalURL(link)})
 }
 

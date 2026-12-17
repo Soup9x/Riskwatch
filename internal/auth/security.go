@@ -91,6 +91,7 @@ const (
 	ActUserCreated      = "user_created"
 	ActNewDevice        = "new_device"
 	ActSharingSuspected = "sharing_suspected"
+	ActTVPaired         = "tv_paired"
 )
 
 // LogEntry is one line of the sign-in and security log.

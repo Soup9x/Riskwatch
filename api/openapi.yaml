@@ -1230,6 +1230,65 @@ paths:
               schema: { $ref: "#/components/schemas/User" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "429": { $ref: "#/components/responses/RateLimited" }
+  /tv/pair:
+    post:
+      operationId: startTVPairing
+      tags: [auth]
+      summary: Start pairing a TV app
+      description: >
+        A Riskwatch TV app calls this without credentials and shows the code
+        (XXXX-XXXX) and pair_url. Its owner approves the code on the website
+        (POST /me/tv/pair) while signed in, so passwords and two-factor codes
+        are never typed on the TV. The app then polls /tv/pair/poll every
+        interval seconds with device_token, which is secret. Codes expire
+        after 10 minutes; each IP may start 30 pairings per 15 minutes.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PairStartInput" }
+      responses:
+        "201":
+          description: The code to show.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PairStart" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /tv/pair/poll:
+    post:
+      operationId: pollTVPairing
+      tags: [auth]
+      summary: Ask whether a TV's pairing code was approved
+      description: >
+        202 while the code waits for approval. Once approved, 200 returns an
+        API key named "TV: <device name>" for the approving user, exactly
+        once; the TV sends it as Authorization Bearer from then on, and the
+        user can revoke it under Profile and apps like any key. 404 (code
+        expired) means the code expired or was already used: start again.
+        Unknown device tokens count toward the same per-IP limit as bad
+        output URLs.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PairPollInput" }
+      responses:
+        "200":
+          description: Approved.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PairPoll" }
+        "202":
+          description: Waiting for approval.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PairPoll" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
   /auth/logout:
     post:
       operationId: logout
@@ -1691,6 +1750,29 @@ paths:
       responses:
         "204": { description: Revoked. }
         "404": { $ref: "#/components/responses/NotFound" }
+  /me/tv/pair:
+    post:
+      operationId: approveTVPairing
+      tags: [auth]
+      summary: Pair the TV showing a code with your account
+      description: >
+        Approves the code a TV app shows; its next poll receives an API key
+        for you. Ten wrong codes in 15 minutes pause approvals for your
+        account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PairApproveInput" }
+      responses:
+        "200":
+          description: Approved.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PairApproved" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
   /users:
     get:
       operationId: listUsers
@@ -3743,7 +3825,7 @@ components:
             recovery_codes_renewed, session_revoked, sessions_revoked,
             outputs_rotated, api_key_created, api_key_deleted, unblocked,
             setting_changed, user_created, user_disabled, user_deleted,
-            new_device, sharing_suspected.
+            new_device, sharing_suspected, tv_paired.
         ok: { type: boolean }
         client_ip: { type: string }
         user_agent: { type: string }
@@ -4222,6 +4304,44 @@ components:
         kind: { type: string, enum: [channel, stream], description: "A channel, or a single feed of an event (as /streams/{id}/watch)." }
         id: { type: integer, format: int64 }
         held: { type: boolean, description: This browser already plays it. }
+    PairStartInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, maxLength: 60, description: "The TV's name, e.g. Living room Roku." }
+    PairStart:
+      type: object
+      required: [code, device_token, expires_at, interval, pair_url]
+      properties:
+        code: { type: string, description: "Shown on the TV, as XXXX-XXXX." }
+        device_token: { type: string, description: Secret; only the TV polls with it. }
+        expires_at: { type: string, format: date-time }
+        interval: { type: integer, description: Seconds between polls. }
+        pair_url: { type: string, description: The approval page with the code filled in (for a QR code). }
+    PairPollInput:
+      type: object
+      additionalProperties: false
+      required: [device_token]
+      properties:
+        device_token: { type: string }
+    PairPoll:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [pending, approved] }
+        api_key: { type: string, description: Once approved. Returned once. }
+        user: { $ref: "#/components/schemas/User" }
+    PairApproveInput:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: { type: string, description: The code the TV shows; case, spaces and dashes are ignored. }
+    PairApproved:
+      type: object
+      required: [device_name]
+      properties:
+        device_name: { type: string }
     CastRequest:
       type: object
       additionalProperties: false
@@ -4231,6 +4351,7 @@ components:
         id: { type: integer, format: int64 }
         preset: { type: string, description: "A transcoding preset (see /transcode); empty or original plays the stream as it is." }
         held: { type: boolean, description: "This browser plays it now and hands it over to the TV." }
+        client: { type: string, enum: ["", tv], description: "tv: a Riskwatch TV app plays the playlist itself. The URL then uses the address the app called (not RISKWATCH_CAST_URL or RISKWATCH_BASE_URL) and the streaming log shows output tv with the app's User-Agent." }
     CastSession:
       type: object
       required: [id, url, local]

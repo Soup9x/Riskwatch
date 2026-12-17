@@ -18,6 +18,7 @@ const ACTIONS: Record<string, string> = {
   outputs_rotated: "App URLs revoked",
   api_key_created: "API key created",
   api_key_deleted: "API key revoked",
+  tv_paired: "TV app paired",
   unblocked: "IP unblocked",
   setting_changed: "Setting changed",
   user_created: "Account created",
@@ -48,7 +49,7 @@ export const LOG_FILTERS: { v: string; label: string }[] = [
   { v: "login,logout,new_device", label: "Sign-ins" },
   { v: "login_failed,two_factor_failed,blocked", label: "Failures" },
   {
-    v: "password_changed,password_reset,two_factor_enabled,two_factor_disabled,two_factor_reset,recovery_code_used,recovery_codes_renewed,session_revoked,sessions_revoked,outputs_rotated,api_key_created,api_key_deleted",
+    v: "password_changed,password_reset,two_factor_enabled,two_factor_disabled,two_factor_reset,recovery_code_used,recovery_codes_renewed,session_revoked,sessions_revoked,outputs_rotated,api_key_created,api_key_deleted,tv_paired",
     label: "Account changes",
   },
 ];

@@ -825,6 +825,15 @@ export function useCreateAPIKey() {
   });
 }
 
+/** useApproveTV pairs the TV app showing a code with this account. */
+export function useApproveTV() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (code: string) => unwrap(await api.POST("/me/tv/pair", { body: { code } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["me", "api-keys"] }),
+  });
+}
+
 export function useDeleteAPIKey() {
   const qc = useQueryClient();
   return useMutation({
