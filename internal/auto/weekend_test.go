@@ -950,3 +950,97 @@ func TestSourceLeagues(t *testing.T) {
 		t.Errorf("issues = %+v", issues)
 	}
 }
+
+// Name-only channels last as long as the sport their prefix or group names:
+// a "Flo Hockey" slot is a hockey game (2h45), not the 3-hour default.
+func TestDerivedSportLength(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 16, 19, 20, 0, 0, time.UTC)
+	f.stream(f.provA, "Flo Sports", "Flo Hockey 020: Juniorton vs Youthville (Home) | 2026 12 16 02:00 PM EST")
+	f.stream(f.provA, "Events", "Football Event: Northsample vs Southsample | 2026 12 16 02:00 PM EST")
+	f.source(SourceInput{Name: ptr("All")})
+	f.run()
+	ends := map[string]time.Duration{}
+	rows, err := f.db.QueryContext(f.ctx, `SELECT c.name, ca.starts_at, ca.ends_at FROM channel_auto ca JOIN channels c ON c.id = ca.channel_id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var (
+			name       string
+			start, end time.Time
+		)
+		if err := rows.Scan(&name, &start, &end); err != nil {
+			t.Fatal(err)
+		}
+		ends[name] = end.Sub(start)
+	}
+	_ = rows.Close()
+	if len(ends) != 2 {
+		t.Fatalf("channels = %v", ends)
+	}
+	for name, d := range ends {
+		want := 3 * time.Hour // "football" may be soccer: default length
+		if strings.Contains(name, "Hockey") || strings.Contains(name, "HOCKEY") {
+			want = 165 * time.Minute
+		}
+		if d != want {
+			t.Errorf("%s lasts %v, want %v", name, d, want)
+		}
+	}
+}
+
+func TestDerivedSport(t *testing.T) {
+	for _, tc := range []struct{ series, group, want string }{
+		{"FLO HOCKEY", "Flo Sports", "hockey"},
+		{"", "NCAA Basketball", "basketball"},
+		{"FOOTBALL EVENT", "Events", ""},
+		{"DAZN UK", "DAZN", ""},
+	} {
+		it := &item{p: sports.ParsedName{Series: tc.series}}
+		it.Group = tc.group
+		if got := derivedSport(it); got != tc.want {
+			t.Errorf("derivedSport(%q, %q) = %q, want %q", tc.series, tc.group, got, tc.want)
+		}
+	}
+}
+
+// One name-only game listed by two services under different brands merges
+// into one channel; the same teams playing again later that day don't.
+func TestDerivedMergeAcrossBrands(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 16, 23, 30, 0, 0, time.UTC)
+	f.stream(f.provA, "Events", "BRAND A 04: Sampleport vs Testfield (12.16 3:40PM ET)")
+	f.stream(f.provA, "Events", "Other Event 37: Testfield vs. Sampleport (16 Dec 03:40 PM ET)")
+	f.stream(f.provA, "College", "BRAND B 01: Westsample at Eastsample (12.16 6:00PM ET)")
+	f.stream(f.provA, "College", "(US) (SVC 001) | Basketball (W): Westsample at Eastsample (2026 12 16 17:50:00)")
+	f.stream(f.provA, "Flo Sports", "Flo Hockey 003: Juniorton vs Youthville | 2026 12 16 03:30 PM EST")
+	f.stream(f.provA, "Flo Sports", "Flo Hockey 007: Juniorton vs Youthville | 2026 12 16 06:00 PM EST")
+	f.stream(f.provA, "Fights", "SAMPLE TV 04: Boxer vs. Fighter: Press Conference (12.16 6:00PM ET)")
+	f.source(SourceInput{Name: ptr("All")})
+	f.run()
+	keys := f.channelsByKey()
+	if len(keys) != 5 {
+		t.Fatalf("channels = %v, want 5 (two merged games, two Flo games, one press conference)", keys)
+	}
+	for k, c := range keys {
+		switch {
+		case strings.Contains(k, "sampleport"), strings.Contains(k, "westsample"):
+			if len(c.streams) != 2 {
+				t.Errorf("%s (%s) has streams %v, want both listings", k, c.name, c.streams)
+			}
+		default:
+			if len(c.streams) != 1 {
+				t.Errorf("%s (%s) has streams %v, want one", k, c.name, c.streams)
+			}
+		}
+	}
+	var start, end time.Time
+	if err := f.db.QueryRowContext(f.ctx, `SELECT ca.starts_at, ca.ends_at FROM channel_auto ca JOIN channels c ON c.id = ca.channel_id
+		WHERE c.name LIKE '%Boxer%'`).Scan(&start, &end); err != nil {
+		t.Fatal(err)
+	}
+	if d := end.Sub(start); d != time.Hour {
+		t.Errorf("press conference lasts %v, want 1h", d)
+	}
+}

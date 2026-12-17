@@ -102,6 +102,8 @@ type plan struct {
 	// pending are event and alternate feeds the schedule didn't match;
 	// they are settled once every feed has been seen (see settlePending).
 	pending []*item
+	// derived holds the name-only team games seen so far, by key base.
+	derived map[string][]derivedSlot
 }
 
 type compiledSource struct {
@@ -674,7 +676,7 @@ func (pl *plan) addDerivedTarget(it *item) {
 			it.p.Start.In(it.loc).Format("Jan 2, 2006"), int(derivedAhead.Hours()/24))
 		return
 	}
-	key := "p:" + dkey
+	key := "p:" + pl.derivedKey(it, ev.Start, dkey)
 	if it.alternate {
 		key += ":" + feedKey(it.feed)
 	}
@@ -685,7 +687,7 @@ func (pl *plan) addDerivedTarget(it *item) {
 			kind = sports.KindMotorsport
 		}
 		start := ev.Start
-		end := start.Add(typicalLength(kind, "", it.p.Session))
+		end := start.Add(derivedLength(it, kind))
 		from, until := pl.window(start, end, false)
 		t = &target{key: key, kind: "event", src: it.src, title: derivedTitle(it.p, ev.Name),
 			description: "From the provider's stream name", category: "Sports", starts: timePtr(start),
@@ -710,6 +712,76 @@ func (pl *plan) addDerivedTarget(it *item) {
 	t.streams = append(t.streams, it)
 	it.target = t
 	it.note = "no scheduled event; channel named from the stream"
+}
+
+// sameGameGap: feeds of one name-only game listed further apart than this
+// are different games (the same two junior teams at 3:30 and 6 PM).
+const sameGameGap = 2 * time.Hour
+
+type derivedSlot struct {
+	key   string
+	start time.Time
+}
+
+// derivedKey is the channel key of a name-only event. A team game listed
+// under a channel brand rather than a known series ("DAZN UK: A @ B",
+// "FNTZ: A vs B", "B1G+: A at B", plain "A @ B") is keyed by its teams
+// (in either order) and day alone, so the same game listed by two services
+// makes one channel; known series (NBA, NHL, ...) keep their own key. Team
+// games of one key starting more than sameGameGap apart get keys of their own.
+func (pl *plan) derivedKey(it *item, start time.Time, dkey string) string {
+	p := it.p
+	if p.Motorsport || p.Home == "" || p.Away == "" {
+		return dkey
+	}
+	base := dkey
+	if p.Series == "" || sports.SeriesOf(p.Series) != p.Series {
+		teams := []string{sports.TeamKey(p.Home), sports.TeamKey(p.Away)}
+		sort.Strings(teams)
+		base = fmt.Sprintf("g:|%s|%s|%s", teams[0], teams[1], start.In(it.loc).Format("2006-01-02"))
+	}
+	if pl.derived == nil {
+		pl.derived = map[string][]derivedSlot{}
+	}
+	for _, sl := range pl.derived[base] {
+		if absDur(sl.start.Sub(start)) <= sameGameGap {
+			return sl.key
+		}
+	}
+	key := base
+	if len(pl.derived[base]) > 0 {
+		key += "@" + start.UTC().Format("1504")
+	}
+	pl.derived[base] = append(pl.derived[base], derivedSlot{key: key, start: start})
+	return key
+}
+
+// showRe: listings around a fight or game that aren't the event itself.
+var showRe = regexp.MustCompile(`(?i)\b(?:press\s*conference|presser|weigh[\s-]*ins?|media\s*day|open\s*workouts?)\b`)
+
+// derivedLength is how long a name-only event lasts: an hour for a press
+// conference or weigh-in, else the sport's typical length.
+func derivedLength(it *item, kind sports.Kind) time.Duration {
+	if showRe.MatchString(it.p.Title) {
+		return time.Hour
+	}
+	return typicalLength(kind, derivedSport(it), it.p.Session)
+}
+
+// derivedSport is the sport a name-only listing's prefix or group names
+// ("Flo Hockey 007:", a "Basketball" group), so its channel lasts as long
+// as that sport's games rather than the 3-hour default. "Football" is left
+// out: it is soccer to half the providers.
+func derivedSport(it *item) string {
+	for _, s := range []string{it.p.Series, it.Group} {
+		if w := sportWord(s); w != "" {
+			if w == "football" {
+				return ""
+			}
+			return w
+		}
+	}
+	return ""
 }
 
 // addRegular merges a linear channel with the same channel from elsewhere:
