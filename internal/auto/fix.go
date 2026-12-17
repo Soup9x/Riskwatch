@@ -212,11 +212,14 @@ type Ignored struct {
 	Key       string    `json:"key"`
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"created_at"`
+	// Listed: a source still produces this channel (as of the last run).
+	// Otherwise the entry clears itself an hour after deletion.
+	Listed bool `json:"listed"`
 }
 
 // ListIgnored returns deleted automatic channels, newest first.
 func (st *Store) ListIgnored(ctx context.Context) ([]Ignored, error) {
-	rows, err := st.db.QueryContext(ctx, `SELECT auto_key, name, created_at FROM auto_ignores ORDER BY created_at DESC, auto_key LIMIT 1000`)
+	rows, err := st.db.QueryContext(ctx, `SELECT auto_key, name, created_at, listed FROM auto_ignores ORDER BY created_at DESC, auto_key LIMIT 1000`)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +227,7 @@ func (st *Store) ListIgnored(ctx context.Context) ([]Ignored, error) {
 	out := []Ignored{}
 	for rows.Next() {
 		var i Ignored
-		if err := rows.Scan(&i.Key, &i.Name, &i.CreatedAt); err != nil {
+		if err := rows.Scan(&i.Key, &i.Name, &i.CreatedAt, &i.Listed); err != nil {
 			return nil, err
 		}
 		i.CreatedAt = i.CreatedAt.UTC()
@@ -237,6 +240,16 @@ func (st *Store) ListIgnored(ctx context.Context) ([]Ignored, error) {
 // again. It returns how many there were.
 func (st *Store) RestoreAllIgnored(ctx context.Context) (int64, error) {
 	res, err := st.db.ExecContext(ctx, `DELETE FROM auto_ignores`)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// ClearFinishedIgnored drops entries no source produces any more, without
+// waiting for the hour's grace. It returns how many there were.
+func (st *Store) ClearFinishedIgnored(ctx context.Context) (int64, error) {
+	res, err := st.db.ExecContext(ctx, `DELETE FROM auto_ignores WHERE listed = ?`, false)
 	if err != nil {
 		return 0, err
 	}

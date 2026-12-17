@@ -875,7 +875,7 @@ export function useDashboard() {
     queryKey: ["dashboard"],
     queryFn: async () =>
       unwrap(
-        await api.GET("/dashboard", { params: { query: { events: 50 } } }),
+        await api.GET("/dashboard", { params: { query: { events: 200 } } }),
       ),
     refetchInterval: 5_000,
   });
@@ -1434,10 +1434,18 @@ export function useAutoIgnored() {
 export function useRestoreIgnored() {
   const invalidate = useInvalidateAuto();
   return useMutation({
-    mutationFn: async (key: string | "all") =>
+    /** A key restores one; "all" restores every entry; "finished" drops the entries nothing lists any more. */
+    mutationFn: async (key: string | "all" | "finished") =>
       unwrap(
         await api.DELETE("/auto/ignored", {
-          params: { query: key === "all" ? { all: true } : { key } },
+          params: {
+            query:
+              key === "all"
+                ? { all: true }
+                : key === "finished"
+                  ? { finished: true }
+                  : { key },
+          },
         }),
       ),
     onSuccess: invalidate,

@@ -443,6 +443,9 @@ func TestOutputsAndProxy(t *testing.T) {
 	if len(d.Streams) != 1 || len(d.Streams[0].Viewers) != 2 || d.Providers[0].InUse != 1 || d.Counts.Viewers != 2 {
 		t.Errorf("dashboard = %+v", d)
 	}
+	if d.Providers[0].Streams == 0 || d.Providers[0].LastSuccessAt == nil || d.Guides == nil {
+		t.Errorf("dashboard provider details = %+v, guides = %v", d.Providers[0], d.Guides)
+	}
 	if strings.Contains(fmt.Sprint(d), upstream.URL) {
 		t.Error("dashboard leaks the upstream URL")
 	}

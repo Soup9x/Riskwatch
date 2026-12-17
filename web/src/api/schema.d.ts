@@ -2656,6 +2656,17 @@ export interface components {
             max_connections: number;
             in_use: number;
             last_error: string;
+            /** @description Streams the provider lists now. */
+            streams: number;
+            /** Format: date-time */
+            last_refresh_at: string | null;
+            /** Format: date-time */
+            last_success_at: string | null;
+            /**
+             * Format: date-time
+             * @description Xtream account expiry
+             */
+            account_expires_at: string | null;
         };
         Event: {
             /** Format: int64 */
@@ -2674,6 +2685,22 @@ export interface components {
         Dashboard: {
             streams: components["schemas"]["ActiveStream"][];
             providers: components["schemas"]["ProviderUsage"][];
+            guides: {
+                /** Format: int64 */
+                id: number;
+                name: string;
+                enabled: boolean;
+                channel_count: number;
+                programme_count: number;
+                /**
+                 * Format: date-time
+                 * @description Last programme's end.
+                 */
+                guide_end: string | null;
+                /** Format: date-time */
+                last_success_at: string | null;
+                last_error: string;
+            }[];
             counts: {
                 channels: number;
                 enabled_channels: number;
@@ -2681,6 +2708,10 @@ export interface components {
                 guide_sources: number;
                 users: number;
                 viewers: number;
+                /** @description Automatic-channel issues on the Fix page (not dismissed). */
+                open_issues: number;
+                /** @description Automatic event channels in their window now. */
+                event_channels: number;
             };
             events: components["schemas"]["Event"][];
         };
@@ -3337,6 +3368,8 @@ export interface components {
             name: string;
             /** Format: date-time */
             created_at: string;
+            /** @description A source still produces this channel (as of the last run); otherwise it clears itself. */
+            listed: boolean;
         };
         ChannelAuto: {
             /** @enum {string} */
@@ -6782,6 +6815,8 @@ export interface operations {
                 key?: string;
                 /** @description Restore every deleted channel (key is then ignored). */
                 all?: boolean;
+                /** @description Drop the entries no source produces any more now (they would clear themselves an hour after deletion). Nothing comes back. */
+                finished?: boolean;
             };
             header?: never;
             path?: never;

@@ -312,6 +312,10 @@ func (s *Service) apply(ctx context.Context, pl *plan) (Result, []issue, error) 
 		produced[t.key] = true
 	}
 	for k := range ignored {
+		if _, err := tx.ExecContext(ctx, `UPDATE auto_ignores SET listed = ? WHERE auto_key = ? AND listed <> ?`,
+			produced[k], k, produced[k]); err != nil {
+			return res, nil, err
+		}
 		if produced[k] {
 			continue
 		}

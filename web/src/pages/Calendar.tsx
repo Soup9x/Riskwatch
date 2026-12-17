@@ -1,11 +1,25 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useLeagues, useMyOutputs, useMySports, useSportsEvents } from "../api/queries";
 import type { SportsEvent } from "../api/types";
 import { EventRow, NoLeagues } from "../components/sports";
 import { useOpenEvent, useSpoilerFree } from "../lib/sportsHooks";
-import { Button, CopyField, ErrorText, Modal, PageHeader, Select, Toggle } from "../components/ui";
-import { dayKey, dayLabel, eventSubtitle, eventTitle, isLive, localDayStart, monthGrid, startLabel, weekStartDay } from "../lib/sports";
+import { Button, Chip, CopyField, ErrorText, LiveBadge, Modal, PageHeader, Select, Toggle } from "../components/ui";
+import {
+  dayKey,
+  dayLabel,
+  eventSubtitle,
+  eventTitle,
+  isFollowed,
+  isLive,
+  leagueCounts,
+  leagueLabel,
+  localDayStart,
+  monthGrid,
+  startLabel,
+  timeSlots,
+  weekStartDay,
+} from "../lib/sports";
 
 const DAY = 86_400_000;
 
@@ -61,6 +75,8 @@ export default function CalendarPage() {
   };
   const title = new Date(month.y, month.m, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
   const dayEvents = byDay.get(selected) ?? [];
+  const follows = mine.data;
+  const followed = useCallback((e: SportsEvent) => isFollowed(e, follows), [follows]);
 
   return (
     <section className="flex flex-col gap-5">
@@ -96,8 +112,8 @@ export default function CalendarPage() {
       <ErrorText error={events.error ?? leagues.error} />
       {leagues.data?.length === 0 && <NoLeagues />}
 
-      <div className="grid gap-5 2xl:grid-cols-[minmax(0,1fr)_30rem]">
-        <div className="rounded-2xl border border-border bg-panel">
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_26rem] 2xl:grid-cols-[minmax(0,1fr)_32rem]">
+        <div className="min-w-0 rounded-2xl border border-border bg-panel">
           <div className="flex items-center gap-2 border-b border-border px-4 py-3">
             <h2 className="font-display text-lg font-bold text-strong">{title}</h2>
             <span className="ml-auto flex gap-1">
@@ -127,7 +143,7 @@ export default function CalendarPage() {
                   key={d}
                   type="button"
                   onClick={() => setSelected(d)}
-                  className={`flex min-h-24 flex-col gap-1 border-r border-b border-border p-1.5 text-left transition-colors last:border-r-0 hover:bg-panel-hover ${
+                  className={`flex min-h-14 min-w-0 flex-col gap-1 sm:min-h-24 border-r border-b border-border p-1.5 text-left transition-colors last:border-r-0 hover:bg-panel-hover ${
                     sel ? "bg-accent-soft ring-1 ring-accent-line ring-inset" : ""
                   } ${inMonth ? "" : "opacity-45"}`}
                 >
@@ -139,40 +155,114 @@ export default function CalendarPage() {
                   {list.slice(0, 3).map((e) => (
                     <span
                       key={e.id}
-                      className={`truncate rounded px-1 py-px text-[11px] ${isLive(e) ? "bg-live/20 text-accent-fg" : "bg-panel-hover text-fg/90"}`}
+                      className={`hidden truncate rounded px-1 py-px text-[11px] sm:block ${isLive(e) ? "bg-live/20 text-accent-fg" : "bg-panel-hover text-fg/90"}`}
                       title={`${startLabel(e)} ${eventTitle(e)} ${eventSubtitle(e)}`}
                     >
                       <span className="text-muted tabular-nums">{e.time_tbd ? "" : startLabel(e).replace(/:00| /g, "")} </span>
                       {shortTitle(e)}
                     </span>
                   ))}
-                  {list.length > 3 && <span className="px-1 text-[11px] text-muted">+{list.length - 3} more</span>}
+                  {list.length > 3 && <span className="hidden px-1 text-[11px] text-muted sm:block">+{list.length - 3} more</span>}
+                  {list.length > 0 && (
+                    <span className="self-center text-[11px] tabular-nums text-muted sm:hidden" aria-label={`${list.length} games`}>
+                      {list.some((e) => isLive(e)) && <span className="mr-0.5 inline-block h-1.5 w-1.5 rounded-full bg-live align-middle" />}
+                      {list.length}
+                    </span>
+                  )}
                 </button>
               );
             })}
           </div>
         </div>
 
-        <div className="flex flex-col gap-2">
-          <h2 className="font-display text-lg font-bold text-strong">
-            {dayLabel(selected)}
-            <span className="ml-2 text-sm font-normal text-muted">
-              {localDayStart(selected).toLocaleDateString(undefined, { month: "long", day: "numeric" })}
+        <DayPane key={selected} day={selected} events={dayEvents} spoilerFree={spoilerFree} onOpen={open} followed={followed} />
+      </div>
+      {subscribe && <SubscribeModal onClose={() => setSubscribe(false)} />}
+    </section>
+  );
+}
+
+/**
+ * DayPane is the selected day's agenda. Beside the month (xl and up) it is
+ * exactly as tall as the month grid and scrolls on its own; stacked under
+ * it, it is capped to most of the screen. Keyed by day, so league picks reset. Live games come first, then one
+ * header per start time; league chips narrow a busy day.
+ */
+function DayPane({
+  day,
+  events,
+  spoilerFree,
+  onOpen,
+  followed,
+}: {
+  day: string;
+  events: SportsEvent[];
+  spoilerFree: boolean;
+  onOpen: (id: number) => void;
+  followed: (e: SportsEvent) => boolean;
+}) {
+  const [picked, setPicked] = useState<string[]>([]);
+  const counts = useMemo(() => leagueCounts(events), [events]);
+  const shown = picked.length ? events.filter((e) => picked.includes(leagueLabel(e))) : events;
+  const live = shown.filter((e) => isLive(e));
+  const rest = shown.filter((e) => !isLive(e));
+  const slots = useMemo(() => timeSlots(rest, followed), [rest, followed]);
+  const toggle = (l: string) => setPicked((p) => (p.includes(l) ? p.filter((x) => x !== l) : [...p, l]));
+  return (
+    <div className="relative min-h-80 min-w-0">
+      <div className="flex max-h-[75vh] flex-col overflow-hidden rounded-2xl border border-border bg-panel xl:absolute xl:inset-0 xl:max-h-none">
+        <div className="flex flex-col gap-2 border-b border-border px-4 py-3">
+          <h2 className="flex items-baseline gap-2 font-display text-lg font-bold text-strong">
+            {dayLabel(day)}
+            <span className="text-sm font-normal text-muted">
+              {localDayStart(day).toLocaleDateString(undefined, { month: "long", day: "numeric" })}
+            </span>
+            <span className="ml-auto text-xs font-normal tabular-nums text-muted">
+              {events.length} {events.length === 1 ? "game" : "games"}
             </span>
           </h2>
-          {dayEvents.length === 0 ? (
-            <p className="text-sm text-muted">Nothing scheduled.</p>
-          ) : (
-            <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-panel">
-              {dayEvents.map((e) => (
-                <EventRow key={e.id} e={e} spoilerFree={spoilerFree} onOpen={open} compact />
+          {counts.length > 1 && (
+            <div className="flex flex-wrap gap-1.5">
+              {counts.map((c) => (
+                <Chip key={c.label} on={picked.includes(c.label)} onClick={() => toggle(c.label)}>
+                  {c.label}
+                  <span className="text-xs tabular-nums text-muted">{c.count}</span>
+                </Chip>
               ))}
             </div>
           )}
         </div>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {events.length === 0 && <p className="px-4 py-3 text-sm text-muted">Nothing scheduled.</p>}
+          {live.length > 0 && (
+            <div>
+              <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-panel/95 px-4 py-1.5 backdrop-blur">
+                <LiveBadge label="LIVE NOW" />
+                <span className="text-xs tabular-nums text-muted">{live.length}</span>
+              </div>
+              <div className="divide-y divide-border">
+                {live.map((e) => (
+                  <EventRow key={e.id} e={e} spoilerFree={spoilerFree} onOpen={onOpen} compact hideTime />
+                ))}
+              </div>
+            </div>
+          )}
+          {slots.map((sl) => (
+            <div key={sl.key}>
+              <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-panel/95 px-4 py-1.5 text-xs font-semibold text-strong backdrop-blur">
+                {sl.tbd ? "Time to be decided" : sl.start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+                <span className="font-normal tabular-nums text-muted">{sl.count}</span>
+              </div>
+              <div className="divide-y divide-border border-b border-border">
+                {sl.leagues.flatMap((g) => g.events).map((e) => (
+                  <EventRow key={e.id} e={e} spoilerFree={spoilerFree} onOpen={onOpen} compact hideTime />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
-      {subscribe && <SubscribeModal onClose={() => setSubscribe(false)} />}
-    </section>
+    </div>
   );
 }
 
