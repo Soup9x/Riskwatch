@@ -163,8 +163,11 @@ func (st *Store) ListLog(ctx context.Context, q LogQuery) ([]LogEntry, error) {
 	if q.Limit <= 0 || q.Limit > 500 {
 		q.Limit = 100
 	}
-	rows, err := st.db.QueryContext(ctx, `SELECT id, at, user_id, username, action, ok, client_ip, user_agent, detail
-		FROM auth_log WHERE `+strings.Join(where, " AND ")+` ORDER BY id DESC LIMIT ?`, append(args, q.Limit)...)
+	cond := " WHERE " + strings.Join(where, " AND ")
+	//nolint:gosec // G202: cond is fixed clauses with ? placeholders
+	query := `SELECT id, at, user_id, username, action, ok, client_ip, user_agent, detail
+		FROM auth_log` + cond + ` ORDER BY id DESC LIMIT ?`
+	rows, err := st.db.QueryContext(ctx, query, append(args, q.Limit)...)
 	if err != nil {
 		return nil, err
 	}

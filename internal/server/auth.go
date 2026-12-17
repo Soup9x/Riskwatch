@@ -288,10 +288,10 @@ func (s *server) signInFailed(r *http.Request, username string, userID int64, ac
 		s.loginLimit.Reset(ipKey)
 		wait := auth.BlockFor(b.Strikes)
 		s.audit(r, auth.LogEntry{Username: username, Action: auth.ActBlocked,
-			Detail: fmt.Sprintf("IP blocked for %s (strike %d)", wait, b.Strikes)})
+			Detail: fmt.Sprintf("IP blocked for %s (strike %d)", humanWait(wait), b.Strikes)})
 		data["strikes"], data["minutes"] = b.Strikes, int(wait.Minutes())
 		s.events.Publish(events.Event{Type: events.LoginRateLimited, Level: events.Warn,
-			Message: fmt.Sprintf("sign-in blocked for %s for %s after repeated failures (strike %d)", ip, wait, b.Strikes), Data: data})
+			Message: fmt.Sprintf("sign-in blocked for %s for %s after repeated failures (strike %d)", ip, humanWait(wait), b.Strikes), Data: data})
 	} else if userTripped {
 		s.events.Publish(events.Event{Type: events.LoginRateLimited, Level: events.Warn,
 			Message: fmt.Sprintf("sign-in for %q paused after repeated failures from several addresses", auth.NormalizeUsername(username)), Data: data})
@@ -786,4 +786,23 @@ func (s *server) handleRotateUserOutputs(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.rotateOutputs(w, r, u)
+}
+
+// humanWait says a block length the way people do: "15 minutes", "1 hour".
+func humanWait(d time.Duration) string {
+	switch {
+	case d >= 24*time.Hour && d%(24*time.Hour) == 0:
+		return plural(int(d/(24*time.Hour)), "day")
+	case d >= time.Hour && d%time.Hour == 0:
+		return plural(int(d/time.Hour), "hour")
+	default:
+		return plural(int(d.Round(time.Minute)/time.Minute), "minute")
+	}
+}
+
+func plural(n int, unit string) string {
+	if n == 1 {
+		return "1 " + unit
+	}
+	return fmt.Sprintf("%d %ss", n, unit)
 }

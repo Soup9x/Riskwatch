@@ -1,8 +1,21 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, matchPath, NavLink, Outlet, useLocation, useNavigate } from "react-router";
-import { useHealth, useLogout } from "../api/queries";
+import { useHealth, useLogout, useSecurityStatus } from "../api/queries";
 import { useUser } from "../lib/user";
-import { ChevronIcon, EyeLogo, GearIcon, ListIcon, LogoutIcon, MenuIcon, SearchIcon, SourceIcon, TvIcon } from "./icons";
+import {
+  ActivityIcon,
+  ChevronIcon,
+  EyeLogo,
+  GearIcon,
+  ListIcon,
+  LogoutIcon,
+  MenuIcon,
+  SearchIcon,
+  ShieldIcon,
+  SourceIcon,
+  TvIcon,
+  UserIcon,
+} from "./icons";
 import { CastProvider } from "./Cast";
 import { DockProvider } from "./PlayerDock";
 import { EventModalHost } from "./sports";
@@ -57,6 +70,7 @@ const sections: Section[] = [
       { to: "/dashboard", label: "Dashboard" },
       { to: "/stream-health", label: "Stream health" },
       { to: "/users", label: "Users" },
+      { to: "/security", label: "Security" },
       { to: "/notifications", label: "Notifications" },
       { to: "/system", label: "System", end: true },
       { to: "/system/updates", label: "Updates" },
@@ -114,6 +128,7 @@ export default function Layout() {
               <Brand />
             </header>
             <main className="min-w-0 flex-1 px-5 py-6 sm:px-8 lg:px-10 lg:py-8">
+              <TwoFactorBanner />
               <Outlet />
             </main>
             <EventModalHost />
@@ -254,29 +269,90 @@ function QuickSearch() {
   );
 }
 
+/** UserBox is the account button at the bottom of the sidebar; it opens a
+ * menu of the account pages and sign-out. */
 function UserBox() {
   const user = useUser();
   const logout = useLogout();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  const item = "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-fg transition-colors hover:bg-panel-hover hover:text-strong";
+  const close = () => setOpen(false);
   return (
-    <div className="flex items-center gap-2.5 rounded-xl border border-border bg-panel p-2.5">
-      <Link to="/account" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg hover:text-strong" title="Your account and client URLs">
+    <div ref={ref} className="relative">
+      {open && (
+        <div role="menu" aria-label="Account" className="rw-pop absolute inset-x-0 bottom-full z-50 mb-2 rounded-xl border border-[#2a2a30] bg-panel p-1.5 shadow-2xl shadow-black/70">
+          <Link role="menuitem" to="/account" className={item} onClick={close}>
+            <UserIcon /> Profile and apps
+          </Link>
+          <Link role="menuitem" to="/account/security" className={item} onClick={close}>
+            <ShieldIcon /> <span className="flex-1">Security</span>
+            {!user.two_factor && <span className="rounded-full bg-warn/15 px-1.5 py-0.5 text-[10px] font-medium text-warn">2FA off</span>}
+          </Link>
+          <Link role="menuitem" to="/account/activity" className={item} onClick={close}>
+            <ActivityIcon /> Activity and devices
+          </Link>
+          {user.role === "admin" && (
+            <Link role="menuitem" to="/security" className={item} onClick={close}>
+              <ListIcon /> Everyone's sign-ins
+            </Link>
+          )}
+          <div className="my-1 border-t border-border" />
+          <button role="menuitem" type="button" className={item} onClick={() => logout.mutate()}>
+            <LogoutIcon /> Sign out
+          </button>
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        className={`flex w-full items-center gap-2.5 rounded-xl border bg-panel p-2.5 text-left transition-colors ${open ? "border-raised-line" : "border-border hover:border-raised-line"}`}
+        title="Your account"
+      >
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#450a0a] text-sm font-bold text-[#fecaca] uppercase">
           {user.username.slice(0, 1)}
         </span>
-        <span className="min-w-0">
+        <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold text-strong">{user.username}</span>
           <HealthLine role={user.role} />
         </span>
-      </Link>
-      <button
-        type="button"
-        onClick={() => logout.mutate()}
-        className="rounded-lg p-1.5 text-muted transition-colors hover:bg-panel-hover hover:text-strong"
-        title="Sign out"
-        aria-label="Sign out"
-      >
-        <LogoutIcon />
+        <span className={`text-muted transition-transform ${open ? "" : "rotate-180"}`}>
+          <ChevronIcon />
+        </span>
       </button>
+    </div>
+  );
+}
+
+/** TwoFactorBanner tells an admin the server requires 2FA they don't have. */
+function TwoFactorBanner() {
+  const user = useUser();
+  const status = useSecurityStatus();
+  const { pathname } = useLocation();
+  if (user.role !== "admin" || !status.data?.setup_required || pathname === "/account/security") return null;
+  return (
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-sm text-warn">
+      <span>This server requires two-factor sign-in for admins. Admin pages stay locked until you turn it on.</span>
+      <Link to="/account/security" className="rounded-lg border border-warn/50 px-3 py-1 font-medium hover:bg-warn/10">
+        Turn it on
+      </Link>
     </div>
   );
 }

@@ -22,6 +22,7 @@ import SystemPage from "./pages/System";
 import StreamHealthPage from "./pages/StreamHealth";
 import ApiDocsPage from "./pages/ApiDocs";
 import UsersPage from "./pages/Users";
+import SecurityPage from "./pages/Security";
 import WatchPage, { StreamWatchPage } from "./pages/Watch";
 import AutoChannelsPage from "./pages/AutoChannels";
 import FixPage from "./pages/Fix";
@@ -70,6 +71,9 @@ function AppRoutes() {
         <Route path="watch/:id" element={<WatchPage />} />
         <Route path="watch/stream/:id" element={<StreamWatchPage />} />
         <Route path="account" element={<AccountPage />} />
+        <Route path="account/security" element={<AccountPage tab="security" />} />
+        <Route path="account/activity" element={<AccountPage tab="activity" />} />
+        <Route path="security" element={<AdminOnly><SecurityPage /></AdminOnly>} />
         <Route path="dashboard" element={<AdminOnly><DashboardPage /></AdminOnly>} />
         <Route path="stream-health" element={<AdminOnly><StreamHealthPage /></AdminOnly>} />
         <Route path="channels" element={<AdminOnly><ChannelsPage /></AdminOnly>} />

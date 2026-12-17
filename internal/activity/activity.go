@@ -304,8 +304,11 @@ func (s *Store) List(ctx context.Context, q Query) ([]Session, error) {
 	if q.Limit <= 0 || q.Limit > 500 {
 		q.Limit = 100
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, user_id, username, channel_id, channel, output, preset, client_ip, user_agent, started_at, ended_at, bytes
-		FROM stream_sessions WHERE `+strings.Join(where, " AND ")+` ORDER BY id DESC LIMIT ?`, append(args, q.Limit)...)
+	cond := " WHERE " + strings.Join(where, " AND ")
+	//nolint:gosec // G202: cond is fixed clauses with ? placeholders
+	query := `SELECT id, user_id, username, channel_id, channel, output, preset, client_ip, user_agent, started_at, ended_at, bytes
+		FROM stream_sessions` + cond + ` ORDER BY id DESC LIMIT ?`
+	rows, err := s.db.QueryContext(ctx, query, append(args, q.Limit)...)
 	if err != nil {
 		return nil, err
 	}
