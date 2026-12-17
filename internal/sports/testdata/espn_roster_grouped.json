@@ -1,0 +1,4 @@
+{"team": {"id": "2"}, "athletes": [
+  {"position": "offense", "items": [{"id": "201", "fullName": "Jalen Whitcombe"}, {"id": "202", "fullName": "Ana Kowalczyk"}]},
+  {"position": "defense", "items": [{"id": "203", "fullName": "Dylan Price"}]}
+]}

@@ -227,12 +227,15 @@ const Band = 10.0
 // Item is one of a channel's streams, in listed (priority) order.
 type Item struct {
 	Pinned bool
-	Score  float64
+	// Wrong: a caption check found it playing another game.
+	Wrong bool
+	Score float64
 }
 
 // Order returns the failover order of items as indices: pinned streams
-// first, then in health mode by score band (best first), else as listed.
-// Ties keep the listed order.
+// first, then streams not known to play the wrong game, then in health
+// mode by score band (best first), else as listed. Ties keep the listed
+// order.
 func Order(mode string, items []Item) []int {
 	idx := make([]int, len(items))
 	for i := range idx {
@@ -242,6 +245,9 @@ func Order(mode string, items []Item) []int {
 		x, y := items[idx[a]], items[idx[b]]
 		if x.Pinned != y.Pinned {
 			return x.Pinned
+		}
+		if x.Wrong != y.Wrong {
+			return y.Wrong
 		}
 		if mode == OrderManual {
 			return false

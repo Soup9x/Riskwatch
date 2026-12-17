@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { useProviders, useResetStreamHealth, useStreamHealth } from "../api/queries";
-import type { StreamHealth } from "../api/types";
-import { HealthBadge } from "../components/HealthBadge";
-import { Button, Empty, ErrorText, PageHeader, Select } from "../components/ui";
+import { useProviders, useResetStreamHealth, useStreamChecks, useStreamHealth, useUpdateStreamCheckSettings } from "../api/queries";
+import type { StreamCheck, StreamHealth } from "../api/types";
+import { CheckBadge, HealthBadge } from "../components/HealthBadge";
+import { Button, Card, Checkbox, Empty, ErrorText, PageHeader, Select } from "../components/ui";
+import { checkDetail } from "../lib/checks";
 import { healthDetail, problemLabel } from "../lib/health";
 import { relativeTime } from "../lib/time";
 
@@ -38,6 +39,7 @@ export default function StreamHealthPage() {
           </>
         }
       />
+      <WrongGameChecks />
       <ErrorText error={list.error} />
       {items.length === 0 && !list.isPending ? (
         <Empty>No stream has played yet. Scores appear here once people watch.</Empty>
@@ -102,5 +104,69 @@ function Row({ s }: { s: StreamHealth }) {
         </Button>
       </td>
     </tr>
+  );
+}
+
+/** WrongGameChecks: caption-check settings and the latest checks of event channels' streams. */
+function WrongGameChecks() {
+  const [all, setAll] = useState(false);
+  const checks = useStreamChecks({ limit: all ? 200 : 8 });
+  const save = useUpdateStreamCheckSettings();
+  const set = checks.data?.settings;
+  const running = new Set(checks.data?.running ?? []);
+  const items = checks.data?.items ?? [];
+  const total = checks.data?.total ?? 0;
+  return (
+    <Card title="Wrong-game checks" className="mb-4">
+      <p className="mb-3 text-sm text-muted">
+        While a game is on, each stream of its event channel is checked about every 20 minutes: its closed captions are read for a minute and the team,
+        city and player names are compared with the game it&apos;s labelled with and every other game on. A stream naming another game goes last in
+        failover and shows on the Fix page. Streams without captions stay &ldquo;unknown&rdquo;, never &ldquo;wrong&rdquo;.
+      </p>
+      {set && (
+        <div className="mb-3 flex flex-wrap gap-x-6 gap-y-2">
+          <Checkbox label="Check streams" checked={set.enabled} onChange={(v) => save.mutate({ enabled: v })} />
+          <Checkbox
+            label="Open a stream on a free provider connection (given up as soon as someone needs it)"
+            checked={set.open_streams}
+            onChange={(v) => save.mutate({ open_streams: v })}
+          />
+        </div>
+      )}
+      {set && !set.open_streams && set.enabled && (
+        <p className="mb-3 text-xs text-muted">Only streams someone is already watching are checked.</p>
+      )}
+      <ErrorText error={checks.error ?? save.error} />
+      {items.length === 0 ? (
+        <p className="text-sm text-muted">No checks yet. They start once an event channel&apos;s game is on.</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-border text-sm">
+          {items.map((c) => (
+            <CheckRow key={c.stream_id} c={c} running={running.has(c.stream_id)} />
+          ))}
+        </ul>
+      )}
+      {total > 8 && (
+        <Button variant="ghost" className="mt-2" onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${total}`}
+        </Button>
+      )}
+    </Card>
+  );
+}
+
+function CheckRow({ c, running }: { c: StreamCheck; running: boolean }) {
+  return (
+    <li className="flex items-center gap-2 py-1.5">
+      <CheckBadge check={c} />
+      <div className="min-w-0 flex-1">
+        <div className="truncate">
+          {c.channel_name || c.event_title} <span className="text-xs text-muted">· {c.stream_name} · {c.provider_name}</span>
+        </div>
+        <div className="truncate text-xs text-muted" title={checkDetail(c)}>
+          {running ? "Checking now…" : checkDetail(c)}
+        </div>
+      </div>
+    </li>
   );
 }
