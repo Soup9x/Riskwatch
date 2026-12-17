@@ -358,8 +358,30 @@ function PlayerView({
       }, 6000);
     };
     video.addEventListener("playing", onPlaying);
+    // Safari's own player doesn't always fire "playing" for a live HLS
+    // stream: the picture moving is proof enough.
+    let lastTime = -1;
+    const onTimeUpdate = () => {
+      if (stopped || video.paused) return;
+      if (lastTime >= 0 && video.currentTime > lastTime) {
+        video.removeEventListener("timeupdate", onTimeUpdate);
+        onPlaying();
+      }
+      lastTime = video.currentTime;
+    };
+    // A picture that loaded but sits paused (play() neither started nor
+    // refused, seen on iPhone) gets the Play button: a tap always starts it.
+    let stuckTimer: ReturnType<typeof setTimeout> | undefined;
+    const onLoaded = () => {
+      clearTimeout(stuckTimer);
+      stuckTimer = setTimeout(() => {
+        if (!stopped && video.paused) setState((st) => (st.kind === "loading" ? { kind: "blocked" } : st));
+      }, 4000);
+    };
     if (native) {
       video.addEventListener("error", onNativeError);
+      video.addEventListener("timeupdate", onTimeUpdate);
+      video.addEventListener("loadeddata", onLoaded);
       void startNative();
     } else {
       void start();
@@ -370,6 +392,9 @@ function PlayerView({
       clearTimeout(audioCheck);
       video.removeEventListener("playing", onPlaying);
       video.removeEventListener("error", onNativeError);
+      video.removeEventListener("timeupdate", onTimeUpdate);
+      video.removeEventListener("loadeddata", onLoaded);
+      clearTimeout(stuckTimer);
       if (castId) void stopCast(castId).catch(() => undefined);
       teardown();
       // Drop the media source so the browser releases the stream at once.
@@ -443,7 +468,15 @@ function PlayerView({
             if (v.dataset.pausedAt && end - v.currentTime > 5) v.currentTime = Math.max(0, end - 1.5);
           }}
         />
-        {overlay && <div className="rw-player-overlay absolute inset-0 flex items-center justify-center bg-black/70">{overlay}</div>}
+        {overlay && (
+          <div
+            className={`rw-player-overlay absolute inset-0 flex items-center justify-center bg-black/70 ${
+              state.kind === "loading" || state.kind === "reconnecting" ? "pointer-events-none" : ""
+            }`}
+          >
+            {overlay}
+          </div>
+        )}
       </div>
       {!compact && (
         <div className="rw-player-extra flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted">

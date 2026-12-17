@@ -199,7 +199,7 @@ func TestSessionPlaylistAndSegments(t *testing.T) {
 	}
 	// 20 s in 2 s segments: 9 finished (the last is still open); Keep 5,
 	// the playlist hides the oldest two.
-	want := "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:6\n" +
+	want := "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:6\n" +
 		"#EXTINF:2.000,\n6.ts\n#EXTINF:2.000,\n7.ts\n#EXTINF:2.000,\n8.ts\n"
 	if pl != want {
 		t.Errorf("playlist:\n%s\nwant:\n%s", pl, want)
@@ -304,5 +304,34 @@ func TestManagerLimitsAndExpiry(t *testing.T) {
 	}
 	if m.Count() != 0 {
 		t.Errorf("casts never opened must expire, %d left", m.Count())
+	}
+}
+
+// Safari stalls a live playlist whose EXT-X-TARGETDURATION changes between
+// reloads, so it starts at twice the target and only ever goes up.
+func TestPlaylistTargetDurationIsStable(t *testing.T) {
+	m := NewManager(Options{Target: 3 * time.Second, Keep: 8})
+	s := &Session{m: m, state: "running"}
+	seg := func(seq int64, d time.Duration) Segment { return Segment{Seq: seq, Duration: d} }
+	target := func() string {
+		pl := s.renderLocked(func(seq int64) string { return fmt.Sprintf("%d.ts", seq) })
+		for _, line := range strings.Split(pl, "\n") {
+			if v, ok := strings.CutPrefix(line, "#EXT-X-TARGETDURATION:"); ok {
+				return v
+			}
+		}
+		return ""
+	}
+	s.segs = []Segment{seg(0, 3*time.Second), seg(1, 3200*time.Millisecond)}
+	if got := target(); got != "6" {
+		t.Fatalf("first playlist: target %s, want 6", got)
+	}
+	s.segs = append(s.segs, seg(2, 7500*time.Millisecond))
+	if got := target(); got != "8" {
+		t.Fatalf("after a long segment: target %s, want 8", got)
+	}
+	s.segs = []Segment{seg(3, 3*time.Second), seg(4, 3*time.Second)}
+	if got := target(); got != "8" {
+		t.Fatalf("after the long segment left: target %s, want 8 (never lowered)", got)
 	}
 }
