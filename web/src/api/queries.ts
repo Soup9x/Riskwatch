@@ -874,6 +874,23 @@ export function useCreateAPIKey() {
   });
 }
 
+/** useApproveTV pairs the TV app showing a code with this account. */
+export function useApproveTV() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (code: string) => unwrap(await api.POST("/me/tv/pair", { body: { code } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["me", "api-keys"] }),
+  });
+}
+
+/** useInstallRoku sideloads the Roku channel onto a Roku in developer mode (admins). */
+export function useInstallRoku() {
+  return useMutation({
+    mutationFn: async (body: { host: string; password: string; server: string }) =>
+      unwrap(await api.POST("/tv/roku/install", { body })),
+  });
+}
+
 export function useDeleteAPIKey() {
   const qc = useQueryClient();
   return useMutation({

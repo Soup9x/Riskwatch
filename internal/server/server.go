@@ -27,6 +27,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/sports"
 	"github.com/Soup9x/Riskwatch/internal/stream"
 	"github.com/Soup9x/Riskwatch/internal/transcode"
+	"github.com/Soup9x/Riskwatch/internal/tvapps"
 	"github.com/Soup9x/Riskwatch/internal/updater"
 	"github.com/Soup9x/Riskwatch/internal/verify"
 )
@@ -113,6 +114,10 @@ type server struct {
 	trustedProxies []netip.Prefix
 	loginLimit     *auth.Limiter
 	tokenLimit     *auth.Limiter
+	pairings       *auth.Pairings
+	pairStarts     *auth.Limiter // new TV pairing codes per IP
+	pairCodes      *auth.Limiter // wrong pairing codes per user
+	roku           tvapps.RokuInstaller
 	started        time.Time
 	now            func() time.Time
 }
@@ -134,6 +139,10 @@ func New(opts Options) http.Handler {
 		auth: opts.Auth, streams: opts.Streams, health: opts.Health, checks: opts.Checks, checker: opts.Checker, activity: opts.Activity, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, auto: opts.Auto, updater: opts.Updater, baseURL: opts.BaseURL, castURL: opts.CastURL, trustedProxies: opts.TrustedProxies,
 		started: now(), now: now}
 	s.loginLimit, s.tokenLimit = newLimiters(now)
+	// A TV starts a pairing, and again each time a code expires; a
+	// signed-in account may mistype a code a few times, never guess them.
+	s.pairings = auth.NewPairings(now)
+	s.pairStarts, s.pairCodes = auth.NewLimiter(30, 15*time.Minute, now), auth.NewLimiter(10, 15*time.Minute, now)
 	s.logos = opts.Logos
 	if s.logos == nil {
 		s.logos = logos.New(logos.Options{})
@@ -177,6 +186,8 @@ func (s *server) routesV1(r chi.Router) {
 		r.Post("/auth/login", s.requireAuthStore(s.handleLogin))
 		r.Post("/auth/setup", s.requireAuthStore(s.handleSetup))
 		r.Post("/auth/login/2fa", s.requireAuthStore(s.handleLoginTwoFactor))
+		r.Post("/tv/pair", s.requireAuthStore(s.handlePairStart))
+		r.Post("/tv/pair/poll", s.requireAuthStore(s.handlePairPoll))
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.authenticate)
@@ -195,6 +206,8 @@ func (s *server) routesV1(r chi.Router) {
 			r.Get("/me/api-keys", s.handleListAPIKeys)
 			r.Post("/me/api-keys", s.handleCreateAPIKey)
 			r.Delete("/me/api-keys/{id}", s.handleDeleteAPIKey)
+			r.Post("/me/tv/pair", s.handlePairApprove)
+			r.Get("/tv/roku.zip", s.handleRokuPackage)
 			r.With(s.requireCatalog).Post("/watch/plan", s.handleWatchPlan)
 			r.With(s.requireCatalog).Post("/cast", s.handleCreateCast)
 			r.Delete("/cast/{id}", s.handleStopCast)
@@ -328,6 +341,15 @@ func (s *server) routesV1(r chi.Router) {
 		r.Use(requireAdmin)
 		r.With(s.requireCatalog).Post("/providers/{id}/upload", s.handleUploadProvider)
 		r.With(s.requireGuide).Post("/guide/sources/{id}/upload", s.handleUploadGuideSource)
+	})
+
+	// Installing on a Roku uploads the package and waits for the Roku to
+	// unpack and start it, which can outlast the API's 30 s.
+	r.Group(func(r chi.Router) {
+		r.Use(middleware.Timeout(2 * time.Minute))
+		r.Use(s.authenticate)
+		r.Use(requireAdmin)
+		r.Post("/tv/roku/install", s.handleRokuInstall)
 	})
 
 	// The browser player streams for as long as someone watches, so its

@@ -69,6 +69,16 @@ Open a game in the player, then press **AirPlay** (Safari on iPhone, iPad or Mac
 - Chromecast only works when Riskwatch is opened over **HTTPS** (Google's rule for web pages); the Cast button is greyed out on `http://` addresses. AirPlay works over plain `http://`.
 - Behind Cloudflare Access, add a bypass rule for `/cast/*` (the links carry their own token) or set `RISKWATCH_CAST_URL` to the LAN address.
 
+### Riskwatch on your Roku
+
+Riskwatch has its own Roku app with Live now, Up next, later today, tomorrow, My teams and your channels, all playable with the remote. Roku only allows apps outside its store through **developer mode**, which you turn on once:
+
+1. On the Roku remote press **Home ×3, Up ×2, Right, Left, Right, Left, Right**. Accept the terms and choose a developer password. The Roku restarts and shows its address (also under *Settings → Network → About*).
+2. In Riskwatch open **Account → Profile and apps → TV apps → Install on a Roku**. Check *Address the TV uses* (use the server's local address, such as `http://192.168.1.20:9191`, if you normally open Riskwatch through Cloudflare Access), then enter the Roku's address and developer password and press **Install on Roku** (admins). Others can press *Download the Roku package* and upload the zip at `http://<roku address>` themselves.
+3. Riskwatch starts on the TV and shows a code. Type it under **TV apps** (or open the address the TV shows on your phone). The TV is now signed in as you, without your password.
+
+To update the app after updating Riskwatch, press **Install on Roku** again: it replaces the old copy and keeps the sign-in. A Roku holds one developer app at a time. Each paired TV is listed under *API keys* as `TV: <name>`; revoke it there to sign that TV out. On the Roku, ★ opens Refresh, Sign out and Change server. Scores show only if you turned spoiler-free off. Games play over HLS through Riskwatch, like casting, so the TV never contacts your provider.
+
 ## 8. Add people
 
 **Admin → Users → Add user.** *Viewers* can watch, use the guide, search, follow teams and get their own app URLs; *admins* can change everything. Set how many streams each may watch at once.

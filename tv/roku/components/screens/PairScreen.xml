@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PairScreen shows the pairing code the owner approves on the website. -->
+<component name="PairScreen" extends="Group">
+  <interface>
+    <field id="code" type="string" onChange="onChange" />
+    <field id="pairUrl" type="string" onChange="onChange" />
+    <field id="server" type="string" onChange="onChange" />
+    <field id="status" type="string" onChange="onChange" />
+    <field id="changeServer" type="boolean" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/util.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/PairScreen.brs" />
+  <children>
+    <Rectangle width="1920" height="1080" color="0x0B0B0CFF" />
+    <Rectangle width="8" height="44" translation="[96,58]" color="0xB91C1CFF" />
+    <Label id="brand" text="Riskwatch" translation="[118,52]" height="56" vertAlign="center" color="0xF4F4F5FF" />
+    <Label id="heading" text="Sign in to this TV" translation="[0,230]" width="1920" horizAlign="center" color="0xF4F4F5FF" />
+    <Label id="steps" translation="[360,320]" width="1200" horizAlign="center" wrap="true" color="0x9CA3AFFF" />
+    <Rectangle id="codeBox" translation="[610,470]" width="700" height="170" color="0x17171BFF" />
+    <Label id="code" translation="[610,470]" width="700" height="170" horizAlign="center" vertAlign="center" color="0xF4F4F5FF" />
+    <Label id="url" translation="[0,680]" width="1920" horizAlign="center" color="0xF87171FF" />
+    <Label id="status" translation="[360,780]" width="1200" horizAlign="center" wrap="true" color="0x9CA3AFFF" />
+    <Label id="server" translation="[96,980]" width="1300" color="0x6B7280FF" />
+    <Label id="hint" text="★  Change server" translation="[1424,980]" width="400" horizAlign="right" color="0x6B7280FF" />
+  </children>
+</component>

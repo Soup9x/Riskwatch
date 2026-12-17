@@ -968,6 +968,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tv/pair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start pairing a TV app
+         * @description A Riskwatch TV app calls this without credentials and shows the code (XXXX-XXXX) and pair_url. Its owner approves the code on the website (POST /me/tv/pair) while signed in, so passwords and two-factor codes are never typed on the TV. The app then polls /tv/pair/poll every interval seconds with device_token, which is secret. Codes expire after 10 minutes; each IP may start 30 pairings per 15 minutes.
+         */
+        post: operations["startTVPairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tv/pair/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask whether a TV's pairing code was approved
+         * @description 202 while the code waits for approval. Once approved, 200 returns an API key named "TV: <device name>" for the approving user, exactly once; the TV sends it as Authorization Bearer from then on, and the user can revoke it under Profile and apps like any key. 404 (code expired) means the code expired or was already used: start again. Unknown device tokens count toward the same per-IP limit as bad output URLs.
+         */
+        post: operations["pollTVPairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tv/roku.zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download the Riskwatch Roku channel
+         * @description The channel as a zip to upload on a Roku in developer mode (http://<roku address>, Development Application Installer). It includes config.json naming the server, so the TV only asks for a pairing code.
+         */
+        get: operations["getRokuPackage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tv/roku/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install the Roku channel on a Roku in developer mode
+         * @description Uploads the channel to http://<host>/plugin_install as user rokudev (digest auth), replacing the developer channel already there; the Roku starts it. Admins only, because the server contacts a host on its network. The developer password is used once, never stored or logged. Run it again to update the channel after a Riskwatch update.
+         */
+        post: operations["installRoku"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/logout": {
         parameters: {
             query?: never;
@@ -1429,6 +1509,26 @@ export interface paths {
         post?: never;
         /** Revoke an API key */
         delete: operations["deleteMyAPIKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/tv/pair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pair the TV showing a code with your account
+         * @description Approves the code a TV app shows; its next poll receives an API key for you. Ten wrong codes in 15 minutes pause approvals for your account.
+         */
+        post: operations["approveTVPairing"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3159,7 +3259,7 @@ export interface components {
             user_id: number | null;
             /** @description The account */
             username: string;
-            /** @description login, login_failed, two_factor_failed, blocked, logout, password_changed, password_reset, two_factor_enabled, two_factor_disabled, two_factor_reset, recovery_code_used, recovery_codes_renewed, session_revoked, sessions_revoked, outputs_rotated, api_key_created, api_key_deleted, unblocked, setting_changed, user_created, user_disabled, user_deleted, new_device, sharing_suspected. */
+            /** @description login, login_failed, two_factor_failed, blocked, logout, password_changed, password_reset, two_factor_enabled, two_factor_disabled, two_factor_reset, recovery_code_used, recovery_codes_renewed, session_revoked, sessions_revoked, outputs_rotated, api_key_created, api_key_deleted, unblocked, setting_changed, user_created, user_disabled, user_deleted, new_device, sharing_suspected, tv_paired. */
             action: string;
             ok: boolean;
             client_ip: string;
@@ -3672,6 +3772,47 @@ export interface components {
             /** @description This browser already plays it. */
             held?: boolean;
         };
+        PairStartInput: {
+            /** @description The TV's name, e.g. Living room Roku. */
+            name?: string;
+        };
+        PairStart: {
+            /** @description Shown on the TV, as XXXX-XXXX. */
+            code: string;
+            /** @description Secret; only the TV polls with it. */
+            device_token: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** @description Seconds between polls. */
+            interval: number;
+            /** @description The approval page with the code filled in (for a QR code). */
+            pair_url: string;
+        };
+        PairPollInput: {
+            device_token: string;
+        };
+        PairPoll: {
+            /** @enum {string} */
+            status: "pending" | "approved";
+            /** @description Once approved. Returned once. */
+            api_key?: string;
+            user?: components["schemas"]["User"];
+        };
+        PairApproveInput: {
+            /** @description The code the TV shows; case */
+            code: string;
+        };
+        PairApproved: {
+            device_name: string;
+        };
+        RokuInstallInput: {
+            /** @description The Roku's IP address (Settings, Network, About). */
+            host: string;
+            /** @description The developer password set when developer mode was turned on. */
+            password: string;
+            /** @description The address the TV should use. Defaults to the address of this request. */
+            server?: string;
+        };
         CastRequest: {
             /** @enum {string} */
             kind: "channel" | "stream";
@@ -3681,6 +3822,11 @@ export interface components {
             preset?: string;
             /** @description This browser plays it now and hands it over to the TV. */
             held?: boolean;
+            /**
+             * @description tv: a Riskwatch TV app plays the playlist itself. The URL then uses the address the app called (not RISKWATCH_CAST_URL or RISKWATCH_BASE_URL) and the streaming log shows output tv with the app's User-Agent.
+             * @enum {string}
+             */
+            client?: "" | "tv";
         };
         CastSession: {
             /** Format: int64 */
@@ -5926,6 +6072,134 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    startTVPairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairStartInput"];
+            };
+        };
+        responses: {
+            /** @description The code to show. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairStart"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    pollTVPairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairPollInput"];
+            };
+        };
+        responses: {
+            /** @description Approved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairPoll"];
+                };
+            };
+            /** @description Waiting for approval. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairPoll"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getRokuPackage: {
+        parameters: {
+            query?: {
+                /** @description The address the TV should use (http or https). Defaults to the address of this request. */
+                server?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The package. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    installRoku: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RokuInstallInput"];
+            };
+        };
+        responses: {
+            /** @description Installed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Roku refused the developer password (code roku_password). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The Roku couldn't be reached or didn't accept the package (code roku_install). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     logout: {
         parameters: {
             query?: never;
@@ -6665,6 +6939,33 @@ export interface operations {
                 content?: never;
             };
             404: components["responses"]["NotFound"];
+        };
+    };
+    approveTVPairing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PairApproveInput"];
+            };
+        };
+        responses: {
+            /** @description Approved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairApproved"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
         };
     };
     listUsers: {

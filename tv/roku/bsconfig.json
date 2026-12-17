@@ -1,0 +1,8 @@
+{
+  "rootDir": ".",
+  "files": ["manifest", "source/**/*", "components/**/*", "images/**/*"],
+  "stagingDir": "out/staging",
+  "outFile": "out/riskwatch-roku.zip",
+  "createPackage": true,
+  "diagnosticFilters": []
+}

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- OptionsScreen: a heading and a list to pick from (ways to watch a game, the menu). -->
+<component name="OptionsScreen" extends="Group">
+  <interface>
+    <field id="heading" type="string" onChange="onHeading" />
+    <field id="note" type="string" onChange="onHeading" />
+    <field id="options" type="array" onChange="onOptions" />
+    <field id="chosen" type="integer" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/util.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/OptionsScreen.brs" />
+  <children>
+    <Rectangle width="1920" height="1080" color="0x0B0B0CF2" />
+    <Rectangle width="8" height="56" translation="[160,150]" color="0xB91C1CFF" />
+    <Label id="heading" translation="[186,140]" width="1500" height="76" vertAlign="center" color="0xF4F4F5FF" />
+    <Label id="note" translation="[186,220]" width="1500" color="0x9CA3AFFF" />
+    <LabelList
+      id="list"
+      translation="[160,300]"
+      itemSize="[1200,76]"
+      numRows="9"
+      color="0xD4D4D8FF"
+      focusedColor="0xFFFFFFFF"
+      focusBitmapBlendColor="0xB91C1CFF"
+      vertFocusAnimationStyle="floatingFocus" />
+  </children>
+</component>

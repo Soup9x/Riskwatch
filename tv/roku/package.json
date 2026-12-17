@@ -1,0 +1,12 @@
+{
+  "name": "riskwatch-roku",
+  "private": true,
+  "license": "MIT",
+  "description": "Riskwatch for Roku: checks the channel with the BrighterScript compiler and builds the sideload zip.",
+  "scripts": {
+    "build": "bsc"
+  },
+  "devDependencies": {
+    "brighterscript": "0.73.10"
+  }
+}

@@ -9,3 +9,5 @@ web/dist/index.html
 *.db-*
 .env
 .updater
+tv/roku/node_modules
+tv/roku/out
