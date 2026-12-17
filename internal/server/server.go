@@ -159,6 +159,8 @@ func New(opts Options) http.Handler {
 
 	r.Get("/healthz", s.handleLiveness)
 	r.Head("/healthz", s.handleLiveness)
+	// The Android TV app, for the Downloader app on Google TV / Fire TV.
+	r.Get("/tv/android.apk", s.handleAndroidAPK)
 
 	r.Route("/api/v1", func(r chi.Router) {
 		s.routesV1(r)

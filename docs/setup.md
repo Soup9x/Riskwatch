@@ -85,6 +85,17 @@ Riskwatch has its own Roku app with Live now, Up next, later today, tomorrow, My
 
 To update the app after updating Riskwatch, press **Install on Roku** again: it replaces the old copy and keeps the sign-in. A Roku holds one developer app at a time. Each paired TV is listed under *API keys* as `TV: <name>`; revoke it there to sign that TV out. On the Roku, ★ opens Refresh, Sign out and Change server. Scores show only if you turned spoiler-free off. Games play over HLS through Riskwatch, like casting, so the TV never contacts your provider.
 
+### Riskwatch on Google TV, Android TV and Fire TV
+
+The Android TV app shows the same rows as the Roku app and plays with the remote. It isn't in an app store; you install it with the free **Downloader** app:
+
+1. Install **Downloader** (by AFTVnews) from the TV's app store.
+2. Allow it to install apps. Fire TV: *Settings → My Fire TV → Developer options → Install unknown apps* (no *Developer options*? open *About* and press the device name 7 times). Google TV: *Settings → System → About*, press *Android TV OS build* 7 times, then *Apps → Security & restrictions → Unknown sources* → Downloader.
+3. In Downloader, open `http://<your server>:9191/tv/android.apk` (the local address the TV reaches Riskwatch at) and choose **Install**.
+4. Open Riskwatch on the TV, type the server address, and enter the code it shows under *Account → Profile and apps → TV apps*.
+
+`/tv/android.apk` points at the newest build on GitHub (the `tv-android` release that CI publishes from `main`), so the TV needs internet access to download it. To update, open the same address in Downloader again and install over the old copy; the sign-in is kept. The top row of the home screen has Refresh, Change server and Sign out; Back leaves the player. Builds are signed with a shared debug key unless the repository has release-key secrets (`RISKWATCH_TV_KEYSTORE_B64`, `RISKWATCH_TV_KEYSTORE_PASSWORD`, `RISKWATCH_TV_KEY_ALIAS`, `RISKWATCH_TV_KEY_PASSWORD`); switching keys later means uninstalling once.
+
 ## 8. Add people
 
 **Admin → Users → Add user.** *Viewers* can watch, use the guide, search, follow teams and get their own app URLs; *admins* can change everything. Set how many streams each may watch at once.

@@ -45,8 +45,38 @@ export function PairTVCard({ initialCode = "" }: { initialCode?: string }) {
           Paired <span className="font-medium">{approve.data.device_name}</span>. It signs in within a few seconds.
         </p>
       )}
+      <AndroidSection />
       <RokuSection />
     </Card>
+  );
+}
+
+/** AndroidSection explains installing the Android TV app with the Downloader app. */
+function AndroidSection() {
+  const apk = `${window.location.origin}/tv/android.apk`;
+  return (
+    <details className="mt-4 border-t border-border pt-3">
+      <summary className="cursor-pointer text-sm font-medium text-strong">Install on Google TV, Android TV or Fire TV</summary>
+      <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-muted">
+        <li>
+          Install the free <span className="text-fg">Downloader</span> app (by AFTVnews) from the TV&apos;s app store.
+        </li>
+        <li>
+          Let it install apps: Fire TV: <span className="text-fg">Settings → My Fire TV → Developer options → Install unknown apps</span>{" "}
+          (no Developer options? open <span className="text-fg">About</span> and press the device name 7 times). Google TV:{" "}
+          <span className="text-fg">Settings → System → About</span>, press <span className="text-fg">Android TV OS build</span> 7 times, then{" "}
+          <span className="text-fg">Apps → Security &amp; restrictions → Unknown sources</span>.
+        </li>
+        <li>
+          In Downloader, open <span className="font-mono text-fg">{apk}</span> (use the address the TV reaches Riskwatch at) and choose
+          Install.
+        </li>
+        <li>Open Riskwatch on the TV, type this server&apos;s address and enter the code it shows above.</li>
+      </ol>
+      <p className="mt-2 text-xs text-muted">
+        To update, open the same address again in Downloader and install over the old version; you stay signed in.
+      </p>
+    </details>
   );
 }
 

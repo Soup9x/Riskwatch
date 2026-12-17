@@ -11,3 +11,4 @@ web/dist/index.html
 .updater
 tv/roku/node_modules
 tv/roku/out
+tv/android
