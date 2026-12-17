@@ -8,8 +8,12 @@ val buildNumber = (System.getenv("RISKWATCH_TV_BUILD") ?: "1").toInt()
 
 android {
     namespace = "app.riskwatch.tv"
-    // Compose 1.13, Coil 3.6 and androidx.core 1.19 need API 37 to compile.
-    compileSdk = 37
+    // Compose 1.13 needs API 37.1+ to compile (Coil 3.6 and androidx.core 1.19 need 37).
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "app.riskwatch.tv"
