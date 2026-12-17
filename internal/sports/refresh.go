@@ -70,6 +70,7 @@ type Service struct {
 	mu           sync.Mutex
 	running      map[int64]bool
 	lastLive     map[int64]time.Time // league -> last live status check
+	states       stateCache          // live game states (Auto-RedZone)
 	wg           sync.WaitGroup
 	ctx          context.Context
 	cancel       context.CancelFunc
@@ -240,27 +241,8 @@ func (s *Service) liveCheck(ctx context.Context, l League, now time.Time) error 
 	if busy || (!last.IsZero() && now.Sub(last) < liveEvery) {
 		return nil
 	}
-	rows, err := s.Store.db.QueryContext(ctx, `SELECT start_at FROM sports_events WHERE league_id = ? AND removed_at IS NULL
-		AND status IN (?, ?) AND start_at <= ? AND start_at >= ?`, l.ID, StatusScheduled, StatusLive, now.UTC(), now.Add(-liveBack).UTC())
+	days, err := s.liveDays(ctx, l.ID, now)
 	if err != nil {
-		return err
-	}
-	seen := map[string]bool{}
-	var days []time.Time
-	for rows.Next() {
-		var start time.Time
-		if err := rows.Scan(&start); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		d := start.In(espnZone)
-		d = time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, espnZone)
-		if k := d.Format("20060102"); !seen[k] {
-			seen[k] = true
-			days = append(days, d)
-		}
-	}
-	if err := rows.Close(); err != nil {
 		return err
 	}
 	if len(days) == 0 {

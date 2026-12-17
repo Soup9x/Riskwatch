@@ -102,3 +102,6 @@ export type Device = S["Device"];
 export type Block = S["Block"];
 export type SecuritySettings = S["SecuritySettings"];
 export type TwoFactorChallenge = S["TwoFactorChallenge"];
+export type RedZoneStatus = S["RedZoneStatus"];
+export type RedZoneGame = S["RedZoneGame"];
+export type RedZoneInput = S["RedZoneInput"];

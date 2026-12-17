@@ -187,7 +187,7 @@ func (s *server) writeGuide(w http.ResponseWriter, r *http.Request, gz bool, log
 		out = zw
 	}
 	icon := func(raw string) string { return logoURL(logoBase, raw) }
-	if err := outputs.WriteXMLTV(r.Context(), out, proxiedLogos(chans, logoBase), now.Add(-guidePast), now.Add(guideFuture), s.epg.Store.Export, icon); err != nil &&
+	if err := outputs.WriteXMLTV(r.Context(), out, proxiedLogos(chans, logoBase), now.Add(-guidePast), now.Add(guideFuture), s.guideExport, icon); err != nil &&
 		r.Context().Err() == nil {
 		s.log.Warn("writing XMLTV failed", "err", err)
 	}
@@ -269,6 +269,8 @@ func streamErrorStatus(err error) (int, string) {
 		return http.StatusTooManyRequests, "user_limit"
 	case errors.Is(err, stream.ErrProviderLimit):
 		return http.StatusServiceUnavailable, "provider_limit"
+	case errors.Is(err, stream.ErrNoGame):
+		return http.StatusServiceUnavailable, "no_game"
 	case errors.Is(err, stream.ErrUnknownPreset):
 		return http.StatusBadRequest, "unknown_preset"
 	case errors.Is(err, stream.ErrTranscodeOff):
@@ -608,7 +610,7 @@ func (s *server) xtreamEPG(w http.ResponseWriter, r *http.Request, full bool) {
 	}
 	xid := "riskwatch." + strconv.FormatInt(id, 10)
 	list := []map[string]any{}
-	err = s.epg.Store.Export(r.Context(), []int64{id}, from, to, func(ec epg.ExportChannel) error {
+	err = s.guideExport(r.Context(), []int64{id}, from, to, func(ec epg.ExportChannel) error {
 		for _, p := range ec.Programmes {
 			if !full && len(list) >= limit {
 				break

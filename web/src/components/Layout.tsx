@@ -31,6 +31,7 @@ const sections: Section[] = [
     items: [
       { to: "/", label: "Live Events", end: true },
       { to: "/guide", label: "Guide", end: true },
+      { to: "/redzone", label: "RedZone" },
       { to: "/sports", label: "Sports schedule", end: true },
       { to: "/calendar", label: "Calendar" },
       { to: "/teams", label: "My teams" },

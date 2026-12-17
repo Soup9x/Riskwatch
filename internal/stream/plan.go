@@ -101,13 +101,15 @@ func (m *Manager) Plan(ctx context.Context, userID int64, maxStreams int, tiles 
 	}
 	userStreams := 0
 	for _, vw := range m.viewers {
-		if vw.internal {
+		if vw.probe {
 			continue
 		}
+		// Transcoders and RedZone relays (internal viewers) keep the
+		// relays they read busy, but aren't anyone's streams.
 		if pr := relays[vw.relay.channelID]; pr != nil {
 			pr.viewers++
 		}
-		if vw.v.UserID == userID {
+		if !vw.internal && vw.v.UserID == userID {
 			userStreams++
 		}
 	}
@@ -158,7 +160,7 @@ func (m *Manager) Plan(ctx context.Context, userID int64, maxStreams int, tiles 
 			pt = p.Tiles[j]
 			pt.Status = TileShared
 		} else {
-			name, sources, err := m.opt.Resolver.ChannelSources(ctx, t.ID)
+			name, sources, err := m.planSources(ctx, t.ID)
 			switch {
 			case errors.Is(err, ErrNotFound) || (err == nil && len(sources) == 0):
 				pt.Status = TileUnavailable
@@ -205,4 +207,27 @@ func (m *Manager) Plan(ctx context.Context, userID int64, maxStreams int, tiles 
 	}
 	sort.Slice(p.Providers, func(i, j int) bool { return p.Providers[i].Name < p.Providers[j].Name })
 	return p, nil
+}
+
+// planSources resolves a tile's sources; a directed channel's are those of
+// the channel it would play now (none when there is no game).
+func (m *Manager) planSources(ctx context.Context, id int64) (string, []Source, error) {
+	if d := m.opt.Director; d != nil && id > 0 {
+		name, ok, err := d.Directed(ctx, id)
+		if err != nil {
+			return "", nil, err
+		}
+		if ok {
+			t := d.Preview(ctx, id)
+			if t == 0 {
+				return name, nil, nil
+			}
+			_, sources, err := m.opt.Resolver.ChannelSources(ctx, t)
+			if errors.Is(err, ErrNotFound) {
+				return name, nil, nil
+			}
+			return name, sources, err
+		}
+	}
+	return m.opt.Resolver.ChannelSources(ctx, id)
 }

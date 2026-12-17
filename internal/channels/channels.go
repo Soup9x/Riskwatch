@@ -58,6 +58,9 @@ type Channel struct {
 	StreamOrder string    `json:"stream_order"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	// RedZone: an Auto-RedZone channel, which plays other channels' games
+	// (no streams of its own).
+	RedZone bool `json:"redzone"`
 	// Auto is set when automatic management (M5) owns the channel.
 	Auto    *AutoInfo       `json:"auto"`
 	Streams []ChannelStream `json:"streams,omitempty"`
@@ -201,7 +204,7 @@ const channelCols = `c.id, c.name, c.number, c.group_id, COALESCE(g.name, ''), c
 	ca.kind, COALESCE(ca.locked, ''), ca.event_id, COALESCE(ca.feed, ''), ca.starts_at, ca.active_from, ca.active_until,
 	COALESCE((SELECT CASE WHEN l.abbreviation <> '' THEN l.abbreviation ELSE l.name END
 		FROM sports_events e JOIN sports_leagues l ON l.id = e.league_id WHERE e.id = ca.event_id), ''),
-	c.stream_order`
+	c.stream_order, EXISTS (SELECT 1 FROM redzone_channels rz WHERE rz.channel_id = c.id)`
 
 const channelFrom = ` FROM channels c LEFT JOIN channel_groups g ON g.id = c.group_id
 	LEFT JOIN channel_auto ca ON ca.channel_id = c.id`
@@ -221,7 +224,7 @@ func scanChannel(row interface{ Scan(...any) error }) (Channel, error) {
 	)
 	err := row.Scan(&c.ID, &c.Name, &num, &groupID, &c.GroupName, &c.LogoURL, &c.TvgID, &c.Enabled, &ruleID,
 		&c.CreatedAt, &c.UpdatedAt, &c.StreamCount, &c.ActiveStreamCount,
-		&autoKind, &locked, &eventID, &feed, &times[0], &times[1], &times[2], &league, &c.StreamOrder)
+		&autoKind, &locked, &eventID, &feed, &times[0], &times[1], &times[2], &league, &c.StreamOrder, &c.RedZone)
 	if autoKind.Valid {
 		a := &AutoInfo{Kind: autoKind.String, Locked: splitLocks(locked), EventID: int64Ptr(eventID), Feed: feed,
 			StartsAt: timePtr(times[0]), ActiveFrom: timePtr(times[1]), ActiveUntil: timePtr(times[2]), Active: true, League: league}

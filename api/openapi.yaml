@@ -55,6 +55,14 @@ tags:
       Sports schedules (M4): leagues followed from ESPN, TheSportsDB or your
       own provider's event stream names, their teams and scheduled events.
       Viewers can read events, teams and leagues; changes need an admin.
+  - name: redzone
+    description: >
+      Auto-RedZone channels: virtual channels that cut to whichever game in
+      progress is most exciting (score, time left, red zone, power play,
+      runners in scoring position, from ESPN's live game state). Each is an
+      ordinary channel in every output; it plays the chosen game's event
+      channel and joins the cuts into one continuous stream. Everyone can
+      read them; changes need an admin.
   - name: auto
     description: >
       Automatic channels (M5, admins only). Managed sources hand provider
@@ -2337,6 +2345,113 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /redzone:
+    get:
+      operationId: listRedZone
+      tags: [redzone]
+      summary: RedZone channels and their games in progress
+      responses:
+        "200":
+          description: Every RedZone channel, with its games most exciting first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/RedZoneStatus" }
+    post:
+      operationId: createRedZone
+      tags: [redzone]
+      summary: Create a RedZone channel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RedZoneInput" }
+      responses:
+        "201":
+          description: The new channel.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RedZoneStatus" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /redzone/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getRedZone
+      tags: [redzone]
+      summary: One RedZone channel (id is its channel id)
+      responses:
+        "200":
+          description: The channel and its games.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RedZoneStatus" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      operationId: updateRedZone
+      tags: [redzone]
+      summary: Change a RedZone channel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RedZoneInput" }
+      responses:
+        "200":
+          description: The changed channel.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RedZoneStatus" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: deleteRedZone
+      tags: [redzone]
+      summary: Delete a RedZone channel (and its channel)
+      responses:
+        "204": { description: Deleted. }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /redzone/{id}/lock:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      operationId: lockRedZone
+      tags: [redzone]
+      summary: Keep a RedZone channel on one game until it ends
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [event_id]
+              properties:
+                event_id: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: The channel.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RedZoneStatus" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: unlockRedZone
+      tags: [redzone]
+      summary: Let a RedZone channel pick games again
+      responses:
+        "200":
+          description: The channel.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RedZoneStatus" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /sports/events:
     get:
       operationId: listSportsEvents
@@ -3566,6 +3681,74 @@ components:
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/StreamHealth" } }
         total: { type: integer }
+    RedZoneInput:
+      type: object
+      properties:
+        name: { type: string }
+        number: { type: integer }
+        league_ids:
+          type: array
+          items: { type: integer, format: int64 }
+          description: "Only these leagues' games (and same-named leagues of the other data source); empty means every league."
+        source_ids:
+          type: array
+          items: { type: integer, format: int64 }
+          description: "Only event channels of these automatic channel sources; empty means any."
+        followed_only: { type: boolean, description: Only games of teams or leagues someone follows. }
+        min_dwell_seconds: { type: integer, minimum: 30, maximum: 1800, description: "How long a game stays on before a calmer game may replace it (default 120)." }
+    RedZoneReason:
+      type: object
+      required: [text, spoiler, moment]
+      properties:
+        text: { type: string }
+        spoiler: { type: boolean, description: "It gives the score away (hide it in spoiler-free mode)." }
+        moment: { type: boolean, description: "A play-by-play moment (red zone, power play): the channel stays until it is over." }
+    RedZoneGame:
+      type: object
+      required: [event_id, name, league, start_at, score, clock, break, moment, reasons, followed, channel_id]
+      properties:
+        event_id: { type: integer, format: int64 }
+        name: { type: string }
+        league: { type: string }
+        start_at: { type: string, format: date-time }
+        score: { type: number, description: "Excitement, 0-100 (bonuses can go past)." }
+        clock: { type: string, description: "Where the game is, such as 4th 2:31 or Bot 8th." }
+        break: { type: boolean, description: Halftime, an intermission or another break. }
+        moment: { type: boolean }
+        reasons:
+          type: array
+          items: { $ref: "#/components/schemas/RedZoneReason" }
+        followed: { type: boolean }
+        channel_id: { type: integer, format: int64, description: The channel it would play. }
+    RedZoneStatus:
+      type: object
+      required: [channel_id, name, number, enabled, logo_url, league_ids, source_ids, followed_only, min_dwell_seconds,
+        created_at, updated_at, playing, on_air_event_id, on_air_channel_id, on_air_since, locked_event_id, cuts, games]
+      properties:
+        channel_id: { type: integer, format: int64 }
+        name: { type: string }
+        number: { type: [integer, "null"] }
+        enabled: { type: boolean }
+        logo_url: { type: string }
+        league_ids:
+          type: array
+          items: { type: integer, format: int64 }
+        source_ids:
+          type: array
+          items: { type: integer, format: int64 }
+        followed_only: { type: boolean }
+        min_dwell_seconds: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        playing: { type: boolean, description: Someone is watching it now. }
+        on_air_event_id: { type: integer, format: int64, description: The game on screen (0 when not playing). }
+        on_air_channel_id: { type: integer, format: int64 }
+        on_air_since: { type: [string, "null"], format: date-time }
+        locked_event_id: { type: integer, format: int64, description: The game it is locked to (0 when none). }
+        cuts: { type: integer, description: Cuts since someone started watching. }
+        games:
+          type: array
+          items: { $ref: "#/components/schemas/RedZoneGame" }
     Channel:
       type: object
       required: [id, name, number, group_id, group_name, logo_url, tvg_id, enabled, rule_id, stream_count, active_stream_count, stream_order, created_at, updated_at]
@@ -3581,6 +3764,7 @@ components:
         rule_id: { type: [integer, "null"], format: int64, description: The sync rule that created it. }
         stream_count: { type: integer }
         active_stream_count: { type: integer, description: Streams the provider still lists. }
+        redzone: { type: boolean, description: "An Auto-RedZone channel: it plays other channels' games and has no streams of its own." }
         stream_order:
           type: string
           enum: [health, manual]

@@ -16,6 +16,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/epg"
 	"github.com/Soup9x/Riskwatch/internal/notify"
 	"github.com/Soup9x/Riskwatch/internal/providers"
+	"github.com/Soup9x/Riskwatch/internal/redzone"
 	"github.com/Soup9x/Riskwatch/internal/secrets"
 	"github.com/Soup9x/Riskwatch/internal/sports"
 	"github.com/Soup9x/Riskwatch/internal/verify"
@@ -76,6 +77,7 @@ func (s *server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 		de *notify.DeliveryError
 		sv *sports.ValidationError
 		xv *auto.ValidationError
+		rv *redzone.ValidationError
 	)
 	switch {
 	case errors.As(err, &pv):
@@ -90,6 +92,10 @@ func (s *server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 		writeError(w, http.StatusBadRequest, "invalid", sv.Msg)
 	case errors.As(err, &xv):
 		writeError(w, http.StatusBadRequest, "invalid", xv.Msg)
+	case errors.As(err, &rv):
+		writeError(w, http.StatusBadRequest, "invalid", rv.Msg)
+	case errors.Is(err, redzone.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, verify.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, verify.ErrNotChecked):

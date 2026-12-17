@@ -18,6 +18,7 @@ import ProvidersPage from "./pages/Providers";
 import RulesPage from "./pages/Rules";
 import SearchPage from "./pages/Search";
 import SportsPage from "./pages/Sports";
+import RedZonePage from "./pages/RedZone";
 import SystemPage from "./pages/System";
 import StreamHealthPage from "./pages/StreamHealth";
 import ApiDocsPage from "./pages/ApiDocs";
@@ -68,6 +69,7 @@ function AppRoutes() {
         <Route path="search" element={<SearchPage />} />
         <Route path="guide" element={<GuidePage />} />
         <Route path="sports" element={<SportsPage />} />
+        <Route path="redzone" element={<RedZonePage />} />
         <Route path="sports/leagues" element={<AdminOnly><LeaguesPage /></AdminOnly>} />
         <Route path="watch/:id" element={<WatchPage />} />
         <Route path="watch/stream/:id" element={<StreamWatchPage />} />
