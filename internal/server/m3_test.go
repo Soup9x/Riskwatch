@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -24,6 +25,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/health"
 	"github.com/Soup9x/Riskwatch/internal/notify"
 	"github.com/Soup9x/Riskwatch/internal/providers"
+	"github.com/Soup9x/Riskwatch/internal/redzone"
 	"github.com/Soup9x/Riskwatch/internal/secrets"
 	"github.com/Soup9x/Riskwatch/internal/sports"
 	"github.com/Soup9x/Riskwatch/internal/stream"
@@ -33,6 +35,7 @@ import (
 
 // testEnv is a fully wired server with an admin and their API key.
 type testEnv struct {
+	db       *sql.DB
 	h        http.Handler
 	auth     *auth.Store
 	streams  *stream.Manager
@@ -85,8 +88,9 @@ func buildEnv(t *testing.T, key string, mod func(*Options), withAdmin bool) *tes
 	t.Cleanup(streamLog.Close)
 	hs := health.NewStore(conn, nil, nil)
 	chans.Health = hs
+	rz := redzone.New(redzone.Options{DB: conn, Store: redzone.NewStore(conn, chans, nil)})
 	mgr := stream.NewManager(stream.Options{Resolver: StreamResolver(provs.Store, hs), Events: bus, Linger: 20 * time.Millisecond,
-		StartTimeout: 3 * time.Second, Health: hs, Sessions: streamLog})
+		StartTimeout: 3 * time.Second, Health: hs, Sessions: streamLog, Director: rz})
 	t.Cleanup(mgr.Close)
 	alerts := notify.New(notify.Options{DB: conn, Box: box, Logger: quietLogger(), RetryDelay: time.Millisecond})
 	t.Cleanup(alerts.Close)
@@ -112,11 +116,11 @@ func buildEnv(t *testing.T, key string, mod func(*Options), withAdmin bool) *tes
 	checker := verify.New(verify.Options{DB: conn, Store: checks, Prober: mgr, Rosters: sportsSvc, Events: bus})
 	t.Cleanup(checker.Close)
 	opts := Options{Logger: quietLogger(), DB: conn, Providers: provs, Channels: chans, EPG: guide, Auth: users,
-		Streams: mgr, Health: hs, Checks: checks, Checker: checker, Activity: streamLog, Events: bus, Notify: alerts, Transcode: tc, Sports: sportsSvc, Auto: autoSvc}
+		Streams: mgr, Health: hs, Checks: checks, Checker: checker, RedZone: rz, Activity: streamLog, Events: bus, Notify: alerts, Transcode: tc, Sports: sportsSvc, Auto: autoSvc}
 	if mod != nil {
 		mod(&opts)
 	}
-	env := &testEnv{h: New(opts), auth: users, streams: mgr, health: hs, bus: bus, sports: sportsSvc, activity: streamLog}
+	env := &testEnv{db: conn, h: New(opts), auth: users, streams: mgr, health: hs, bus: bus, sports: sportsSvc, activity: streamLog}
 	if withAdmin {
 		name, pass, role := "admin", "correct horse", auth.RoleAdmin
 		env.admin, err = users.CreateUser(ctx, auth.UserInput{Username: &name, Password: &pass, Role: &role})

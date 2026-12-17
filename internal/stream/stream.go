@@ -98,6 +98,8 @@ type Options struct {
 	// Sessions receives every viewer that starts and stops (the streaming
 	// log). Nil records nothing. Its methods must not block.
 	Sessions SessionRecorder
+	// Director runs directed channels (Auto-RedZone); nil: none.
+	Director Director
 	// Command starts FFmpeg (tests replace it).
 	Command func(ctx context.Context, path string, args []string) *exec.Cmd
 }
@@ -402,6 +404,17 @@ func (m *Manager) join(ctx context.Context, key relayKey, v Viewer, internal boo
 		}
 		m.mu.Unlock()
 		if sources == nil {
+			if d := m.opt.Director; d != nil && key.channel > 0 {
+				n, ok, err := d.Directed(ctx, key.channel)
+				if err != nil {
+					return nil, err
+				}
+				if ok {
+					// A directed channel has no sources of its own.
+					name, sources = n, []Source{}
+					continue
+				}
+			}
 			var err error
 			if name, sources, err = m.opt.Resolver.ChannelSources(ctx, key.channel); err != nil {
 				return nil, err
@@ -463,9 +476,12 @@ func (m *Manager) newRelayLocked(key relayKey, name string, sources []Source, pr
 	go func() {
 		defer m.wg.Done()
 		var err error
-		if key.preset != "" {
+		switch {
+		case key.preset != "":
 			err = r.runTranscode(sources)
-		} else {
+		case len(sources) == 0 && m.opt.Director != nil:
+			err = r.runDirected()
+		default:
 			err = r.run(sources)
 		}
 		r.finish(err)

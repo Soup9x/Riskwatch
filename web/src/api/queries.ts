@@ -14,6 +14,7 @@ import type {
   CastSession,
   AutoSettingsInput,
   AutoSourceInput,
+  RedZoneInput,
   BulkAction,
   ChannelInput,
   GuideMappingInput,
@@ -1751,5 +1752,55 @@ export function useUpdateSecuritySettings() {
     mutationFn: async (body: { require_admin_2fa?: boolean }) =>
       unwrap(await api.PATCH("/security/settings", { body })),
     onSuccess: done,
+  });
+}
+
+// ---- Auto-RedZone ----
+
+/** useRedZone lists RedZone channels with their games; it polls faster while one plays. */
+export function useRedZone() {
+  return useQuery({
+    queryKey: ["redzone"],
+    refetchInterval: (q) => (q.state.data?.items.some((i) => i.playing) ? 10_000 : 30_000),
+    queryFn: async () => unwrap(await api.GET("/redzone")),
+  });
+}
+
+function useInvalidateRedZone() {
+  const qc = useQueryClient();
+  return () => {
+    void qc.invalidateQueries({ queryKey: ["redzone"] });
+    void qc.invalidateQueries({ queryKey: ["channels"] });
+  };
+}
+
+export function useSaveRedZone() {
+  const invalidate = useInvalidateRedZone();
+  return useMutation({
+    mutationFn: async ({ id, input }: { id?: number; input: RedZoneInput }) =>
+      id
+        ? unwrap(await api.PATCH("/redzone/{id}", { params: { path: { id } }, body: input }))
+        : unwrap(await api.POST("/redzone", { body: input })),
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeleteRedZone() {
+  const invalidate = useInvalidateRedZone();
+  return useMutation({
+    mutationFn: async (id: number) => unwrap(await api.DELETE("/redzone/{id}", { params: { path: { id } } })),
+    onSuccess: invalidate,
+  });
+}
+
+/** useLockRedZone keeps a channel on one game (eventId 0 unlocks). */
+export function useLockRedZone() {
+  const invalidate = useInvalidateRedZone();
+  return useMutation({
+    mutationFn: async ({ id, eventId }: { id: number; eventId: number }) =>
+      eventId
+        ? unwrap(await api.PUT("/redzone/{id}/lock", { params: { path: { id } }, body: { event_id: eventId } }))
+        : unwrap(await api.DELETE("/redzone/{id}/lock", { params: { path: { id } } })),
+    onSuccess: invalidate,
   });
 }

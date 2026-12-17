@@ -1903,6 +1903,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/redzone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** RedZone channels and their games in progress */
+        get: operations["listRedZone"];
+        put?: never;
+        /** Create a RedZone channel */
+        post: operations["createRedZone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/redzone/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** One RedZone channel (id is its channel id) */
+        get: operations["getRedZone"];
+        put?: never;
+        post?: never;
+        /** Delete a RedZone channel (and its channel) */
+        delete: operations["deleteRedZone"];
+        options?: never;
+        head?: never;
+        /** Change a RedZone channel */
+        patch: operations["updateRedZone"];
+        trace?: never;
+    };
+    "/redzone/{id}/lock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Keep a RedZone channel on one game until it ends */
+        put: operations["lockRedZone"];
+        post?: never;
+        /** Let a RedZone channel pick games again */
+        delete: operations["unlockRedZone"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sports/events": {
         parameters: {
             query?: never;
@@ -2805,6 +2864,82 @@ export interface components {
             items: components["schemas"]["StreamHealth"][];
             total: number;
         };
+        RedZoneInput: {
+            name?: string;
+            number?: number;
+            /** @description Only these leagues' games (and same-named leagues of the other data source); empty means every league. */
+            league_ids?: number[];
+            /** @description Only event channels of these automatic channel sources; empty means any. */
+            source_ids?: number[];
+            /** @description Only games of teams or leagues someone follows. */
+            followed_only?: boolean;
+            /** @description How long a game stays on before a calmer game may replace it (default 120). */
+            min_dwell_seconds?: number;
+        };
+        RedZoneReason: {
+            text: string;
+            /** @description It gives the score away (hide it in spoiler-free mode). */
+            spoiler: boolean;
+            /** @description A play-by-play moment (red zone, power play): the channel stays until it is over. */
+            moment: boolean;
+        };
+        RedZoneGame: {
+            /** Format: int64 */
+            event_id: number;
+            name: string;
+            league: string;
+            /** Format: date-time */
+            start_at: string;
+            /** @description Excitement, 0-100 (bonuses can go past). */
+            score: number;
+            /** @description Where the game is, such as 4th 2:31 or Bot 8th. */
+            clock: string;
+            /** @description Halftime */
+            break: boolean;
+            moment: boolean;
+            reasons: components["schemas"]["RedZoneReason"][];
+            followed: boolean;
+            /**
+             * Format: int64
+             * @description The channel it would play.
+             */
+            channel_id: number;
+        };
+        RedZoneStatus: {
+            /** Format: int64 */
+            channel_id: number;
+            name: string;
+            number: number | null;
+            enabled: boolean;
+            logo_url: string;
+            league_ids: number[];
+            source_ids: number[];
+            followed_only: boolean;
+            min_dwell_seconds: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description Someone is watching it now. */
+            playing: boolean;
+            /**
+             * Format: int64
+             * @description The game on screen (0 when not playing).
+             */
+            on_air_event_id: number;
+            /** Format: int64 */
+            on_air_channel_id: number;
+            /** Format: date-time */
+            on_air_since: string | null;
+            /**
+             * Format: int64
+             * @description The game it is locked to (0 when none).
+             */
+            locked_event_id: number;
+            /** @description Cuts since someone started watching. */
+            cuts: number;
+            games: components["schemas"]["RedZoneGame"][];
+        };
         Channel: {
             /** Format: int64 */
             id: number;
@@ -2824,6 +2959,8 @@ export interface components {
             stream_count: number;
             /** @description Streams the provider still lists. */
             active_stream_count: number;
+            /** @description An Auto-RedZone channel: it plays other channels' games and has no streams of its own. */
+            redzone?: boolean;
             /**
              * @description Failover order: health tries pinned streams, then the most reliable (streams within 10 points keep their listed order); manual tries pinned streams, then as listed.
              * @enum {string}
@@ -7639,6 +7776,180 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    listRedZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every RedZone channel, with its games most exciting first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["RedZoneStatus"][];
+                    };
+                };
+            };
+        };
+    };
+    createRedZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RedZoneInput"];
+            };
+        };
+        responses: {
+            /** @description The new channel. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedZoneStatus"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getRedZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The channel and its games. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedZoneStatus"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteRedZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateRedZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RedZoneInput"];
+            };
+        };
+        responses: {
+            /** @description The changed channel. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedZoneStatus"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    lockRedZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: int64 */
+                    event_id: number;
+                };
+            };
+        };
+        responses: {
+            /** @description The channel. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedZoneStatus"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    unlockRedZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The channel. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedZoneStatus"];
+                };
+            };
+            404: components["responses"]["NotFound"];
         };
     };
     listSportsEvents: {

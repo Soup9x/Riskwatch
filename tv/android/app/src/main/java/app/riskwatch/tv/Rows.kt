@@ -59,10 +59,14 @@ class Rows(
         val mine = followed.objects().mapNotNull { ev ->
             eventTile(ev)?.takeIf { it.live || (time(ev.optString("start_at"))?.isAfter(now) ?: false) }
         }
-        val chans = channels.objects()
-            .filter { it.optBoolean("enabled") && it.optInt("active_stream_count") > 0 }
+        val enabled = channels.objects().filter { it.optBoolean("enabled") }
+        // RedZone channels play other channels' games: no streams of their own.
+        val redzone = enabled.filter { it.optBoolean("redzone") }.map { channelTile(it) }
+        val chans = enabled
+            .filter { !it.optBoolean("redzone") && it.optInt("active_stream_count") > 0 }
             .map { channelTile(it) }
         return listOf(
+            Row("RedZone", redzone),
             Row("Live now", live),
             Row("Up next", soon),
             Row("Later today", later),

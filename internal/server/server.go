@@ -24,6 +24,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/logos"
 	"github.com/Soup9x/Riskwatch/internal/notify"
 	"github.com/Soup9x/Riskwatch/internal/providers"
+	"github.com/Soup9x/Riskwatch/internal/redzone"
 	"github.com/Soup9x/Riskwatch/internal/sports"
 	"github.com/Soup9x/Riskwatch/internal/stream"
 	"github.com/Soup9x/Riskwatch/internal/transcode"
@@ -60,6 +61,8 @@ type Options struct {
 	// makes /stream-checks answer 503.
 	Checks  *verify.Store
 	Checker *verify.Checker
+	// RedZone runs Auto-RedZone channels. Nil makes /redzone answer 503.
+	RedZone *redzone.Service
 	// Activity keeps the streaming log and spots shared accounts. Nil makes
 	// the streaming log answer 503.
 	Activity *activity.Store
@@ -99,6 +102,7 @@ type server struct {
 	health         *health.Store
 	checks         *verify.Store
 	checker        *verify.Checker
+	redzone        *redzone.Service
 	activity       *activity.Store
 	events         *events.Bus
 	notify         *notify.Service
@@ -136,7 +140,7 @@ func New(opts Options) http.Handler {
 		now = time.Now
 	}
 	s := &server{log: opts.Logger, db: opts.DB, providers: opts.Providers, channels: opts.Channels, epg: opts.EPG,
-		auth: opts.Auth, streams: opts.Streams, health: opts.Health, checks: opts.Checks, checker: opts.Checker, activity: opts.Activity, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, auto: opts.Auto, updater: opts.Updater, baseURL: opts.BaseURL, castURL: opts.CastURL, trustedProxies: opts.TrustedProxies,
+		auth: opts.Auth, streams: opts.Streams, health: opts.Health, checks: opts.Checks, checker: opts.Checker, redzone: opts.RedZone, activity: opts.Activity, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, auto: opts.Auto, updater: opts.Updater, baseURL: opts.BaseURL, castURL: opts.CastURL, trustedProxies: opts.TrustedProxies,
 		started: now(), now: now}
 	s.loginLimit, s.tokenLimit = newLimiters(now)
 	// A TV starts a pairing, and again each time a code expires; a
@@ -284,6 +288,20 @@ func (s *server) routesV1(r chi.Router) {
 					r.Patch("/guide/settings", s.handleUpdateGuideSettings)
 					r.Put("/channels/{id}/guide", s.handleSetChannelGuide)
 					r.Get("/channels/{id}/guide/suggestions", s.handleChannelGuideSuggestions)
+				})
+			})
+
+			r.Group(func(r chi.Router) {
+				r.Use(s.requireRedZone)
+				r.Get("/redzone", s.handleListRedZone)
+				r.Get("/redzone/{id}", s.handleGetRedZone)
+				r.Group(func(r chi.Router) {
+					r.Use(requireAdmin)
+					r.Post("/redzone", s.handleCreateRedZone)
+					r.Patch("/redzone/{id}", s.handleUpdateRedZone)
+					r.Delete("/redzone/{id}", s.handleDeleteRedZone)
+					r.Put("/redzone/{id}/lock", s.handleLockRedZone)
+					r.Delete("/redzone/{id}/lock", s.handleUnlockRedZone)
 				})
 			})
 

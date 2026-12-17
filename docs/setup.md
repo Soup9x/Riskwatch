@@ -110,6 +110,10 @@ Turn on two-factor sign-in under your name (bottom left) → Security, and keep 
 
 **Watch → My teams**: follow teams or whole series. They come first on **Live Events**, filter the schedule and calendar, and drive the "starting soon" alerts. Spoiler-free mode (on by default) hides scores until you ask. Under **Game reminders**, tap *Notify this device* (in the iPhone or iPad home-screen app, or any browser), or add your own Discord webhook or ntfy topic, then *Set up* to get a ping before your teams play (how early, teams or whole leagues, quiet hours). Admins can share a destination with everyone by ticking its *Game reminders* topic on **Admin → Notifications**; each user then chooses it in their reminder settings.
 
+### RedZone channels
+
+**Watch → RedZone → New RedZone channel**: name it, give it a number and tick its leagues (for example only NFL, or only NHL). It cuts to whichever game is most exciting right now: close scores late in the game, the red zone, overtime, runners in scoring position. It needs your automatic channels (step 6), since it plays their event channels. It shows up in Plex and Jellyfin through the HDHomeRun tuner after a channel rescan, in your M3U playlist and in the TV apps.
+
 ## Running it behind a domain
 
 Put Riskwatch behind a reverse proxy or tunnel (Caddy, nginx, Cloudflare Tunnel) and set `RISKWATCH_BASE_URL=https://tv.example.com` so app URLs use it. Keep `RISKWATCH_TRUSTED_PROXIES` limited to that proxy. A Cloudflare Tunnel (cloudflared on the same machine or network) is covered by the default. If instead Cloudflare proxies to this server's public address, add `cloudflare` to the list (`RISKWATCH_TRUSTED_PROXIES=127.0.0.0/8,::1/128,cloudflare`), or every visitor's address looks like Cloudflare's and sign-in blocks hit everyone at once. Admin → Security shows the current list. With Cloudflare Access, apps such as Plex can't sign in through it: add a bypass rule for `/o/*`, `/live/*`, `/cast/*`, `/player_api.php`, `/get.php` and `/xmltv.php` (they carry their own token), or point apps at the LAN address.

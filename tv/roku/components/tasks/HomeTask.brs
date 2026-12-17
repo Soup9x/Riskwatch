@@ -30,6 +30,7 @@ sub work()
     tomorrow = newRow("Tomorrow")
     mine = newRow("My teams")
     channels = newRow("Channels")
+    redzone = newRow("RedZone")
     today = rwDayKey(now)
     nextDay = rwDayKey(now + 86400)
     errText = ""
@@ -70,13 +71,22 @@ sub work()
     if r.code = 401 then return
     if r.code = 200
         for each ch in r.json.items
-            if ch.enabled = true and ch.active_stream_count > 0 then channels.appendChild(channelItem(ch, now))
+            isRedZone = false
+            if type(ch.redzone) = "roBoolean" or type(ch.redzone) = "Boolean" then isRedZone = ch.redzone
+            if ch.enabled = true
+                ' RedZone channels play other channels' games: no streams of their own.
+                if isRedZone
+                    redzone.appendChild(channelItem(ch, now))
+                else if ch.active_stream_count > 0
+                    channels.appendChild(channelItem(ch, now))
+                end if
+            end if
         end for
     else if errText = ""
         errText = r.error
     end if
 
-    for each row in [live, soon, later, tomorrow, mine, channels]
+    for each row in [redzone, live, soon, later, tomorrow, mine, channels]
         if row.getChildCount() > 0 then root.appendChild(row)
     end for
     m.top.content = root

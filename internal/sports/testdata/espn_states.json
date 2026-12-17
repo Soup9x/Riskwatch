@@ -1,0 +1,14 @@
+{"events":[
+{"id":"401","date":"2026-12-20T18:00Z","name":"Lakeside Comets at Riverton Hawks",
+ "status":{"clock":95.0,"displayClock":"1:35","period":4,"type":{"name":"STATUS_IN_PROGRESS","state":"in","shortDetail":"1:35 - 4th"}},
+ "competitions":[{"competitors":[{"homeAway":"home","score":"20","team":{"id":"1","displayName":"Riverton Hawks"}},
+   {"homeAway":"away","score":"17","team":{"id":"2","displayName":"Lakeside Comets"}}],
+   "situation":{"down":2,"distance":6,"yardLine":12,"isRedZone":true,"possession":"2"}}]},
+{"id":"402","date":"2026-12-20T18:00Z","name":"Bears at Owls",
+ "status":{"period":8,"type":{"name":"STATUS_IN_PROGRESS","state":"in","shortDetail":"Bot 8th"}},
+ "competitions":[{"competitors":[{"homeAway":"home","score":"3","team":{"id":"5"}},{"homeAway":"away","score":"4","team":{"id":"6"}}],
+   "situation":{"outs":1,"onFirst":false,"onSecond":{"playerId":9},"onThird":true}}]},
+{"id":"403","date":"2026-12-20T18:00Z","name":"Foxes at Hounds",
+ "status":{"clock":0,"displayClock":"0:00","period":2,"type":{"name":"STATUS_HALFTIME","state":"in","shortDetail":"Halftime"}},
+ "competitions":[{"competitors":[{"homeAway":"home","score":"7","team":{"id":"7"}},{"homeAway":"away","score":"7","team":{"id":"8"}}]}]}
+]}

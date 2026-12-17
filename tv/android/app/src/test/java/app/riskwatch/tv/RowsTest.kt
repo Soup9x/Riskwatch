@@ -29,6 +29,17 @@ class RowsTest {
     )
 
     @Test
+    fun redZoneRowFirst() {
+        val channels = JSONArray()
+            .put(JSONObject("""{"id": 7, "name": "News", "number": 12, "enabled": true, "active_stream_count": 1}"""))
+            .put(JSONObject("""{"id": 9, "name": "NFL RedZone", "number": 500, "enabled": true, "active_stream_count": 0, "redzone": true}"""))
+        val built = rows.build(JSONArray(), null, channels)
+        assertEquals(listOf("RedZone", "Channels"), built.map { it.title })
+        assertEquals("Ch 500", built[0].tiles.single().whenText)
+        assertEquals(1, built[1].tiles.size)
+    }
+
+    @Test
     fun rowsAndOrder() {
         val events = JSONArray()
             .put(game(1, "2026-12-17T00:00:00Z")) // started 30 min ago: live
