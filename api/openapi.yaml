@@ -456,6 +456,111 @@ paths:
       summary: Forget a stream's history (it starts again unrated)
       responses:
         "204": { description: Reset. }
+  /stream-checks:
+    get:
+      operationId: listStreamChecks
+      tags: [providers]
+      summary: Wrong-game checks of event channels' streams
+      description: >
+        While a game is on, each stream of its automatic event channel is
+        checked about every 20 minutes: a short sample of its closed captions
+        (CEA-608/708) is read, and the team, city and player names heard are
+        compared with the game the stream is labelled with and with every
+        other game on around then. A stream that names another game and not
+        its own is "wrong": failover tries it last until a recheck passes.
+        Streams without captions stay "unknown", never "wrong". Checks read
+        a stream someone is already watching for free, and otherwise open
+        one only on a free provider connection (open_streams), giving it up
+        as soon as a viewer needs it. Wrong ones come first, newest first.
+      parameters:
+        - name: verdict
+          in: query
+          schema: { type: string, enum: [match, wrong, unknown] }
+        - name: current
+          in: query
+          description: Only checks that still apply (same game as the channel now, recent, not dismissed).
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: A page of checks, the streams being checked now and the settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StreamCheckPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /stream-checks/settings:
+    get:
+      operationId: getStreamCheckSettings
+      tags: [providers]
+      summary: Wrong-game detection settings
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StreamCheckSettings" }
+    patch:
+      operationId: updateStreamCheckSettings
+      tags: [providers]
+      summary: Change wrong-game detection settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                open_streams: { type: boolean }
+      responses:
+        "200":
+          description: The new settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StreamCheckSettings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /stream-checks/{id}/recheck:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: recheckStream
+      tags: [providers]
+      summary: Check a stream now (in the background)
+      description: >
+        id is a stream id. The check runs in the background (up to 90 s);
+        the stream is listed in running meanwhile. It needs a stream of an
+        event channel whose game is on (409 not_checkable otherwise).
+      responses:
+        "202": { description: Started. }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /stream-checks/{id}/ignored:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      operationId: setStreamCheckIgnored
+      tags: [providers]
+      summary: Dismiss (or restore) a stream's wrong verdict
+      description: >
+        A dismissed stream is no longer demoted or listed as wrong for this
+        game, even after rechecks; it applies again once the stream is
+        labelled with another game.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ignored]
+              properties:
+                ignored: { type: boolean }
+      responses:
+        "200":
+          description: The check.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StreamCheck" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /search:
     get:
       operationId: search
@@ -3203,9 +3308,17 @@ components:
       allOf:
         - $ref: "#/components/schemas/Stream"
         - type: object
-          required: [priority, pinned, failover_rank, health]
+          required: [priority, pinned, failover_rank, health, wrong_game, check]
           properties:
             priority: { type: integer, description: Listed position; 0 is first. }
+            wrong_game:
+              type: boolean
+              description: A caption check found it playing another game; failover tries it last.
+            check:
+              description: The stream's latest wrong-game check on this channel, if any.
+              oneOf:
+                - $ref: "#/components/schemas/StreamCheck"
+                - type: "null"
             pinned: { type: boolean, description: Tried before every unpinned stream. }
             failover_rank:
               type: integer
@@ -3246,6 +3359,56 @@ components:
         removed: { type: boolean }
         channels: { type: integer, description: Channels that list the stream. }
         health: { $ref: "#/components/schemas/HealthSummary" }
+    StreamCheck:
+      type: object
+      required: [stream_id, stream_name, provider_name, channel_id, channel_name, event_id, event_title, checked_at, verdict,
+        reason, detected_event_id, detected_title, expected_score, detected_score, heard, seconds, shared, ignored, current]
+      properties:
+        stream_id: { type: integer, format: int64 }
+        stream_name: { type: string }
+        provider_name: { type: string }
+        channel_id: { type: [integer, "null"], format: int64 }
+        channel_name: { type: string }
+        event_id: { type: [integer, "null"], format: int64, description: The game the stream is labelled with. }
+        event_title: { type: string }
+        checked_at: { type: string, format: date-time }
+        verdict: { type: string, enum: [match, wrong, unknown] }
+        reason:
+          type: string
+          description: "Why the verdict is unknown: no_video, no_captions, few_names (too few names heard) or mixed."
+        detected_event_id:
+          type: [integer, "null"]
+          format: int64
+          description: The other game the captions named most (what a wrong stream seems to show).
+        detected_title: { type: string }
+        expected_score: { type: number }
+        detected_score: { type: number }
+        heard:
+          type: array
+          items: { type: string }
+          description: The names that counted, most heard first ("Hawks ×4"). Caption text itself is never kept.
+        seconds: { type: integer, description: How long the sample took. }
+        shared: { type: boolean, description: The sample came from a stream someone was watching (no extra connection). }
+        ignored: { type: boolean, description: The user dismissed this wrong verdict. }
+        current: { type: boolean, description: "Still applies: same game as the channel's now and checked within the last hour." }
+    StreamCheckSettings:
+      type: object
+      required: [enabled, open_streams]
+      properties:
+        enabled: { type: boolean, description: Caption checks run. }
+        open_streams:
+          type: boolean
+          description: >
+            Background checks may open a stream on a free provider connection.
+            Off, only streams someone is already watching are checked.
+    StreamCheckPage:
+      type: object
+      required: [items, total, running, settings]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/StreamCheck" } }
+        total: { type: integer }
+        running: { type: array, items: { type: integer, format: int64 }, description: Streams being checked now. }
+        settings: { $ref: "#/components/schemas/StreamCheckSettings" }
     StreamHealthPage:
       type: object
       required: [items, total]
@@ -3898,7 +4061,7 @@ components:
         bytes_out: { type: integer, format: int64 }
     ActiveStream:
       type: object
-      required: [channel_id, channel_name, preset, stream_id, stream_name, provider_id, provider_name, started_at, bytes_in, failovers, lingering, viewers]
+      required: [channel_id, channel_name, preset, stream_id, stream_name, provider_id, provider_name, started_at, bytes_in, failovers, lingering, checking, viewers]
       properties:
         channel_id: { type: integer, format: int64 }
         channel_name: { type: string }
@@ -3911,6 +4074,7 @@ components:
         bytes_in: { type: integer, format: int64 }
         failovers: { type: integer }
         lingering: { type: boolean, description: No viewers; kept open briefly for quick reconnects. }
+        checking: { type: boolean, description: A wrong-game check reads it; such relays give their connection up to any viewer. }
         viewers: { type: array, items: { $ref: "#/components/schemas/ActiveViewer" } }
     ProviderUsage:
       type: object

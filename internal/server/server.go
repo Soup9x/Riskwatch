@@ -28,6 +28,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/stream"
 	"github.com/Soup9x/Riskwatch/internal/transcode"
 	"github.com/Soup9x/Riskwatch/internal/updater"
+	"github.com/Soup9x/Riskwatch/internal/verify"
 )
 
 // Options are the dependencies of the HTTP server.
@@ -54,6 +55,10 @@ type Options struct {
 	// Health holds stream reliability scores. Nil makes /stream-health
 	// answer 503.
 	Health *health.Store
+	// Checks and Checker run wrong-game detection (caption checks). Nil
+	// makes /stream-checks answer 503.
+	Checks  *verify.Store
+	Checker *verify.Checker
 	// Activity keeps the streaming log and spots shared accounts. Nil makes
 	// the streaming log answer 503.
 	Activity *activity.Store
@@ -91,6 +96,8 @@ type server struct {
 	auth           *auth.Store
 	streams        *stream.Manager
 	health         *health.Store
+	checks         *verify.Store
+	checker        *verify.Checker
 	activity       *activity.Store
 	events         *events.Bus
 	notify         *notify.Service
@@ -124,7 +131,7 @@ func New(opts Options) http.Handler {
 		now = time.Now
 	}
 	s := &server{log: opts.Logger, db: opts.DB, providers: opts.Providers, channels: opts.Channels, epg: opts.EPG,
-		auth: opts.Auth, streams: opts.Streams, health: opts.Health, activity: opts.Activity, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, auto: opts.Auto, updater: opts.Updater, baseURL: opts.BaseURL, castURL: opts.CastURL, trustedProxies: opts.TrustedProxies,
+		auth: opts.Auth, streams: opts.Streams, health: opts.Health, checks: opts.Checks, checker: opts.Checker, activity: opts.Activity, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, auto: opts.Auto, updater: opts.Updater, baseURL: opts.BaseURL, castURL: opts.CastURL, trustedProxies: opts.TrustedProxies,
 		started: now(), now: now}
 	s.loginLimit, s.tokenLimit = newLimiters(now)
 	s.logos = opts.Logos
@@ -227,6 +234,11 @@ func (s *server) routesV1(r chi.Router) {
 					r.Get("/streams", s.handleListStreams)
 					r.Get("/stream-health", s.handleListStreamHealth)
 					r.Delete("/stream-health/{id}", s.handleResetStreamHealth)
+					r.Get("/stream-checks", s.handleListStreamChecks)
+					r.Get("/stream-checks/settings", s.handleGetStreamCheckSettings)
+					r.Patch("/stream-checks/settings", s.handleUpdateStreamCheckSettings)
+					r.Post("/stream-checks/{id}/recheck", s.handleRecheckStream)
+					r.Put("/stream-checks/{id}/ignored", s.handleSetStreamCheckIgnored)
 				})
 				r.Get("/search", s.handleSearch)
 

@@ -1,7 +1,18 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import { useAutoIssues, useBulkIssues, useDismissIssue, useLinkSuggested, useRunAuto, useSetEventLink, useSportsEvents } from "../api/queries";
-import type { AutoIssue, AutoIssueKind, AutoMatch } from "../api/types";
+import {
+  useAutoIssues,
+  useBulkIssues,
+  useDismissIssue,
+  useLinkSuggested,
+  useRecheckStream,
+  useRunAuto,
+  useSetEventLink,
+  useSetStreamCheckIgnored,
+  useSportsEvents,
+  useStreamChecks,
+} from "../api/queries";
+import type { AutoIssue, AutoIssueKind, AutoMatch, StreamCheck } from "../api/types";
 import { Badge, Button, Empty, ErrorText, Input, PageHeader, SectionToggle, Toggle } from "../components/ui";
 import { confidenceTone, groupIssues, issueLabel, type IssueGroup } from "../lib/auto";
 import { toggled, useStoredView } from "../lib/useStored";
@@ -112,6 +123,7 @@ export default function FixPage() {
           />
         </div>
       </div>
+      <WrongGames />
       <ErrorText error={issues.error} />
       {issues.data?.items.length === 0 && <Empty>Nothing to fix.</Empty>}
       {view.byLeague ? (
@@ -129,6 +141,77 @@ export default function FixPage() {
         <IssueList issues={items} />
       )}
     </section>
+  );
+}
+
+/** WrongGames lists event-channel streams whose captions name another game; nothing when there are none. */
+function WrongGames() {
+  const checks = useStreamChecks({ verdict: "wrong", current: true, limit: 50 });
+  const items = checks.data?.items ?? [];
+  if (items.length === 0) return <ErrorText error={checks.error} />;
+  return (
+    <div className="mb-5">
+      <h2 className="mb-1 font-display text-sm font-semibold text-strong">Playing the wrong game ({items.length})</h2>
+      <p className="mb-2 text-xs text-muted">
+        These streams&apos; closed captions name another game than their label, so failover tries them last. Providers often move games between numbered
+        slots during the day; a recheck clears it once the stream shows the right game again.
+      </p>
+      <div className="grid items-start gap-2 min-[1800px]:grid-cols-2">
+        {items.map((c) => (
+          <WrongGameRow key={c.stream_id} c={c} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function WrongGameRow({ c }: { c: StreamCheck }) {
+  const recheck = useRecheckStream();
+  const ignore = useSetStreamCheckIgnored();
+  const link = useSetEventLink();
+  return (
+    <div className="rounded-2xl border border-border bg-panel px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge tone="bad">Wrong game</Badge>
+        <span className="min-w-0 truncate font-mono text-xs" title={c.stream_name}>
+          {c.stream_name}
+        </span>
+        <span className="text-xs text-muted">· {c.provider_name}</span>
+        {c.channel_name && <span className="text-sm font-medium">{c.channel_name}</span>}
+        <span className="ml-auto text-xs text-muted" title={formatDateTime(c.checked_at)}>
+          checked {relativeTime(c.checked_at)}
+        </span>
+      </div>
+      <p className="mt-1 text-sm">
+        Labelled <span className="text-strong">{c.event_title}</span>, but seems to show <span className="text-strong">{c.detected_title || "another game"}</span>.
+      </p>
+      {c.heard.length > 0 && <p className="mt-0.5 text-xs text-muted">Heard in captions: {c.heard.slice(0, 6).join(", ")}</p>}
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <Button variant="ghost" onClick={() => recheck.mutate(c.stream_id)} disabled={recheck.isPending || recheck.isSuccess}>
+          {recheck.isSuccess ? "Checking…" : "Check again"}
+        </Button>
+        {c.detected_event_id != null && (
+          <Button
+            variant="ghost"
+            onClick={() => link.mutate({ streamId: c.stream_id, mode: "manual", eventId: c.detected_event_id! })}
+            disabled={link.isPending}
+            title="Make this stream a feed of the game it shows (it may leave this channel)"
+          >
+            Link to {c.detected_title || "that game"}
+          </Button>
+        )}
+        <Button
+          variant="ghost"
+          className="ml-auto"
+          onClick={() => ignore.mutate({ id: c.stream_id, ignored: true })}
+          disabled={ignore.isPending}
+          title="Keep it in the normal failover order for this game"
+        >
+          It&apos;s the right game
+        </Button>
+      </div>
+      <ErrorText error={recheck.error ?? ignore.error ?? link.error} />
+    </div>
   );
 }
 

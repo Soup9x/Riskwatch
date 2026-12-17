@@ -16,6 +16,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/providers"
 	"github.com/Soup9x/Riskwatch/internal/search"
 	"github.com/Soup9x/Riskwatch/internal/sports"
+	"github.com/Soup9x/Riskwatch/internal/verify"
 )
 
 // Errors returned to API callers.
@@ -91,6 +92,11 @@ type ChannelStream struct {
 	// (0 when health scores are not available).
 	FailoverRank int             `json:"failover_rank"`
 	Health       *health.Summary `json:"health"`
+	// WrongGame is set when a caption check found this stream playing
+	// another game than the channel's; failover tries it last.
+	WrongGame bool `json:"wrong_game"`
+	// Check is the stream's latest caption check (event channels only).
+	Check *verify.Check `json:"check"`
 }
 
 // Input creates or updates a channel. Nil fields are unchanged on update.
@@ -169,6 +175,9 @@ type Store struct {
 	// Health adds reliability scores and the failover order to Get. Nil
 	// leaves them out.
 	Health *health.Store
+	// Checks adds the streams' wrong-game checks to Get. Nil leaves them
+	// out.
+	Checks *verify.Store
 }
 
 // NewStore returns a Store.
@@ -448,7 +457,7 @@ func (st *Store) Get(ctx context.Context, id int64) (Channel, error) {
 		for pos, i := range rank.Order {
 			cs := &c.Streams[i]
 			h := rank.Health[cs.ID]
-			cs.Pinned, cs.FailoverRank, cs.Health = rank.Pinned[cs.ID], pos+1, &h
+			cs.Pinned, cs.FailoverRank, cs.Health, cs.WrongGame = rank.Pinned[cs.ID], pos+1, &h, rank.Wrong[cs.ID]
 		}
 	} else if len(c.Streams) > 0 {
 		pins, err := pinnedStreams(ctx, st.db, id)
@@ -457,6 +466,21 @@ func (st *Store) Get(ctx context.Context, id int64) (Channel, error) {
 		}
 		for i := range c.Streams {
 			c.Streams[i].Pinned = pins[c.Streams[i].ID]
+		}
+	}
+	if st.Checks != nil && len(c.Streams) > 0 {
+		ids := make([]int64, len(c.Streams))
+		for i, cs := range c.Streams {
+			ids[i] = cs.ID
+		}
+		checks, err := st.Checks.Latest(ctx, ids)
+		if err != nil {
+			return c, err
+		}
+		for i := range c.Streams {
+			if ck, ok := checks[c.Streams[i].ID]; ok && ck.ChannelID != nil && *ck.ChannelID == id {
+				c.Streams[i].Check = &ck
+			}
 		}
 	}
 	return c, nil
