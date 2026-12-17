@@ -27,6 +27,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/sports"
 	"github.com/Soup9x/Riskwatch/internal/stream"
 	"github.com/Soup9x/Riskwatch/internal/transcode"
+	"github.com/Soup9x/Riskwatch/internal/tvapps"
 	"github.com/Soup9x/Riskwatch/internal/updater"
 )
 
@@ -109,6 +110,7 @@ type server struct {
 	pairings       *auth.Pairings
 	pairStarts     *auth.Limiter // new TV pairing codes per IP
 	pairCodes      *auth.Limiter // wrong pairing codes per user
+	roku           tvapps.RokuInstaller
 	started        time.Time
 	now            func() time.Time
 }
@@ -198,6 +200,7 @@ func (s *server) routesV1(r chi.Router) {
 			r.Post("/me/api-keys", s.handleCreateAPIKey)
 			r.Delete("/me/api-keys/{id}", s.handleDeleteAPIKey)
 			r.Post("/me/tv/pair", s.handlePairApprove)
+			r.Get("/tv/roku.zip", s.handleRokuPackage)
 			r.With(s.requireCatalog).Post("/watch/plan", s.handleWatchPlan)
 			r.With(s.requireCatalog).Post("/cast", s.handleCreateCast)
 			r.Delete("/cast/{id}", s.handleStopCast)
@@ -326,6 +329,15 @@ func (s *server) routesV1(r chi.Router) {
 		r.Use(requireAdmin)
 		r.With(s.requireCatalog).Post("/providers/{id}/upload", s.handleUploadProvider)
 		r.With(s.requireGuide).Post("/guide/sources/{id}/upload", s.handleUploadGuideSource)
+	})
+
+	// Installing on a Roku uploads the package and waits for the Roku to
+	// unpack and start it, which can outlast the API's 30 s.
+	r.Group(func(r chi.Router) {
+		r.Use(middleware.Timeout(2 * time.Minute))
+		r.Use(s.authenticate)
+		r.Use(requireAdmin)
+		r.Post("/tv/roku/install", s.handleRokuInstall)
 	})
 
 	// The browser player streams for as long as someone watches, so its

@@ -1289,6 +1289,58 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { $ref: "#/components/responses/RateLimited" }
+  /tv/roku.zip:
+    get:
+      operationId: getRokuPackage
+      tags: [auth]
+      summary: Download the Riskwatch Roku channel
+      description: >
+        The channel as a zip to upload on a Roku in developer mode
+        (http://<roku address>, Development Application Installer). It
+        includes config.json naming the server, so the TV only asks for a
+        pairing code.
+      parameters:
+        - name: server
+          in: query
+          description: The address the TV should use (http or https). Defaults to the address of this request.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The package.
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /tv/roku/install:
+    post:
+      operationId: installRoku
+      tags: [auth]
+      summary: Install the Roku channel on a Roku in developer mode
+      description: >
+        Uploads the channel to http://<host>/plugin_install as user rokudev
+        (digest auth), replacing the developer channel already there; the
+        Roku starts it. Admins only, because the server contacts a host on
+        its network. The developer password is used once, never stored or
+        logged. Run it again to update the channel after a Riskwatch update.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RokuInstallInput" }
+      responses:
+        "204": { description: Installed. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422":
+          description: The Roku refused the developer password (code roku_password).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "502":
+          description: The Roku couldn't be reached or didn't accept the package (code roku_install).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /auth/logout:
     post:
       operationId: logout
@@ -4342,6 +4394,14 @@ components:
       required: [device_name]
       properties:
         device_name: { type: string }
+    RokuInstallInput:
+      type: object
+      additionalProperties: false
+      required: [host, password]
+      properties:
+        host: { type: string, description: "The Roku's IP address (Settings, Network, About)." }
+        password: { type: string, description: The developer password set when developer mode was turned on. }
+        server: { type: string, description: The address the TV should use. Defaults to the address of this request. }
     CastRequest:
       type: object
       additionalProperties: false

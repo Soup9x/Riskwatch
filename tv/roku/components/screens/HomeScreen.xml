@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HomeScreen: rows of games and channels. -->
+<component name="HomeScreen" extends="Group">
+  <interface>
+    <field id="content" type="node" onChange="onContent" />
+    <field id="message" type="string" onChange="onMessage" />
+    <field id="selected" type="node" alwaysNotify="true" />
+    <field id="menu" type="boolean" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/util.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/HomeScreen.brs" />
+  <children>
+    <Rectangle width="1920" height="1080" color="0x0B0B0CFF" />
+    <Rectangle width="8" height="44" translation="[96,58]" color="0xB91C1CFF" />
+    <Label id="brand" text="Riskwatch" translation="[118,52]" height="56" vertAlign="center" color="0xF4F4F5FF" />
+    <Label id="clock" translation="[1324,52]" width="500" height="56" horizAlign="right" vertAlign="center" color="0x9CA3AFFF" />
+    <Label id="msg" translation="[96,440]" width="1728" horizAlign="center" wrap="true" color="0x9CA3AFFF" />
+    <RowList
+      id="rows"
+      translation="[96,150]"
+      itemComponentName="GameTile"
+      numRows="3"
+      itemSize="[1728,290]"
+      rowItemSize="[[420,220]]"
+      rowItemSpacing="[[24,0]]"
+      itemSpacing="[0,10]"
+      showRowLabel="[true]"
+      rowLabelOffset="[[0,12]]"
+      rowLabelColor="0xF4F4F5FF"
+      rowFocusAnimationStyle="floatingFocus"
+      vertFocusAnimationStyle="floatingFocus"
+      focusBitmapBlendColor="0xB91C1CFF"
+      drawFocusFeedback="true" />
+    <Label id="hint" text="★  Refresh · sign out" translation="[96,1000]" color="0x6B7280FF" />
+    <Timer id="tick" repeat="true" duration="20" />
+  </children>
+</component>

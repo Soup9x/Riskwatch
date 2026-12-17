@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HomeTask loads the home rows (games and channels) as a RowList content tree. -->
+<component name="HomeTask" extends="Task">
+  <interface>
+    <field id="server" type="string" />
+    <field id="key" type="string" />
+    <field id="token" type="string" />
+    <field id="content" type="node" />
+    <field id="result" type="assocarray" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/util.brs" />
+  <script type="text/brightscript" uri="pkg:/source/http.brs" />
+  <script type="text/brightscript" uri="pkg:/components/tasks/HomeTask.brs" />
+</component>

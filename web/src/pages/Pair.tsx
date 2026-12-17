@@ -1,15 +1,16 @@
 import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
-import { useApproveTV } from "../api/queries";
-import { Button, Card, ErrorText, Input, PageHeader } from "../components/ui";
+import { useApproveTV, useInstallRoku } from "../api/queries";
+import { Button, Card, ErrorText, Field, Input, PageHeader } from "../components/ui";
+import { useUser } from "../lib/user";
 
-/** formatCode shows a typed code as XXXX-XXXX while keeping what was typed. */
+/** formatCode shows a typed code as XXXX-XXXX. */
 function formatCode(raw: string): string {
   const s = raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
   return s.length > 4 ? `${s.slice(0, 4)}-${s.slice(4)}` : s;
 }
 
-/** PairTVCard approves the code a Riskwatch TV app shows. */
+/** PairTVCard approves the code a Riskwatch TV app shows, and installs the Roku channel. */
 export function PairTVCard({ initialCode = "" }: { initialCode?: string }) {
   const approve = useApproveTV();
   const [code, setCode] = useState(formatCode(initialCode));
@@ -21,9 +22,8 @@ export function PairTVCard({ initialCode = "" }: { initialCode?: string }) {
   return (
     <Card title="TV apps">
       <p className="mb-3 text-sm text-muted">
-        Open Riskwatch on your Roku, Google TV or Fire TV, enter this server's address, and type the code the TV shows here. The TV
-        signs in as you, without your password. It is listed under API keys as <span className="text-fg">TV: …</span>, where you can
-        revoke it.
+        Open Riskwatch on your TV and type the code it shows here. The TV signs in as you without your password, and is listed
+        under API keys as <span className="text-fg">TV: …</span>, where you can revoke it.
       </p>
       <form onSubmit={submit} className="flex gap-2">
         <Input
@@ -42,14 +42,68 @@ export function PairTVCard({ initialCode = "" }: { initialCode?: string }) {
       <ErrorText error={approve.error} />
       {approve.data && (
         <p className="mt-3 text-sm text-strong">
-          Paired <span className="font-medium">{approve.data.device_name}</span>. It will sign in within a few seconds.
+          Paired <span className="font-medium">{approve.data.device_name}</span>. It signs in within a few seconds.
         </p>
       )}
+      <RokuSection />
     </Card>
   );
 }
 
-/** PairPage is where a TV's QR code and on-screen link lead (/pair?code=…). */
+/** RokuSection gets the Roku channel onto a Roku in developer mode. */
+function RokuSection() {
+  const user = useUser();
+  const install = useInstallRoku();
+  const [server, setServer] = useState(window.location.origin);
+  const [host, setHost] = useState("");
+  const [password, setPassword] = useState("");
+  const download = `/api/v1/tv/roku.zip?server=${encodeURIComponent(server.trim())}`;
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    install.mutate({ host: host.trim(), password, server: server.trim() }, { onSuccess: () => setPassword("") });
+  };
+  return (
+    <details className="mt-4 border-t border-border pt-3">
+      <summary className="cursor-pointer text-sm font-medium text-strong">Install on a Roku</summary>
+      <div className="mt-3 flex flex-col gap-3 text-sm">
+        <ol className="list-decimal space-y-1 pl-5 text-muted">
+          <li>
+            Turn on developer mode once: on the Roku remote press <span className="text-fg">Home ×3, Up ×2, Right, Left, Right, Left, Right</span>,
+            accept, and set a developer password. The Roku restarts and shows its address.
+          </li>
+          <li>Install the channel below (or download it and upload it at that address yourself).</li>
+          <li>Open Riskwatch on the Roku and pair it with the code it shows.</li>
+        </ol>
+        <p className="text-muted">
+          A Roku holds one developer channel at a time. To update after a Riskwatch update, install again: it replaces the old one and keeps the sign-in.
+        </p>
+        <Field label="Address the TV uses for Riskwatch" hint="Use the local address (for example http://192.168.1.20:9191) if this page is open through Cloudflare Access.">
+          <Input value={server} onChange={(e) => setServer(e.target.value)} spellCheck={false} />
+        </Field>
+        {user.role === "admin" && (
+          <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
+            <Field label="Roku address">
+              <Input placeholder="192.168.1.50" value={host} onChange={(e) => setHost(e.target.value)} spellCheck={false} />
+            </Field>
+            <Field label="Developer password">
+              <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
+            </Field>
+            <Button type="submit" variant="primary" disabled={!host.trim() || !password || install.isPending}>
+              {install.isPending ? "Installing…" : "Install on Roku"}
+            </Button>
+          </form>
+        )}
+        <ErrorText error={install.error} />
+        {install.isSuccess && <p className="text-strong">Installed. Riskwatch is starting on the Roku.</p>}
+        <a className="text-accent-fg hover:underline" href={download}>
+          Download the Roku package (.zip)
+        </a>
+      </div>
+    </details>
+  );
+}
+
+/** PairPage is where a TV's link leads (/pair?code=…). */
 export default function PairPage() {
   const [params] = useSearchParams();
   return (

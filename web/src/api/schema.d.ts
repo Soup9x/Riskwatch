@@ -926,6 +926,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tv/roku.zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download the Riskwatch Roku channel
+         * @description The channel as a zip to upload on a Roku in developer mode (http://<roku address>, Development Application Installer). It includes config.json naming the server, so the TV only asks for a pairing code.
+         */
+        get: operations["getRokuPackage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tv/roku/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install the Roku channel on a Roku in developer mode
+         * @description Uploads the channel to http://<host>/plugin_install as user rokudev (digest auth), replacing the developer channel already there; the Roku starts it. Admins only, because the server contacts a host on its network. The developer password is used once, never stored or logged. Run it again to update the channel after a Riskwatch update.
+         */
+        post: operations["installRoku"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/logout": {
         parameters: {
             query?: never;
@@ -3625,6 +3665,14 @@ export interface components {
         PairApproved: {
             device_name: string;
         };
+        RokuInstallInput: {
+            /** @description The Roku's IP address (Settings, Network, About). */
+            host: string;
+            /** @description The developer password set when developer mode was turned on. */
+            password: string;
+            /** @description The address the TV should use. Defaults to the address of this request. */
+            server?: string;
+        };
         CastRequest: {
             /** @enum {string} */
             kind: "channel" | "stream";
@@ -5819,6 +5867,72 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
+        };
+    };
+    getRokuPackage: {
+        parameters: {
+            query?: {
+                /** @description The address the TV should use (http or https). Defaults to the address of this request. */
+                server?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The package. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    installRoku: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RokuInstallInput"];
+            };
+        };
+        responses: {
+            /** @description Installed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Roku refused the developer password (code roku_password). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The Roku couldn't be reached or didn't accept the package (code roku_install). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     logout: {

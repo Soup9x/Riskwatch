@@ -1,6 +1,9 @@
 package server
 
 import (
+	"archive/zip"
+	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -88,4 +91,37 @@ func TestCastForTVApp(t *testing.T) {
 	if !strings.HasPrefix(browser.URL, "https://rw.example.org/cast/") || !strings.HasPrefix(tv.URL, "http://example.com/cast/") {
 		t.Fatalf("browser %s, tv %s", browser.URL, tv.URL)
 	}
+}
+
+func TestRokuPackage(t *testing.T) {
+	env := newEnv(t, "test-key")
+	_, asViewer := env.viewer(t, "sam", 0)
+	rec := send(asViewer, "GET", "/api/v1/tv/roku.zip?server=http://192.168.1.20:9191/", "", nil)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/zip" {
+		t.Fatalf("zip = %d %v", rec.Code, rec.Header())
+	}
+	zr, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, f := range zr.File {
+		names[f.Name] = true
+		if f.Name == "config.json" {
+			rc, _ := f.Open()
+			b, _ := io.ReadAll(rc)
+			_ = rc.Close()
+			if string(b) != `{"server":"http://192.168.1.20:9191"}` {
+				t.Fatalf("config = %s", b)
+			}
+		}
+	}
+	if !names["manifest"] || !names["source/main.brs"] || !names["components/MainScene.xml"] || !names["config.json"] {
+		t.Fatalf("files = %v", names)
+	}
+	call(t, asViewer, "GET", "/api/v1/tv/roku.zip?server=ftp://x", "", 400, nil)
+
+	// Installing reaches into the LAN: admins only, and the address is checked.
+	call(t, asViewer, "POST", "/api/v1/tv/roku/install", `{"host":"192.168.1.50","password":"x"}`, 403, nil)
+	call(t, env.asAdmin(), "POST", "/api/v1/tv/roku/install", `{"host":"http://192.168.1.50/x","password":"x"}`, 400, nil)
 }

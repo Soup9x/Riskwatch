@@ -834,6 +834,14 @@ export function useApproveTV() {
   });
 }
 
+/** useInstallRoku sideloads the Roku channel onto a Roku in developer mode (admins). */
+export function useInstallRoku() {
+  return useMutation({
+    mutationFn: async (body: { host: string; password: string; server: string }) =>
+      unwrap(await api.POST("/tv/roku/install", { body })),
+  });
+}
+
 export function useDeleteAPIKey() {
   const qc = useQueryClient();
   return useMutation({

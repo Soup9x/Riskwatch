@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PlayerScreen plays one channel or feed over HLS (POST /cast with client "tv"). -->
+<component name="PlayerScreen" extends="Group">
+  <interface>
+    <field id="server" type="string" />
+    <field id="key" type="string" />
+    <field id="target" type="assocarray" onChange="onTarget" />
+    <field id="castId" type="integer" />
+    <field id="closedCast" type="integer" />
+    <field id="closed" type="boolean" alwaysNotify="true" />
+    <field id="unauthorized" type="boolean" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/util.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/PlayerScreen.brs" />
+  <children>
+    <Rectangle width="1920" height="1080" color="0x000000FF" />
+    <Video id="video" width="1920" height="1080" />
+    <Group id="overlay">
+      <Rectangle translation="[360,420]" width="1200" height="240" color="0x0B0B0CE6" />
+      <Label id="title" translation="[400,450]" width="1120" height="60" horizAlign="center" color="0xF4F4F5FF" />
+      <Label id="msg" translation="[400,520]" width="1120" height="120" horizAlign="center" wrap="true" color="0x9CA3AFFF" />
+    </Group>
+  </children>
+</component>
