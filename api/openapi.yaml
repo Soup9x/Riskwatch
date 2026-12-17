@@ -3574,8 +3574,13 @@ components:
       allOf:
         - $ref: "#/components/schemas/Stream"
         - type: object
-          required: [priority, pinned, failover_rank, health, wrong_game, check]
+          required: [priority, pinned, failover_rank, health, wrong_game, check, quality]
           properties:
+            quality:
+              description: "The stream's measured picture (null until measured). Within a reliability band, failover tries the better picture first."
+              oneOf:
+                - $ref: "#/components/schemas/StreamQuality"
+                - type: "null"
             priority: { type: integer, description: Listed position; 0 is first. }
             wrong_game:
               type: boolean
@@ -3593,6 +3598,22 @@ components:
               oneOf:
                 - $ref: "#/components/schemas/HealthSummary"
                 - type: "null"
+    StreamQuality:
+      type: object
+      description: >
+        A stream's picture, read from its own headers whenever it plays and by
+        background checks on free connections for streams nobody played.
+      required: [label, codec, width, height, fps, interlaced, bitrate_kbps, audio, measured_at]
+      properties:
+        label: { type: string, description: "Like 1080p60, 720p30 or 1080i; empty if unknown." }
+        codec: { type: string, description: "H.264, HEVC, MPEG-2 or MPEG-1." }
+        width: { type: integer }
+        height: { type: integer }
+        fps: { type: number, description: "Frames per second (0 if unknown)." }
+        interlaced: { type: boolean }
+        bitrate_kbps: { type: integer, description: "Whole stream, video and audio; 0 if unknown." }
+        audio: { type: array, items: { type: string }, description: "Audio codecs (AAC, AC-3, E-AC-3, MP2)." }
+        measured_at: { type: string, format: date-time }
     HealthSummary:
       type: object
       description: >
@@ -3615,8 +3636,12 @@ components:
         last_played_at: { type: [string, "null"], format: date-time }
     StreamHealth:
       type: object
-      required: [stream_id, stream_name, group_title, provider_id, provider_name, removed, channels, health]
+      required: [stream_id, stream_name, group_title, provider_id, provider_name, removed, channels, health, quality]
       properties:
+        quality:
+          oneOf:
+            - $ref: "#/components/schemas/StreamQuality"
+            - type: "null"
         stream_id: { type: integer, format: int64 }
         stream_name: { type: string }
         group_title: { type: string }

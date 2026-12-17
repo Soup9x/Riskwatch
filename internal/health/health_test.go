@@ -58,6 +58,19 @@ func TestOrder(t *testing.T) {
 	}
 }
 
+func TestOrderPicture(t *testing.T) {
+	// 98 (720p30) and 92 (1080p60) share a band: the better picture goes
+	// first. 75 (1080p60) is a band lower: reliability wins. Manual mode
+	// ignores pictures.
+	items := []Item{{Score: 98, Picture: 20}, {Score: 75, Picture: 35}, {Score: 92, Picture: 35}, {Score: 95, Picture: 20}}
+	if got := Order(OrderHealth, items); !reflect.DeepEqual(got, []int{2, 0, 3, 1}) {
+		t.Errorf("Order(health) = %v", got)
+	}
+	if got := Order(OrderManual, items); !reflect.DeepEqual(got, []int{0, 1, 2, 3}) {
+		t.Errorf("Order(manual) = %v", got)
+	}
+}
+
 func newDB(t *testing.T) *sql.DB {
 	t.Helper()
 	ctx := context.Background()

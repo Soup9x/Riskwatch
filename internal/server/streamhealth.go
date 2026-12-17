@@ -4,7 +4,14 @@ import (
 	"net/http"
 
 	"github.com/Soup9x/Riskwatch/internal/health"
+	"github.com/Soup9x/Riskwatch/internal/quality"
 )
+
+// streamHealthItem is a rated stream with its measured picture.
+type streamHealthItem struct {
+	health.StreamHealth
+	Quality *quality.Info `json:"quality"`
+}
 
 // handleListStreamHealth lists streams with a playback history, worst first.
 func (s *server) handleListStreamHealth(w http.ResponseWriter, r *http.Request) {
@@ -23,7 +30,24 @@ func (s *server) handleListStreamHealth(w http.ResponseWriter, r *http.Request) 
 		s.writeDomainError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, page[health.StreamHealth]{Items: items, Total: total})
+	out := make([]streamHealthItem, len(items))
+	ids := make([]int64, len(items))
+	for i, it := range items {
+		out[i].StreamHealth, ids[i] = it, it.StreamID
+	}
+	if s.pictures != nil && len(ids) > 0 {
+		pics, err := s.pictures.Get(r.Context(), ids)
+		if err != nil {
+			s.writeDomainError(w, r, err)
+			return
+		}
+		for i := range out {
+			if in, ok := pics[out[i].StreamID]; ok {
+				out[i].Quality = &in
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, page[streamHealthItem]{Items: out, Total: total})
 }
 
 // handleResetStreamHealth forgets a stream's history.

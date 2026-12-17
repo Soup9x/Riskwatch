@@ -2764,6 +2764,8 @@ export interface components {
             total: number;
         };
         ChannelStream: components["schemas"]["Stream"] & {
+            /** @description The stream's measured picture (null until measured). Within a reliability band, failover tries the better picture first. */
+            quality: components["schemas"]["StreamQuality"] | null;
             /** @description Listed position; 0 is first. */
             priority: number;
             /** @description A caption check found it playing another game; failover tries it last. */
@@ -2775,6 +2777,24 @@ export interface components {
             /** @description 1-based position the proxy tries this stream in (0 when scores are unavailable). */
             failover_rank: number;
             health: components["schemas"]["HealthSummary"] | null;
+        };
+        /** @description A stream's picture, read from its own headers whenever it plays and by background checks on free connections for streams nobody played. */
+        StreamQuality: {
+            /** @description Like 1080p60, 720p30 or 1080i; empty if unknown. */
+            label: string;
+            /** @description H.264, HEVC, MPEG-2 or MPEG-1. */
+            codec: string;
+            width: number;
+            height: number;
+            /** @description Frames per second (0 if unknown). */
+            fps: number;
+            interlaced: boolean;
+            /** @description Whole stream, video and audio; 0 if unknown. */
+            bitrate_kbps: number;
+            /** @description Audio codecs (AAC, AC-3, E-AC-3, MP2). */
+            audio: string[];
+            /** Format: date-time */
+            measured_at: string;
         };
         /** @description A stream's recent reliability. Counts are decayed (3-day half-life). score is 0-100; a stream with no history is unrated at 75. */
         HealthSummary: {
@@ -2796,6 +2816,7 @@ export interface components {
             last_played_at: string | null;
         };
         StreamHealth: {
+            quality: components["schemas"]["StreamQuality"] | null;
             /** Format: int64 */
             stream_id: number;
             stream_name: string;

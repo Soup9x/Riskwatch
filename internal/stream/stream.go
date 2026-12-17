@@ -100,12 +100,30 @@ type Options struct {
 	Sessions SessionRecorder
 	// Director runs directed channels (Auto-RedZone); nil: none.
 	Director Director
+	// Pictures measures each upstream connection's picture (resolution,
+	// frame rate) from its first seconds; nil measures nothing.
+	Pictures PictureMeter
 	// Command starts FFmpeg (tests replace it).
 	Command func(ctx context.Context, path string, args []string) *exec.Cmd
 }
 
 // Recorder receives upstream attempts (see package health).
 type Recorder interface{ Record(health.Attempt) }
+
+// PictureMeter measures the picture of upstream connections (quality.Store).
+type PictureMeter interface {
+	// Meter returns a sampler for a new connection of a stream, or nil.
+	Meter(streamID int64) Meter
+}
+
+// Meter reads the start of one upstream connection: the relay writes what
+// it receives until Done, then calls Finish (also when the connection ends
+// first). Writes happen on the relay's goroutine and must be cheap.
+type Meter interface {
+	io.Writer
+	Done() bool
+	Finish()
+}
 
 // SessionRecorder receives viewers (see package activity).
 type SessionRecorder interface {
@@ -597,7 +615,7 @@ func (r *relay) run(sources []Source) error {
 		body, err := m.openUpstream(r.ctx, src)
 		var p pumped
 		if err == nil {
-			p, err = r.pump(body)
+			p, err = r.pump(body, src.StreamID)
 		}
 		m.mu.Lock()
 		m.releaseLocked(r)
@@ -667,11 +685,20 @@ type pumped struct {
 }
 
 // pump copies upstream into the ring until it ends, stalls or is stopped.
-func (r *relay) pump(body io.ReadCloser) (pumped, error) {
+func (r *relay) pump(body io.ReadCloser, streamID int64) (pumped, error) {
 	var (
 		p       pumped
 		stalled atomic.Bool
+		meter   Meter
 	)
+	if r.m.opt.Pictures != nil && streamID > 0 {
+		meter = r.m.opt.Pictures.Meter(streamID)
+	}
+	defer func() {
+		if meter != nil {
+			meter.Finish()
+		}
+	}()
 	stall := time.AfterFunc(r.m.opt.StallTimeout, func() { stalled.Store(true); _ = body.Close() })
 	defer stall.Stop()
 	defer func() { _ = body.Close() }()
@@ -684,6 +711,13 @@ func (r *relay) pump(body io.ReadCloser) (pumped, error) {
 			stall.Reset(r.m.opt.StallTimeout)
 			if p.n == 0 {
 				p.first = r.m.opt.Now()
+			}
+			if meter != nil {
+				_, _ = meter.Write(buf[:n])
+				if meter.Done() {
+					meter.Finish()
+					meter = nil
+				}
 			}
 			r.append(buf[:n])
 			p.n += int64(n)

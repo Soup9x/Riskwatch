@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useProviders, useResetStreamHealth, useStreamChecks, useStreamHealth, useUpdateStreamCheckSettings } from "../api/queries";
 import type { StreamCheck, StreamHealth } from "../api/types";
-import { CheckBadge, HealthBadge } from "../components/HealthBadge";
+import { CheckBadge, HealthBadge, QualityBadge } from "../components/HealthBadge";
 import { Button, Card, Checkbox, Empty, ErrorText, PageHeader, Select } from "../components/ui";
 import { checkDetail } from "../lib/checks";
 import { healthDetail, problemLabel } from "../lib/health";
+import { qualityDetail } from "../lib/quality";
 import { relativeTime } from "../lib/time";
 
 const PAGE = 100;
@@ -21,7 +22,7 @@ export default function StreamHealthPage() {
     <section>
       <PageHeader
         title="Stream health"
-        subtitle="How reliably each provider stream has played: failed starts, stalls, drops and time to start. Recent days count most. Channels try the most reliable streams first unless set to their listed order."
+        subtitle="How reliably each provider stream has played: failed starts, stalls, drops and time to start. Recent days count most. Channels try the most reliable streams first unless set to their listed order; among equally reliable ones, the better picture (1080p60, 720p30, ...) goes first."
         actions={
           <>
             <Select value={providerId} onChange={(e) => (setProviderId(Number(e.target.value)), setOffset(0))} aria-label="Provider">
@@ -88,11 +89,15 @@ function Row({ s }: { s: StreamHealth }) {
         <HealthBadge score={h} />
       </td>
       <td className="px-2 py-2">
-        <div className="truncate">{s.stream_name}</div>
+        <div className="flex items-center gap-1.5">
+          <span className="truncate">{s.stream_name}</span>
+          <QualityBadge quality={s.quality} />
+        </div>
         <div className="truncate text-xs text-muted">
           {s.provider_name} · {s.group_title || "no group"}
           {s.channels > 0 ? ` · in ${s.channels} channel${s.channels > 1 ? "s" : ""}` : " · not in a channel"}
           {s.removed && " · no longer listed"}
+          {s.quality && ` · ${qualityDetail(s.quality)}`}
         </div>
       </td>
       <td className="px-2 py-2 text-muted">{healthDetail(h)}</td>
@@ -127,7 +132,7 @@ function WrongGameChecks() {
         <div className="mb-3 flex flex-wrap gap-x-6 gap-y-2">
           <Checkbox label="Check streams" checked={set.enabled} onChange={(v) => save.mutate({ enabled: v })} />
           <Checkbox
-            label="Open a stream on a free provider connection (given up as soon as someone needs it)"
+            label="Open a stream on a free provider connection (given up as soon as someone needs it). Also measures the picture of streams nobody has played."
             checked={set.open_streams}
             onChange={(v) => save.mutate({ open_streams: v })}
           />

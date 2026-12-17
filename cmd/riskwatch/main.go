@@ -31,6 +31,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/logging"
 	"github.com/Soup9x/Riskwatch/internal/notify"
 	"github.com/Soup9x/Riskwatch/internal/providers"
+	"github.com/Soup9x/Riskwatch/internal/quality"
 	"github.com/Soup9x/Riskwatch/internal/redzone"
 	"github.com/Soup9x/Riskwatch/internal/secrets"
 	"github.com/Soup9x/Riskwatch/internal/server"
@@ -219,12 +220,17 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 	healthStore := health.NewStore(conn, nil, log)
 	chans.Health = healthStore
+	// Stream quality: each stream's picture, measured as it plays.
+	pictures := quality.NewStore(conn, nil, log)
+	defer pictures.Close()
+	healthStore.Pictures = pictures
+	chans.Pictures = pictures
 	streamLog := activity.New(activity.Options{DB: conn, Events: bus, Auth: users, Logger: log})
 	defer streamLog.Close()
 	// Auto-RedZone: channels that cut to the most exciting game in progress.
 	rz := redzone.New(redzone.Options{DB: conn, Store: redzone.NewStore(conn, chans, nil), States: sportsSvc, Events: bus, Logger: log})
 	streams := stream.NewManager(stream.Options{Resolver: server.StreamResolver(provs.Store, healthStore), Events: bus, Logger: log,
-		FFmpeg: ffmpeg, MaxTranscodes: tcSettings.MaxSessions, Health: healthStore, Sessions: streamLog, Director: rz})
+		FFmpeg: ffmpeg, MaxTranscodes: tcSettings.MaxSessions, Health: healthStore, Sessions: streamLog, Director: rz, Pictures: pictures})
 	defer streams.Close()
 	// Wrong-game detection: caption checks of event channels' streams.
 	checks, err := verify.NewStore(ctx, conn, nil)
@@ -234,6 +240,11 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	chans.Checks = checks
 	checker := verify.New(verify.Options{DB: conn, Store: checks, Prober: streams, Rosters: sportsSvc, Events: bus, Logger: log})
 	defer checker.Close()
+	// Streams nobody played are measured on free connections, under the
+	// same setting that lets caption checks open streams.
+	pictureChecks := quality.NewChecker(quality.CheckerOptions{DB: conn, Store: pictures, Prober: streams, Logger: log,
+		Open: func() bool { return checks.Settings().OpenStreams }})
+	defer pictureChecks.Close()
 
 	runner := jobs.New(log)
 	if err := runner.Add(jobs.Job{Name: "providers.refresh", Interval: time.Minute, RunOnStart: true, Run: provs.RefreshDue}); err != nil {
@@ -258,6 +269,9 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 	// Stream health is written once a minute, whatever the number of viewers.
 	if err := runner.Add(jobs.Job{Name: "streams.verify", Interval: 2 * time.Minute, Run: checker.Tick}); err != nil {
+		return err
+	}
+	if err := runner.Add(jobs.Job{Name: "streams.quality", Interval: time.Minute, Run: pictureChecks.Tick}); err != nil {
 		return err
 	}
 	if err := runner.Add(jobs.Job{Name: "redzone.rate", Interval: 10 * time.Second, Run: rz.Tick}); err != nil {
@@ -286,7 +300,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		Addr: cfg.Addr(),
 		Handler: server.New(server.Options{Logger: log, DB: conn, UI: web.Dist(), Providers: provs, Channels: chans, EPG: guide,
 			Auth: users, Streams: streams, Events: bus, Notify: alerts, Sports: sportsSvc, Auto: autoSvc,
-			Health: healthStore, Checks: checks, Checker: checker, RedZone: rz, Activity: streamLog, FFmpeg: ffmpeg, Transcode: tcSettings, Updater: updates, BaseURL: cfg.BaseURL, CastURL: cfg.CastURL, TrustedProxies: cfg.TrustedProxies}),
+			Health: healthStore, Checks: checks, Checker: checker, RedZone: rz, Pictures: pictures, Activity: streamLog, FFmpeg: ffmpeg, Transcode: tcSettings, Updater: updates, BaseURL: cfg.BaseURL, CastURL: cfg.CastURL, TrustedProxies: cfg.TrustedProxies}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		// No WriteTimeout: stream responses are long-lived by design.

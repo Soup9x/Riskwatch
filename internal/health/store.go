@@ -21,6 +21,15 @@ type Store struct {
 
 	mu      sync.Mutex
 	pending map[int64]*stats
+
+	// Pictures ranks streams' measured pictures (quality.Store); nil
+	// leaves pictures out of the order.
+	Pictures PictureRanker
+}
+
+// PictureRanker ranks streams by picture (quality.Store.Ranks).
+type PictureRanker interface {
+	Ranks(ctx context.Context, ids []int64) (map[int64]int, error)
 }
 
 // NewStore returns a Store. Run Flush every minute and on shutdown.
@@ -226,6 +235,8 @@ type Ranking struct {
 	// Wrong streams were found playing another game than the channel's
 	// (package verify); they go after the others.
 	Wrong map[int64]bool
+	// Picture ranks of the streams (empty without a PictureRanker).
+	Picture map[int64]int
 	// Order holds indices into the stream ids passed to Rank.
 	Order []int
 }
@@ -259,9 +270,15 @@ func (s *Store) Rank(ctx context.Context, channelID int64, ids []int64) (Ranking
 	if r.Wrong, err = s.wrongGame(ctx, channelID); err != nil {
 		return r, err
 	}
+	r.Picture = map[int64]int{}
+	if s.Pictures != nil {
+		if r.Picture, err = s.Pictures.Ranks(ctx, ids); err != nil {
+			return r, err
+		}
+	}
 	items := make([]Item, len(ids))
 	for i, id := range ids {
-		items[i] = Item{Pinned: r.Pinned[id], Wrong: r.Wrong[id], Score: r.Health[id].Score}
+		items[i] = Item{Pinned: r.Pinned[id], Wrong: r.Wrong[id], Score: r.Health[id].Score, Picture: r.Picture[id]}
 	}
 	r.Order = Order(r.Mode, items)
 	return r, nil

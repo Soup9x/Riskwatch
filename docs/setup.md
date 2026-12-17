@@ -110,6 +110,10 @@ Turn on two-factor sign-in under your name (bottom left) → Security, and keep 
 
 **Watch → My teams**: follow teams or whole series. They come first on **Live Events**, filter the schedule and calendar, and drive the "starting soon" alerts. Spoiler-free mode (on by default) hides scores until you ask. Under **Game reminders**, tap *Notify this device* (in the iPhone or iPad home-screen app, or any browser), or add your own Discord webhook or ntfy topic, then *Set up* to get a ping before your teams play (how early, teams or whole leagues, quiet hours). Admins can share a destination with everyone by ticking its *Game reminders* topic on **Admin → Notifications**; each user then chooses it in their reminder settings.
 
+### Picture quality
+
+Each stream gets a label like *1080p60*, *720p30* or *1080i* in the channel editor and on **Admin → Stream health**. Streams are measured as they play, and ones nobody has watched are measured in the background on a free provider connection (turn that off with *Open a stream on a free provider connection* on Stream health). When two streams of a channel are about as reliable, the one with the better picture is tried first.
+
 ### RedZone channels
 
 **Watch → RedZone → New RedZone channel**: name it, give it a number and tick its leagues (for example only NFL, or only NHL). It cuts to whichever game is most exciting right now: close scores late in the game, the red zone, overtime, runners in scoring position. It needs your automatic channels (step 6), since it plays their event channels. It shows up in Plex and Jellyfin through the HDHomeRun tuner after a channel rescan, in your M3U playlist and in the TV apps.

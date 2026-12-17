@@ -14,6 +14,7 @@ import (
 
 	"github.com/Soup9x/Riskwatch/internal/health"
 	"github.com/Soup9x/Riskwatch/internal/providers"
+	"github.com/Soup9x/Riskwatch/internal/quality"
 	"github.com/Soup9x/Riskwatch/internal/search"
 	"github.com/Soup9x/Riskwatch/internal/sports"
 	"github.com/Soup9x/Riskwatch/internal/verify"
@@ -100,6 +101,8 @@ type ChannelStream struct {
 	WrongGame bool `json:"wrong_game"`
 	// Check is the stream's latest caption check (event channels only).
 	Check *verify.Check `json:"check"`
+	// Quality is the stream's measured picture (nil until measured).
+	Quality *quality.Info `json:"quality"`
 }
 
 // Input creates or updates a channel. Nil fields are unchanged on update.
@@ -181,6 +184,9 @@ type Store struct {
 	// Checks adds the streams' wrong-game checks to Get. Nil leaves them
 	// out.
 	Checks *verify.Store
+	// Pictures adds the streams' measured pictures (1080p60, ...) to Get.
+	// Nil leaves them out.
+	Pictures *quality.Store
 }
 
 // NewStore returns a Store.
@@ -469,6 +475,21 @@ func (st *Store) Get(ctx context.Context, id int64) (Channel, error) {
 		}
 		for i := range c.Streams {
 			c.Streams[i].Pinned = pins[c.Streams[i].ID]
+		}
+	}
+	if st.Pictures != nil && len(c.Streams) > 0 {
+		ids := make([]int64, len(c.Streams))
+		for i, cs := range c.Streams {
+			ids[i] = cs.ID
+		}
+		pics, err := st.Pictures.Get(ctx, ids)
+		if err != nil {
+			return c, err
+		}
+		for i := range c.Streams {
+			if in, ok := pics[c.Streams[i].ID]; ok {
+				c.Streams[i].Quality = &in
+			}
 		}
 	}
 	if st.Checks != nil && len(c.Streams) > 0 {
