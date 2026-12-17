@@ -426,3 +426,28 @@ export function cropBuckets<T extends { count: number }>(buckets: T[], pad = 1):
   });
   return buckets.slice(Math.max(0, first - pad), Math.min(buckets.length, last + pad + 1));
 }
+
+/**
+ * MAJOR_LEAGUES are league abbreviations ranked ahead of others among live
+ * games with the same number of ways to watch (no viewer data exists, so
+ * "popular" is a guess from what Riskwatch knows).
+ */
+const MAJOR_LEAGUES = new Set(["NFL", "NBA", "NHL", "MLB", "NCAAF", "EPL", "UCL", "LALIGA", "BUN", "SA", "L1", "MLS", "F1", "UFC"]);
+
+/**
+ * byPopularity ranks live games for Live now: games with a followed team
+ * or league first, then the most ways to watch (providers carry more
+ * feeds for bigger games), then major leagues, then the earliest start,
+ * then by title.
+ */
+export function byPopularity(events: SportsEvent[], followed: (e: SportsEvent) => boolean = () => false): SportsEvent[] {
+  const major = (e: SportsEvent) => MAJOR_LEAGUES.has((e.league_abbreviation || "").toUpperCase());
+  return [...events].sort(
+    (a, b) =>
+      Number(followed(b)) - Number(followed(a)) ||
+      waysToWatch(b) - waysToWatch(a) ||
+      Number(major(b)) - Number(major(a)) ||
+      new Date(a.start_at).getTime() - new Date(b.start_at).getTime() ||
+      eventTitle(a).localeCompare(eventTitle(b)),
+  );
+}

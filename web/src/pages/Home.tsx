@@ -8,6 +8,7 @@ import { useWide } from "../lib/useWide";
 import { Chip, Empty, ErrorText, PageHeader, Popover, Toggle } from "../components/ui";
 import { GearIcon } from "../components/icons";
 import {
+  byPopularity,
   cropBuckets,
   dayLabel,
   groupByDay,
@@ -286,7 +287,7 @@ function LiveEvents() {
             )}
             <Timeline buckets={buckets} now={now} live={s.live.length > 0} />
           </div>
-          <Cards events={s.live} spoilerFree={spoilerFree} onOpen={open} selected={selected} />
+          <Cards events={s.live} spoilerFree={spoilerFree} onOpen={open} selected={selected} followed={followedFn} />
           {section("soon", "Up next", s.soon, "Nothing starts in the next hour.")}
           {section("today", "Later today", s.today)}
           {nextDays.map((g) => section(g.day, dayLabel(g.day, now), g.events))}
@@ -316,29 +317,91 @@ function SectionTitle({ title, count, live }: { title: string; count: number; li
 }
 
 /** Cards are the large tiles, used only for games on now. */
+/** LIVE_CARDS is how many live games get a card before the rest fold away. */
+const LIVE_CARDS = 10;
+const LIVE_MORE_KEY = "riskwatch.home.liveMore";
+
+function savedLiveMore(): boolean {
+  try {
+    return localStorage.getItem(LIVE_MORE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Cards are the large tiles, used only for games on now: the LIVE_CARDS
+ * most popular (byPopularity) as cards, the rest as compact rows behind a
+ * remembered "N more live games" toggle.
+ */
 function Cards({
   events,
   spoilerFree,
   onOpen,
   selected,
+  followed,
 }: {
   events: SportsEvent[];
   spoilerFree: boolean;
   onOpen: (id: number) => void;
   selected: number | null;
+  followed: (e: SportsEvent) => boolean;
 }) {
+  const [more, setMoreState] = useState(savedLiveMore);
+  const setMore = (v: boolean) => {
+    setMoreState(v);
+    try {
+      localStorage.setItem(LIVE_MORE_KEY, v ? "1" : "0");
+    } catch {
+      // not remembered
+    }
+  };
+  const ranked = useMemo(() => byPopularity(events, followed), [events, followed]);
+  const top = ranked.slice(0, LIVE_CARDS);
+  const rest = ranked.slice(LIVE_CARDS);
+  // A selected game among the rest opens the list so it can be seen.
+  const open = more || rest.some((e) => e.id === selected);
   return (
     <div id="live-now" className="scroll-mt-4">
       <SectionTitle title="Live now" count={events.length} live />
       {events.length === 0 ? (
         <p className="text-sm text-muted">Nothing is on right now.</p>
       ) : (
-        <div className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3 @[96rem]:grid-cols-4 @[128rem]:grid-cols-5 @[160rem]:grid-cols-6">
-          {events.map((e) => (
-            <div key={e.id} id={`ev-${e.id}`} className={`scroll-mt-4 ${e.id === selected ? "rounded-2xl ring-2 ring-raised-line" : ""}`}>
-              <EventCard e={e} spoilerFree={spoilerFree} onOpen={onOpen} />
+        <div className="flex flex-col gap-3">
+          <div className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3 @[96rem]:grid-cols-4 @[128rem]:grid-cols-5 @[160rem]:grid-cols-6">
+            {top.map((e) => (
+              <div key={e.id} id={`ev-${e.id}`} className={`scroll-mt-4 ${e.id === selected ? "rounded-2xl ring-2 ring-raised-line" : ""}`}>
+                <EventCard e={e} spoilerFree={spoilerFree} onOpen={onOpen} />
+              </div>
+            ))}
+          </div>
+          {rest.length > 0 && (
+            <div className="overflow-hidden rounded-2xl border border-border bg-panel">
+              <button
+                type="button"
+                onClick={() => setMore(!open)}
+                aria-expanded={open}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-medium text-fg transition-colors hover:bg-panel-hover"
+              >
+                <span className={`inline-block w-3 text-muted transition-transform ${open ? "rotate-90" : ""}`}>›</span>
+                {open ? "Hide" : "Show"} {rest.length} more live game{rest.length === 1 ? "" : "s"}
+                <span className="ml-auto text-xs font-normal text-muted">Most watchable first</span>
+              </button>
+              {open && (
+                <div className="-mb-px border-t border-border @[90rem]:columns-2 @[90rem]:gap-0 @[140rem]:columns-3 [column-rule:1px_solid_var(--color-border)]">
+                  {rest.map((e) => (
+                    <div
+                      key={e.id}
+                      id={`ev-${e.id}`}
+                      className={`scroll-mt-4 break-inside-avoid border-b border-border ${e.id === selected ? "bg-panel-hover" : ""}`}
+                    >
+                      <EventRow e={e} spoilerFree={spoilerFree} onOpen={onOpen} />
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-          ))}
+          )}
         </div>
       )}
     </div>
