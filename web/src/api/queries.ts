@@ -334,6 +334,55 @@ export function useResetStreamHealth() {
   });
 }
 
+export type StreamCheckQuery = { verdict?: "match" | "wrong" | "unknown"; current?: boolean; limit?: number; offset?: number };
+
+/** useStreamChecks lists wrong-game (caption) checks; it polls faster while one runs. */
+export function useStreamChecks(query: StreamCheckQuery) {
+  return useQuery({
+    queryKey: ["stream-checks", query],
+    placeholderData: keepPreviousData,
+    refetchInterval: (q) => ((q.state.data?.running.length ?? 0) > 0 ? 5_000 : 60_000),
+    queryFn: async () => unwrap(await api.GET("/stream-checks", { params: { query } })),
+  });
+}
+
+export function useUpdateStreamCheckSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { enabled?: boolean; open_streams?: boolean }) =>
+      unwrap(await api.PATCH("/stream-checks/settings", { body })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["stream-checks"] }),
+  });
+}
+
+/** useRecheckStream starts a caption check in the background; the lists poll until it ends. */
+export function useRecheckStream() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: number) => {
+      unwrap(await api.POST("/stream-checks/{id}/recheck", { params: { path: { id } } }));
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["stream-checks"] });
+      // The channel editor shows the result once the check ends (about a minute).
+      setTimeout(() => void qc.invalidateQueries({ queryKey: ["channels"] }), 60_000);
+      setTimeout(() => void qc.invalidateQueries({ queryKey: ["channels"] }), 100_000);
+    },
+  });
+}
+
+export function useSetStreamCheckIgnored() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ignored }: { id: number; ignored: boolean }) =>
+      unwrap(await api.PUT("/stream-checks/{id}/ignored", { params: { path: { id } }, body: { ignored } })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["stream-checks"] });
+      void qc.invalidateQueries({ queryKey: ["channels"] });
+    },
+  });
+}
+
 export function useSearch(q: string) {
   return useQuery({
     queryKey: ["search", q],
@@ -822,6 +871,23 @@ export function useCreateAPIKey() {
     mutationFn: async (name: string) =>
       unwrap(await api.POST("/me/api-keys", { body: { name } })),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["me", "api-keys"] }),
+  });
+}
+
+/** useApproveTV pairs the TV app showing a code with this account. */
+export function useApproveTV() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (code: string) => unwrap(await api.POST("/me/tv/pair", { body: { code } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["me", "api-keys"] }),
+  });
+}
+
+/** useInstallRoku sideloads the Roku channel onto a Roku in developer mode (admins). */
+export function useInstallRoku() {
+  return useMutation({
+    mutationFn: async (body: { host: string; password: string; server: string }) =>
+      unwrap(await api.POST("/tv/roku/install", { body })),
   });
 }
 

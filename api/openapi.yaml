@@ -456,6 +456,111 @@ paths:
       summary: Forget a stream's history (it starts again unrated)
       responses:
         "204": { description: Reset. }
+  /stream-checks:
+    get:
+      operationId: listStreamChecks
+      tags: [providers]
+      summary: Wrong-game checks of event channels' streams
+      description: >
+        While a game is on, each stream of its automatic event channel is
+        checked about every 20 minutes: a short sample of its closed captions
+        (CEA-608/708) is read, and the team, city and player names heard are
+        compared with the game the stream is labelled with and with every
+        other game on around then. A stream that names another game and not
+        its own is "wrong": failover tries it last until a recheck passes.
+        Streams without captions stay "unknown", never "wrong". Checks read
+        a stream someone is already watching for free, and otherwise open
+        one only on a free provider connection (open_streams), giving it up
+        as soon as a viewer needs it. Wrong ones come first, newest first.
+      parameters:
+        - name: verdict
+          in: query
+          schema: { type: string, enum: [match, wrong, unknown] }
+        - name: current
+          in: query
+          description: Only checks that still apply (same game as the channel now, recent, not dismissed).
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: A page of checks, the streams being checked now and the settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StreamCheckPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /stream-checks/settings:
+    get:
+      operationId: getStreamCheckSettings
+      tags: [providers]
+      summary: Wrong-game detection settings
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StreamCheckSettings" }
+    patch:
+      operationId: updateStreamCheckSettings
+      tags: [providers]
+      summary: Change wrong-game detection settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                open_streams: { type: boolean }
+      responses:
+        "200":
+          description: The new settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StreamCheckSettings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /stream-checks/{id}/recheck:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    post:
+      operationId: recheckStream
+      tags: [providers]
+      summary: Check a stream now (in the background)
+      description: >
+        id is a stream id. The check runs in the background (up to 90 s);
+        the stream is listed in running meanwhile. It needs a stream of an
+        event channel whose game is on (409 not_checkable otherwise).
+      responses:
+        "202": { description: Started. }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /stream-checks/{id}/ignored:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      operationId: setStreamCheckIgnored
+      tags: [providers]
+      summary: Dismiss (or restore) a stream's wrong verdict
+      description: >
+        A dismissed stream is no longer demoted or listed as wrong for this
+        game, even after rechecks; it applies again once the stream is
+        labelled with another game.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ignored]
+              properties:
+                ignored: { type: boolean }
+      responses:
+        "200":
+          description: The check.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StreamCheck" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /search:
     get:
       operationId: search
@@ -1230,6 +1335,117 @@ paths:
               schema: { $ref: "#/components/schemas/User" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "429": { $ref: "#/components/responses/RateLimited" }
+  /tv/pair:
+    post:
+      operationId: startTVPairing
+      tags: [auth]
+      summary: Start pairing a TV app
+      description: >
+        A Riskwatch TV app calls this without credentials and shows the code
+        (XXXX-XXXX) and pair_url. Its owner approves the code on the website
+        (POST /me/tv/pair) while signed in, so passwords and two-factor codes
+        are never typed on the TV. The app then polls /tv/pair/poll every
+        interval seconds with device_token, which is secret. Codes expire
+        after 10 minutes; each IP may start 30 pairings per 15 minutes.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PairStartInput" }
+      responses:
+        "201":
+          description: The code to show.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PairStart" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /tv/pair/poll:
+    post:
+      operationId: pollTVPairing
+      tags: [auth]
+      summary: Ask whether a TV's pairing code was approved
+      description: >
+        202 while the code waits for approval. Once approved, 200 returns an
+        API key named "TV: <device name>" for the approving user, exactly
+        once; the TV sends it as Authorization Bearer from then on, and the
+        user can revoke it under Profile and apps like any key. 404 (code
+        expired) means the code expired or was already used: start again.
+        Unknown device tokens count toward the same per-IP limit as bad
+        output URLs.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PairPollInput" }
+      responses:
+        "200":
+          description: Approved.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PairPoll" }
+        "202":
+          description: Waiting for approval.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PairPoll" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /tv/roku.zip:
+    get:
+      operationId: getRokuPackage
+      tags: [auth]
+      summary: Download the Riskwatch Roku channel
+      description: >
+        The channel as a zip to upload on a Roku in developer mode
+        (http://<roku address>, Development Application Installer). It
+        includes config.json naming the server, so the TV only asks for a
+        pairing code.
+      parameters:
+        - name: server
+          in: query
+          description: The address the TV should use (http or https). Defaults to the address of this request.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The package.
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /tv/roku/install:
+    post:
+      operationId: installRoku
+      tags: [auth]
+      summary: Install the Roku channel on a Roku in developer mode
+      description: >
+        Uploads the channel to http://<host>/plugin_install as user rokudev
+        (digest auth), replacing the developer channel already there; the
+        Roku starts it. Admins only, because the server contacts a host on
+        its network. The developer password is used once, never stored or
+        logged. Run it again to update the channel after a Riskwatch update.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RokuInstallInput" }
+      responses:
+        "204": { description: Installed. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422":
+          description: The Roku refused the developer password (code roku_password).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "502":
+          description: The Roku couldn't be reached or didn't accept the package (code roku_install).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /auth/logout:
     post:
       operationId: logout
@@ -1708,6 +1924,29 @@ paths:
       responses:
         "204": { description: Revoked. }
         "404": { $ref: "#/components/responses/NotFound" }
+  /me/tv/pair:
+    post:
+      operationId: approveTVPairing
+      tags: [auth]
+      summary: Pair the TV showing a code with your account
+      description: >
+        Approves the code a TV app shows; its next poll receives an API key
+        for you. Ten wrong codes in 15 minutes pause approvals for your
+        account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PairApproveInput" }
+      responses:
+        "200":
+          description: Approved.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PairApproved" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
   /users:
     get:
       operationId: listUsers
@@ -3220,9 +3459,17 @@ components:
       allOf:
         - $ref: "#/components/schemas/Stream"
         - type: object
-          required: [priority, pinned, failover_rank, health]
+          required: [priority, pinned, failover_rank, health, wrong_game, check]
           properties:
             priority: { type: integer, description: Listed position; 0 is first. }
+            wrong_game:
+              type: boolean
+              description: A caption check found it playing another game; failover tries it last.
+            check:
+              description: The stream's latest wrong-game check on this channel, if any.
+              oneOf:
+                - $ref: "#/components/schemas/StreamCheck"
+                - type: "null"
             pinned: { type: boolean, description: Tried before every unpinned stream. }
             failover_rank:
               type: integer
@@ -3263,6 +3510,56 @@ components:
         removed: { type: boolean }
         channels: { type: integer, description: Channels that list the stream. }
         health: { $ref: "#/components/schemas/HealthSummary" }
+    StreamCheck:
+      type: object
+      required: [stream_id, stream_name, provider_name, channel_id, channel_name, event_id, event_title, checked_at, verdict,
+        reason, detected_event_id, detected_title, expected_score, detected_score, heard, seconds, shared, ignored, current]
+      properties:
+        stream_id: { type: integer, format: int64 }
+        stream_name: { type: string }
+        provider_name: { type: string }
+        channel_id: { type: [integer, "null"], format: int64 }
+        channel_name: { type: string }
+        event_id: { type: [integer, "null"], format: int64, description: The game the stream is labelled with. }
+        event_title: { type: string }
+        checked_at: { type: string, format: date-time }
+        verdict: { type: string, enum: [match, wrong, unknown] }
+        reason:
+          type: string
+          description: "Why the verdict is unknown: no_video, no_captions, few_names (too few names heard) or mixed."
+        detected_event_id:
+          type: [integer, "null"]
+          format: int64
+          description: The other game the captions named most (what a wrong stream seems to show).
+        detected_title: { type: string }
+        expected_score: { type: number }
+        detected_score: { type: number }
+        heard:
+          type: array
+          items: { type: string }
+          description: The names that counted, most heard first ("Hawks ×4"). Caption text itself is never kept.
+        seconds: { type: integer, description: How long the sample took. }
+        shared: { type: boolean, description: The sample came from a stream someone was watching (no extra connection). }
+        ignored: { type: boolean, description: The user dismissed this wrong verdict. }
+        current: { type: boolean, description: "Still applies: same game as the channel's now and checked within the last hour." }
+    StreamCheckSettings:
+      type: object
+      required: [enabled, open_streams]
+      properties:
+        enabled: { type: boolean, description: Caption checks run. }
+        open_streams:
+          type: boolean
+          description: >
+            Background checks may open a stream on a free provider connection.
+            Off, only streams someone is already watching are checked.
+    StreamCheckPage:
+      type: object
+      required: [items, total, running, settings]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/StreamCheck" } }
+        total: { type: integer }
+        running: { type: array, items: { type: integer, format: int64 }, description: Streams being checked now. }
+        settings: { $ref: "#/components/schemas/StreamCheckSettings" }
     StreamHealthPage:
       type: object
       required: [items, total]
@@ -3760,7 +4057,7 @@ components:
             recovery_codes_renewed, session_revoked, sessions_revoked,
             outputs_rotated, api_key_created, api_key_deleted, unblocked,
             setting_changed, user_created, user_disabled, user_deleted,
-            new_device, sharing_suspected.
+            new_device, sharing_suspected, tv_paired.
         ok: { type: boolean }
         client_ip: { type: string }
         user_agent: { type: string }
@@ -3915,7 +4212,7 @@ components:
         bytes_out: { type: integer, format: int64 }
     ActiveStream:
       type: object
-      required: [channel_id, channel_name, preset, stream_id, stream_name, provider_id, provider_name, started_at, bytes_in, failovers, lingering, viewers]
+      required: [channel_id, channel_name, preset, stream_id, stream_name, provider_id, provider_name, started_at, bytes_in, failovers, lingering, checking, viewers]
       properties:
         channel_id: { type: integer, format: int64 }
         channel_name: { type: string }
@@ -3928,6 +4225,7 @@ components:
         bytes_in: { type: integer, format: int64 }
         failovers: { type: integer }
         lingering: { type: boolean, description: No viewers; kept open briefly for quick reconnects. }
+        checking: { type: boolean, description: A wrong-game check reads it; such relays give their connection up to any viewer. }
         viewers: { type: array, items: { $ref: "#/components/schemas/ActiveViewer" } }
     ProviderUsage:
       type: object
@@ -4248,6 +4546,52 @@ components:
         kind: { type: string, enum: [channel, stream], description: "A channel, or a single feed of an event (as /streams/{id}/watch)." }
         id: { type: integer, format: int64 }
         held: { type: boolean, description: This browser already plays it. }
+    PairStartInput:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, maxLength: 60, description: "The TV's name, e.g. Living room Roku." }
+    PairStart:
+      type: object
+      required: [code, device_token, expires_at, interval, pair_url]
+      properties:
+        code: { type: string, description: "Shown on the TV, as XXXX-XXXX." }
+        device_token: { type: string, description: Secret; only the TV polls with it. }
+        expires_at: { type: string, format: date-time }
+        interval: { type: integer, description: Seconds between polls. }
+        pair_url: { type: string, description: The approval page with the code filled in (for a QR code). }
+    PairPollInput:
+      type: object
+      additionalProperties: false
+      required: [device_token]
+      properties:
+        device_token: { type: string }
+    PairPoll:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [pending, approved] }
+        api_key: { type: string, description: Once approved. Returned once. }
+        user: { $ref: "#/components/schemas/User" }
+    PairApproveInput:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: { type: string, description: The code the TV shows; case, spaces and dashes are ignored. }
+    PairApproved:
+      type: object
+      required: [device_name]
+      properties:
+        device_name: { type: string }
+    RokuInstallInput:
+      type: object
+      additionalProperties: false
+      required: [host, password]
+      properties:
+        host: { type: string, description: "The Roku's IP address (Settings, Network, About)." }
+        password: { type: string, description: The developer password set when developer mode was turned on. }
+        server: { type: string, description: The address the TV should use. Defaults to the address of this request. }
     CastRequest:
       type: object
       additionalProperties: false
@@ -4259,8 +4603,8 @@ components:
         held: { type: boolean, description: "This browser plays it now and hands it over to the TV." }
         client:
           type: string
-          enum: ["", phone]
-          description: "phone: the web app on an iPhone or iPad plays the playlist itself in Safari's player (picture in picture, AirPlay, lock screen). The streaming log shows output browser with the device's User-Agent."
+          enum: ["", tv, phone]
+          description: "tv: a Riskwatch TV app plays the playlist itself. The URL then uses the address the app called (not RISKWATCH_CAST_URL or RISKWATCH_BASE_URL) and the streaming log shows output tv with the app's User-Agent. phone: the web app on an iPhone or iPad plays the playlist itself in Safari's player (picture in picture, AirPlay, lock screen); the streaming log shows output browser with the device's User-Agent."
     CastSession:
       type: object
       required: [id, url, local]

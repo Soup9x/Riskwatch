@@ -7,6 +7,7 @@ import {
   useChannels,
   useDeleteChannel,
   useDeleteGroup,
+  useRecheckStream,
   useSaveChannel,
   useSaveGroup,
   useSetChannelStreams,
@@ -18,7 +19,8 @@ import { autoState, channelState, groupChannels, lockedLabel, type ChannelSectio
 import { Badge, Button, Checkbox, Chip, Modal, Empty, ErrorText, Field, Highlight, Input, Logo, PageHeader, SectionToggle, Select, Toggle } from "../components/ui";
 import { GameLayout } from "../components/sports";
 import { WatchButton } from "../components/WatchButton";
-import { HealthBadge } from "../components/HealthBadge";
+import { CheckBadge, HealthBadge } from "../components/HealthBadge";
+import { checkApplies, checkDetail } from "../lib/checks";
 import { healthDetail } from "../lib/health";
 import { useOpenGame } from "../lib/sportsHooks";
 import { toggled, useStoredView } from "../lib/useStored";
@@ -739,14 +741,23 @@ function ChannelEditor({ channel, groups, onClose, onCreated }: { channel: Chann
                 <span className="w-5 text-center text-xs tabular-nums text-muted">{i + 1}</span>
                 <HealthBadge score={s.health} />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate" title="Provider's name for this stream">
-                    {s.name}
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate" title="Provider's name for this stream">
+                      {s.name}
+                    </span>
+                    <CheckBadge check={s.check} />
                   </div>
                   <div className="truncate text-xs text-muted">
                     {s.provider_name} · {s.group_title || "no group"}
                     {s.tvg_id && ` · ${s.tvg_id}`} · {healthDetail(s.health)}
                   </div>
+                  {s.check && checkApplies(s.check) && s.check.verdict === "wrong" && (
+                    <div className="truncate text-xs text-accent-fg" title={checkDetail(s.check)}>
+                      {checkDetail(s.check)}. Tried last until a recheck passes.
+                    </div>
+                  )}
                 </div>
+                {channel.auto?.event_id != null && <RecheckButton streamId={s.id} />}
                 {s.failover_rank > 0 && (
                   <span className="whitespace-nowrap text-xs tabular-nums text-muted" title="Position a new viewer's connection tries this stream in">
                     Tried #{s.failover_rank}
@@ -782,6 +793,26 @@ function ChannelEditor({ channel, groups, onClose, onCreated }: { channel: Chann
         </div>
       )}
     </div>
+  );
+}
+
+/** RecheckButton reads a stream's captions again now (in the background) to see which game it plays. */
+function RecheckButton({ streamId }: { streamId: number }) {
+  const recheck = useRecheckStream();
+  const label = recheck.isPending ? "…" : recheck.isSuccess ? "Checking" : recheck.isError ? "Can't check" : "Check";
+  return (
+    <Button
+      variant="ghost"
+      onClick={() => recheck.mutate(streamId)}
+      disabled={recheck.isPending || recheck.isSuccess}
+      title={
+        recheck.error instanceof Error
+          ? recheck.error.message
+          : "Read this stream's captions for a minute to see which game it plays (uses a free provider connection, or the stream someone is watching)"
+      }
+    >
+      {label}
+    </Button>
   );
 }
 

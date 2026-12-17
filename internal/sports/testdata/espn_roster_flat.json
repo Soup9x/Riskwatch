@@ -1,0 +1,5 @@
+{"team": {"id": "1"}, "athletes": [
+  {"id": "101", "fullName": "Marcus Okafor", "displayName": "Marcus Okafor"},
+  {"id": "102", "displayName": "Theo Brandvold"},
+  {"id": "103"}
+]}

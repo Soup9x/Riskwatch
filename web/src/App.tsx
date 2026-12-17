@@ -30,6 +30,7 @@ import HomePage from "./pages/Home";
 import TeamsPage from "./pages/Teams";
 import CalendarPage from "./pages/Calendar";
 import UpdatesPage from "./pages/Updates";
+import PairPage from "./pages/Pair";
 
 export default function App() {
   const status = useAuthStatus();
@@ -71,6 +72,7 @@ function AppRoutes() {
         <Route path="watch/:id" element={<WatchPage />} />
         <Route path="watch/stream/:id" element={<StreamWatchPage />} />
         <Route path="account" element={<AccountPage />} />
+        <Route path="pair" element={<PairPage />} />
         <Route path="account/security" element={<AccountPage tab="security" />} />
         <Route path="account/activity" element={<AccountPage tab="activity" />} />
         <Route path="security" element={<AdminOnly><SecurityPage /></AdminOnly>} />

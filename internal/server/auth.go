@@ -108,8 +108,15 @@ func (s *server) publicBase(r *http.Request) string {
 	if s.baseURL != "" {
 		return s.baseURL
 	}
+	return s.requestBase(r)
+}
+
+// requestBase is the scheme and host the client used to reach us, which a
+// device on the same network (a TV app) can reach again even when
+// RISKWATCH_BASE_URL names an address behind a sign-in page.
+func (s *server) requestBase(r *http.Request) string {
 	scheme := "http"
-	if s.isHTTPS(r) {
+	if r.TLS != nil || (s.trusted(remoteAddr(r)) && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")) {
 		scheme = "https"
 	}
 	host := r.Host

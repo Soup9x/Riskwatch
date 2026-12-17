@@ -51,6 +51,11 @@ func TestOrder(t *testing.T) {
 			t.Errorf("Order(%s) = %v, want %v", tt.mode, got, tt.want)
 		}
 	}
+	// A stream playing the wrong game goes last, unless pinned.
+	items[2].Wrong, items[3].Wrong = true, true
+	if got := Order(OrderHealth, items); !reflect.DeepEqual(got, []int{3, 4, 0, 1, 2}) {
+		t.Errorf("Order with wrong = %v", got)
+	}
 }
 
 func newDB(t *testing.T) *sql.DB {

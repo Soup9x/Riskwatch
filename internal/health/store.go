@@ -223,13 +223,16 @@ type Ranking struct {
 	Mode   string
 	Pinned map[int64]bool
 	Health map[int64]Summary
+	// Wrong streams were found playing another game than the channel's
+	// (package verify); they go after the others.
+	Wrong map[int64]bool
 	// Order holds indices into the stream ids passed to Rank.
 	Order []int
 }
 
 // Rank orders a channel's streams (ids in listed order) for failover.
 func (s *Store) Rank(ctx context.Context, channelID int64, ids []int64) (Ranking, error) {
-	r := Ranking{Mode: OrderHealth, Pinned: map[int64]bool{}}
+	r := Ranking{Mode: OrderHealth, Pinned: map[int64]bool{}, Wrong: map[int64]bool{}}
 	err := s.db.QueryRowContext(ctx, `SELECT stream_order FROM channels WHERE id = ?`, channelID).Scan(&r.Mode)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return r, err
@@ -253,12 +256,42 @@ func (s *Store) Rank(ctx context.Context, channelID int64, ids []int64) (Ranking
 	if r.Health, err = s.Summaries(ctx, ids); err != nil {
 		return r, err
 	}
+	if r.Wrong, err = s.wrongGame(ctx, channelID); err != nil {
+		return r, err
+	}
 	items := make([]Item, len(ids))
 	for i, id := range ids {
-		items[i] = Item{Pinned: r.Pinned[id], Score: r.Health[id].Score}
+		items[i] = Item{Pinned: r.Pinned[id], Wrong: r.Wrong[id], Score: r.Health[id].Score}
 	}
 	r.Order = Order(r.Mode, items)
 	return r, nil
+}
+
+// WrongValid is how long a wrong-game verdict demotes a stream without a
+// recheck (verify rechecks every 20 minutes while the game is on).
+const WrongValid = time.Hour
+
+// wrongGame returns the streams of a channel whose latest caption check
+// (package verify) found another game than the channel's, and that the
+// user didn't dismiss.
+func (s *Store) wrongGame(ctx context.Context, channelID int64) (map[int64]bool, error) {
+	out := map[int64]bool{}
+	rows, err := s.db.QueryContext(ctx, `SELECT sc.stream_id FROM stream_checks sc
+		JOIN channel_auto ca ON ca.channel_id = ? AND ca.event_id = sc.event_id
+		JOIN channel_streams cs ON cs.channel_id = ca.channel_id AND cs.stream_id = sc.stream_id
+		WHERE sc.verdict = 'wrong' AND NOT sc.ignored AND sc.checked_at >= ?`, channelID, s.now().UTC().Add(-WrongValid))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }
 
 // StreamHealth is one rated stream for the health page.

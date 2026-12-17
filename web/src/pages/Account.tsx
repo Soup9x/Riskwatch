@@ -14,6 +14,7 @@ import { Badge, Button, Card, Checkbox, CopyField, Empty, ErrorText, Field, Inpu
 import { PhoneAppCard } from "../components/Push";
 import { DevicesCard, SessionsCard, SignInLog, StreamLog, TwoFactorCard } from "../components/security";
 import { relativeTime } from "../lib/time";
+import { PairTVCard } from "./Pair";
 import { useUser } from "../lib/user";
 
 type Tab = "profile" | "security" | "activity";
@@ -62,6 +63,7 @@ export default function AccountPage({ tab = "profile" }: { tab?: Tab }) {
         <>
           <SportsCard />
           <PhoneAppCard />
+          <PairTVCard />
           <OutputsCard />
           <APIKeysCard />
         </>
