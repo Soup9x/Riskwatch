@@ -199,3 +199,23 @@ export function layoutLabel(l: Layout): string {
     "2x2": "2 × 2",
   }[l];
 }
+
+/** PHONE matches screens where the player is a full-screen sheet with a mini
+ * bar instead of a floating window: narrow windows, and phones turned sideways. */
+export const PHONE = "(max-width: 639px), (pointer: coarse) and (max-height: 500px)";
+
+/** PHONE_LANDSCAPE: a phone turned sideways, where the open player fills the screen. */
+export const PHONE_LANDSCAPE = "(orientation: landscape) and (max-height: 500px)";
+
+/** phoneGrid lays out multiview on a phone: two tiles stacked, three or four
+ * in two columns (three get an "Add a game" slot to fill the grid). */
+export function phoneGrid(n: number): { cols: 1 | 2; placeholders: number } {
+  if (n <= 2) return { cols: 1, placeholders: 0 };
+  return { cols: 2, placeholders: n === 3 ? 1 : 0 };
+}
+
+/** pageWidth is the layout width without a scrollbar or anything that
+ * overflows it, so a floating window sized from it can't widen the page. */
+export function pageWidth(): number {
+  return document.documentElement.clientWidth || window.innerWidth;
+}

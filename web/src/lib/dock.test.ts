@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampPosition, dockWidth, opensInNewTab, sameTarget, watchPath } from "./dock";
+import { clampPosition, dockWidth, opensInNewTab, phoneGrid, sameTarget, watchPath } from "./dock";
 
 describe("dock", () => {
   it("builds the pop-out path", () => {
@@ -37,5 +37,16 @@ describe("dock", () => {
     expect(opensInNewTab(plain)).toBe(false);
     expect(opensInNewTab({ ...plain, ctrlKey: true })).toBe(true);
     expect(opensInNewTab({ ...plain, button: 1 })).toBe(true);
+  });
+});
+
+describe("phoneGrid", () => {
+  it.each([
+    [1, { cols: 1, placeholders: 0 }],
+    [2, { cols: 1, placeholders: 0 }],
+    [3, { cols: 2, placeholders: 1 }],
+    [4, { cols: 2, placeholders: 0 }],
+  ])("%i tiles", (n, want) => {
+    expect(phoneGrid(n)).toEqual(want);
   });
 });

@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { useChannel, useGuide, useMyOutputs } from "../api/queries";
 import { CastButtons, CastView } from "../components/Cast";
 import { ChannelSwitcher } from "../components/ChannelSwitcher";
-import { SwitchIcon } from "../components/icons";
+import { BackIcon, SwitchIcon } from "../components/icons";
 import { LivePlayer } from "../components/LivePlayer";
 import { Badge, ErrorText, LiveBadge, Logo } from "../components/ui";
 import { useDock, watchPath, type DockTarget } from "../lib/dock";
@@ -58,6 +58,24 @@ function SwitchButton({ current }: { current: DockTarget }) {
   );
 }
 
+/** BackButton goes back to the page the player was opened from, or home.
+ * The installed iPhone app has no browser back button. */
+function BackButton() {
+  const navigate = useNavigate();
+  const idx = (history.state as { idx?: number } | null)?.idx ?? 0;
+  return (
+    <button
+      type="button"
+      onClick={() => void (idx > 0 ? navigate(-1) : navigate("/"))}
+      className="-ml-2 inline-flex rounded-full p-2 text-muted hover:bg-panel-hover hover:text-strong"
+      title="Back"
+      aria-label="Back"
+    >
+      <BackIcon size={20} />
+    </button>
+  );
+}
+
 const castBtn = "inline-flex rounded-full border border-accent-line p-1.5 text-accent-fg hover:bg-accent-soft";
 
 /** WatchPage plays one channel live in the browser, with what's on now. It
@@ -76,6 +94,7 @@ export default function WatchPage() {
   return (
     <section className="mx-auto flex max-w-7xl flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
+        <BackButton />
         <LiveBadge />
         {c && <Logo src={c.logo_url} name={c.name} />}
         <h1 className="font-display text-2xl font-bold tracking-tight text-strong">
@@ -84,7 +103,7 @@ export default function WatchPage() {
         </h1>
         {c?.group_name && <Badge>{c.group_name}</Badge>}
         {c && !c.enabled && <Badge tone="warn">Disabled</Badge>}
-        <div className="ml-auto flex items-center gap-3 text-sm">
+        <div className="ml-auto flex flex-wrap items-center gap-3 text-sm whitespace-nowrap">
           <CastButtons target={{ kind: "channel", id }} title={c?.name ?? "Channel"} className={castBtn} />
           <SwitchButton current={{ kind: "channel", id }} />
           {external && (
@@ -149,6 +168,7 @@ export function StreamWatchPage() {
   return (
     <section className="mx-auto flex max-w-7xl flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
+        <BackButton />
         <LiveBadge />
         <h1 className="font-display text-2xl font-bold tracking-tight text-strong">Event feed</h1>
         <span className="ml-auto flex items-center gap-2">

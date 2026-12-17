@@ -87,7 +87,7 @@ export function LivePlayer({
         }}
       />
       {presets.length > 0 && !compact && (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+        <div className="rw-player-extra flex flex-wrap items-center gap-2 text-xs text-muted">
           <label className="flex items-center gap-2">
             Stream
             <Select
@@ -443,10 +443,10 @@ function PlayerView({
             if (v.dataset.pausedAt && end - v.currentTime > 5) v.currentTime = Math.max(0, end - 1.5);
           }}
         />
-        {overlay && <div className="absolute inset-0 flex items-center justify-center bg-black/70">{overlay}</div>}
+        {overlay && <div className="rw-player-overlay absolute inset-0 flex items-center justify-center bg-black/70">{overlay}</div>}
       </div>
       {!compact && (
-        <div className="flex items-center justify-between text-xs text-muted">
+        <div className="rw-player-extra flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted">
           <span>
             {state.kind === "playing" && <span className="mr-2 rounded bg-live px-1 text-[10px] font-semibold text-white">LIVE</span>}
             {codecs.length > 0 && codecs.join(" · ")}
@@ -478,7 +478,7 @@ function PlayerView({
         </div>
       )}
       {noAudio && state.kind === "playing" && !compact && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-xs">
+        <div className="rw-player-extra flex flex-wrap items-center gap-2 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-xs">
           <span>
             No sound is coming through: this stream has no audio track the browser can play
             {codecs.length > 1 ? ` (${codecs[codecs.length - 1]})` : ""}. Some providers send the sound separately, which
