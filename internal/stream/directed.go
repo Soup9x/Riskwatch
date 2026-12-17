@@ -42,6 +42,9 @@ type feed struct {
 	data   chan []byte
 	done   chan error
 	cancel context.CancelFunc
+	// left is closed once the feed no longer counts as a viewer of its
+	// target's relay.
+	left chan struct{}
 }
 
 // directedViewer is how a directed relay reads its targets: an internal
@@ -53,22 +56,26 @@ var directedViewer = Viewer{Username: "RedZone", Output: "redzone"}
 // ends with an error) or f.data.
 func (r *relay) openFeed(target int64, sp *splice.Splicer) *feed {
 	ctx, cancel := context.WithCancel(r.ctx)
-	f := &feed{target: target, in: sp.NewInput(), data: make(chan []byte, 64), done: make(chan error, 1), cancel: cancel}
+	f := &feed{target: target, in: sp.NewInput(), data: make(chan []byte, 64), done: make(chan error, 1), cancel: cancel,
+		left: make(chan struct{})}
 	go func() {
 		m := r.m
 		vw, err := m.join(ctx, relayKey{target, ""}, directedViewer, true)
 		if err != nil {
+			close(f.left)
 			f.done <- err
 			return
 		}
 		sub, err := m.subscribe(ctx, vw)
 		if err != nil {
+			close(f.left)
 			f.done <- err
 			return
 		}
 		f.sub = sub
 		err = sub.Copy(ctx, chanWriter{ctx: ctx, ch: f.data}, nil)
 		sub.Close()
+		close(f.left)
 		if err == nil {
 			err = ErrStopped
 		}
@@ -80,6 +87,19 @@ func (r *relay) openFeed(target int64, sp *splice.Splicer) *feed {
 func (f *feed) close() {
 	if f != nil {
 		f.cancel()
+	}
+}
+
+// closeWait closes f and waits (briefly) until it has left its target's
+// relay, so that relay lingers and can hand its provider slot over.
+func (f *feed) closeWait() {
+	if f == nil {
+		return
+	}
+	f.cancel()
+	select {
+	case <-f.left:
+	case <-time.After(2 * time.Second):
 	}
 }
 
@@ -134,8 +154,9 @@ func (r *relay) runDirected() error {
 				next = nil
 				return
 			}
-			// Make room: the old feed's relay lingers and hands its slot over.
-			cur.close()
+			// Make room: the old feed's relay lingers and hands its slot over
+			// (once the feed has left it, so wait for that).
+			cur.closeWait()
 			cur, freed = nil, true
 		}
 		next = r.openFeed(target, sp)

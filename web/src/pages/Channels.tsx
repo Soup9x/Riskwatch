@@ -19,9 +19,10 @@ import { autoState, channelState, groupChannels, lockedLabel, type ChannelSectio
 import { Badge, Button, Checkbox, Chip, Modal, Empty, ErrorText, Field, Highlight, Input, Logo, PageHeader, SectionToggle, Select, Toggle } from "../components/ui";
 import { GameLayout } from "../components/sports";
 import { WatchButton } from "../components/WatchButton";
-import { CheckBadge, HealthBadge } from "../components/HealthBadge";
+import { CheckBadge, HealthBadge, QualityBadge } from "../components/HealthBadge";
 import { checkApplies, checkDetail } from "../lib/checks";
 import { healthDetail } from "../lib/health";
+import { qualityDetail } from "../lib/quality";
 import { useOpenGame } from "../lib/sportsHooks";
 import { toggled, useStoredView } from "../lib/useStored";
 import { useMinute } from "../lib/useMinute";
@@ -729,7 +730,7 @@ function ChannelEditor({ channel, groups, onClose, onCreated }: { channel: Chann
           </div>
           <p className="mb-2 text-xs text-muted">
             {order === "health"
-              ? "Pinned streams are tried first, then the most reliable. Streams within 10 points keep the listed order."
+              ? "Pinned streams are tried first, then the most reliable. Among streams within 10 points the better picture goes first (1080p60 before 720p30), else the listed order stands."
               : "Pinned streams are tried first, then the rest as listed."}{" "}
             “Tried” shows the order a new viewer gets.
           </p>
@@ -745,11 +746,13 @@ function ChannelEditor({ channel, groups, onClose, onCreated }: { channel: Chann
                     <span className="truncate" title="Provider's name for this stream">
                       {s.name}
                     </span>
+                    <QualityBadge quality={s.quality} />
                     <CheckBadge check={s.check} />
                   </div>
                   <div className="truncate text-xs text-muted">
                     {s.provider_name} · {s.group_title || "no group"}
                     {s.tvg_id && ` · ${s.tvg_id}`} · {healthDetail(s.health)}
+                    {s.quality && ` · ${qualityDetail(s.quality)}`}
                   </div>
                   {s.check && checkApplies(s.check) && s.check.verdict === "wrong" && (
                     <div className="truncate text-xs text-accent-fg" title={checkDetail(s.check)}>

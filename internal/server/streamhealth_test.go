@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/Soup9x/Riskwatch/internal/channels"
 	"github.com/Soup9x/Riskwatch/internal/health"
+	"github.com/Soup9x/Riskwatch/internal/quality"
 )
 
 func TestStreamHealthRanksFailover(t *testing.T) {
@@ -92,4 +94,48 @@ func TestStreamHealthRanksFailover(t *testing.T) {
 	}
 	_, viewer := env.viewer(t, "viewer1", 0)
 	call(t, viewer, "GET", "/api/v1/stream-health", "", 403, nil)
+}
+
+func TestStreamQualityOrdersFailover(t *testing.T) {
+	env := newEnv(t, "test-key")
+	admin := env.asAdmin()
+	playlist := "#EXTM3U\n#EXTINF:-1,Main Feed\nhttp://up.invalid/a.ts\n#EXTINF:-1,Backup Feed\nhttp://up.invalid/b.ts\n"
+	call(t, admin, "POST", "/api/v1/providers", `{"name":"Up","kind":"m3u_upload"}`, 201, nil)
+	call(t, admin, "POST", "/api/v1/providers/1/upload", playlist, 200, nil)
+	call(t, admin, "POST", "/api/v1/channels", `{"name":"Game","stream_ids":[1,2]}`, 201, nil)
+
+	ctx := context.Background()
+	if err := env.pictures.Save(ctx, 1, quality.Info{Codec: "H.264", Width: 1280, Height: 720, FPS: 29.97, Audio: []string{"AAC"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.pictures.Save(ctx, 2, quality.Info{Codec: "H.264", Width: 1920, Height: 1080, FPS: 59.94, BitrateKbps: 6000}); err != nil {
+		t.Fatal(err)
+	}
+	var ch channels.Channel
+	call(t, admin, "GET", "/api/v1/channels/1", "", 200, &ch)
+	main, backup := ch.Streams[0], ch.Streams[1]
+	if main.Quality == nil || main.Quality.Label != "720p30" || backup.Quality == nil || backup.Quality.Label != "1080p60" {
+		t.Fatalf("quality = %+v / %+v", main.Quality, backup.Quality)
+	}
+	// Equally reliable (both unrated): the better picture is tried first.
+	if backup.FailoverRank != 1 || main.FailoverRank != 2 {
+		t.Fatalf("ranks: main %d, backup %d", main.FailoverRank, backup.FailoverRank)
+	}
+	// As listed, pictures don't matter.
+	call(t, admin, "PATCH", "/api/v1/channels/1", `{"stream_order":"manual"}`, 200, &ch)
+	if ch.Streams[0].FailoverRank != 1 {
+		t.Fatalf("manual: %+v", ch.Streams[0])
+	}
+
+	env.health.Record(health.Attempt{StreamID: 2, End: health.Stopped, Played: time.Minute})
+	var list struct {
+		Items []struct {
+			StreamID int64         `json:"stream_id"`
+			Quality  *quality.Info `json:"quality"`
+		} `json:"items"`
+	}
+	call(t, admin, "GET", "/api/v1/stream-health", "", 200, &list)
+	if len(list.Items) != 1 || list.Items[0].Quality == nil || list.Items[0].Quality.BitrateKbps != 6000 {
+		t.Fatalf("health list = %+v", list)
+	}
 }
