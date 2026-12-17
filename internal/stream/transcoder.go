@@ -87,7 +87,7 @@ func (r *relay) transcodeOnce(p transcode.Preset, sub *Subscription) (int64, err
 		_ = stdin.Close()
 		feedErr <- err
 	}()
-	pp, perr := r.pump(stdout, 0)
+	pp, perr := r.pump(stdout, 0, nil)
 	n := pp.n
 	if cmd.Process != nil {
 		_ = cmd.Process.Kill()

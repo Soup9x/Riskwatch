@@ -1,8 +1,17 @@
 import { useState } from "react";
-import { useProviders, useResetStreamHealth, useStreamChecks, useStreamHealth, useUpdateStreamCheckSettings } from "../api/queries";
-import type { StreamCheck, StreamHealth } from "../api/types";
+import {
+  useDeleteWaitingScreen,
+  useProviders,
+  useResetStreamHealth,
+  useSetWaitingScreenIgnored,
+  useStreamChecks,
+  useStreamHealth,
+  useUpdateStreamCheckSettings,
+  useWaitingScreens,
+} from "../api/queries";
+import type { StreamCheck, StreamHealth, WaitingScreen } from "../api/types";
 import { CheckBadge, HealthBadge, QualityBadge } from "../components/HealthBadge";
-import { Button, Card, Checkbox, Empty, ErrorText, PageHeader, Select } from "../components/ui";
+import { Badge, Button, Card, Checkbox, Empty, ErrorText, PageHeader, Select } from "../components/ui";
 import { checkDetail } from "../lib/checks";
 import { healthDetail, problemLabel } from "../lib/health";
 import { qualityDetail } from "../lib/quality";
@@ -41,6 +50,7 @@ export default function StreamHealthPage() {
         }
       />
       <WrongGameChecks />
+      <WaitingScreens />
       <ErrorText error={list.error} />
       {items.length === 0 && !list.isPending ? (
         <Empty>No stream has played yet. Scores appear here once people watch.</Empty>
@@ -172,6 +182,64 @@ function CheckRow({ c, running }: { c: StreamCheck; running: boolean }) {
           {running ? "Checking now…" : checkDetail(c)}
         </div>
       </div>
+    </li>
+  );
+}
+
+/** WaitingScreens: the providers' "waiting for the live signal" pictures Riskwatch has learned. */
+function WaitingScreens() {
+  const [all, setAll] = useState(false);
+  const list = useWaitingScreens();
+  const ignore = useSetWaitingScreenIgnored();
+  const del = useDeleteWaitingScreen();
+  const items = list.data?.items ?? [];
+  const shown = all ? items : items.slice(0, 6);
+  return (
+    <Card title="Waiting screens" className="mb-4">
+      <p className="mb-3 text-sm text-muted">
+        Before a game (and sometimes during it) a provider may loop a still &ldquo;waiting for the live signal&rdquo; picture on its feed. A stream showing
+        one is left for the channel&apos;s next stream, looked at again every few minutes, and tried after the others. Riskwatch learns these pictures when
+        the same one shows up on several streams, or when a still picture lasts 30 seconds; admins can also mark one from the player&apos;s{" "}
+        <span className="text-strong">Waiting screen?</span> link.
+      </p>
+      <ErrorText error={list.error ?? ignore.error ?? del.error} />
+      {items.length === 0 ? (
+        <p className="text-sm text-muted">None learned yet.</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-border text-sm">
+          {shown.map((p) => (
+            <WaitingRow key={p.id} p={p} onIgnore={(v) => ignore.mutate({ id: p.id, ignored: v })} onDelete={() => del.mutate(p.id)} />
+          ))}
+        </ul>
+      )}
+      {items.length > 6 && (
+        <Button variant="ghost" className="mt-2" onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${items.length}`}
+        </Button>
+      )}
+    </Card>
+  );
+}
+
+function WaitingRow({ p, onIgnore, onDelete }: { p: WaitingScreen; onIgnore: (v: boolean) => void; onDelete: () => void }) {
+  return (
+    <li className={`flex items-center gap-2 py-1.5 ${p.ignored ? "opacity-60" : ""}`}>
+      <Badge tone={p.ignored ? "muted" : "warn"}>{p.kind === "picture" ? "picture" : "still picture shape"}</Badge>
+      <div className="min-w-0 flex-1">
+        <div className="truncate">{p.label}</div>
+        <div className="truncate text-xs text-muted">
+          {p.origin === "manual" ? "Marked by hand" : `Seen on ${p.streams} streams`}
+          {p.example && ` · e.g. ${p.example}`} · learned {relativeTime(p.learned_at)}
+          {p.last_seen_at && ` · last seen ${relativeTime(p.last_seen_at)}`}
+          {p.ignored && " · dismissed: never treated as a waiting screen"}
+        </div>
+      </div>
+      <Button variant="ghost" onClick={() => onIgnore(!p.ignored)} title={p.ignored ? "Treat it as a waiting screen again" : "It isn't a waiting screen: never treat it as one"}>
+        {p.ignored ? "Restore" : "Not a waiting screen"}
+      </Button>
+      <Button variant="ghost" onClick={onDelete} title="Forget it (it may be learned again)">
+        Forget
+      </Button>
     </li>
   );
 }

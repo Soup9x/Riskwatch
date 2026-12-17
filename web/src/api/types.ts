@@ -13,6 +13,7 @@ export type HealthSummary = S["HealthSummary"];
 export type StreamHealth = S["StreamHealth"];
 export type StreamQuality = S["StreamQuality"];
 export type StreamCheck = S["StreamCheck"];
+export type WaitingScreen = S["WaitingScreen"];
 export type StreamCheckSettings = S["StreamCheckSettings"];
 export type ChannelInput = S["ChannelInput"];
 export type ChannelGroup = S["ChannelGroup"];

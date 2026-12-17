@@ -569,6 +569,91 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/StreamCheck" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /waiting-screens:
+    get:
+      operationId: listWaitingScreens
+      tags: [providers]
+      summary: List learned waiting screens
+      description: >
+        Providers loop a still "waiting for the live signal" picture on a
+        feed that isn't live. Riskwatch learns those pictures (a keyframe seen
+        on several streams minutes apart, or the shape of a still picture
+        several streams share) and leaves a stream that shows one for the
+        next stream of its channel. Admins can also mark one from the player.
+      responses:
+        "200":
+          description: Learned pictures, dismissed ones last.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/WaitingScreen" } }
+  /waiting-screens/mark:
+    post:
+      operationId: markWaitingScreen
+      tags: [providers]
+      summary: Mark what a channel or stream shows as a waiting screen (or not)
+      description: >
+        Uses what the stream showed in the last few minutes, so it must be
+        playing (or have played just now). With a channel id, the stream its
+        relay plays now is marked. waiting false dismisses the learned
+        pictures the stream matches and clears its status.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [waiting]
+              properties:
+                channel_id: { type: integer, format: int64 }
+                stream_id: { type: integer, format: int64 }
+                waiting: { type: boolean }
+      responses:
+        "200":
+          description: The stream marked and how many pictures were learned or dismissed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [stream_id, pictures]
+                properties:
+                  stream_id: { type: integer, format: int64 }
+                  pictures: { type: integer }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /waiting-screens/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      operationId: deleteWaitingScreen
+      tags: [providers]
+      summary: Forget a learned waiting screen
+      description: It may be learned again if streams keep showing it.
+      responses:
+        "204": { description: Deleted. }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /waiting-screens/{id}/ignored:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      operationId: setWaitingScreenIgnored
+      tags: [providers]
+      summary: Dismiss (or restore) a learned waiting screen
+      description: A dismissed picture is never treated as a waiting screen, nor learned again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ignored]
+              properties:
+                ignored: { type: boolean }
+      responses:
+        "204": { description: Saved. }
+        "404": { $ref: "#/components/responses/NotFound" }
   /search:
     get:
       operationId: search
@@ -3574,8 +3659,11 @@ components:
       allOf:
         - $ref: "#/components/schemas/Stream"
         - type: object
-          required: [priority, pinned, failover_rank, health, wrong_game, check, quality]
+          required: [priority, pinned, failover_rank, health, wrong_game, waiting, check, quality]
           properties:
+            waiting:
+              type: boolean
+              description: It shows the provider's waiting screen right now; failover tries it after live streams.
             quality:
               description: "The stream's measured picture (null until measured). Within a reliability band, failover tries the better picture first."
               oneOf:
@@ -3650,6 +3738,22 @@ components:
         removed: { type: boolean }
         channels: { type: integer, description: Channels that list the stream. }
         health: { $ref: "#/components/schemas/HealthSummary" }
+    WaitingScreen:
+      type: object
+      required: [id, kind, label, origin, streams, example, ignored, learned_at, last_seen_at]
+      properties:
+        id: { type: integer, format: int64 }
+        kind:
+          type: string
+          enum: [picture, signature]
+          description: "picture: a coded keyframe. signature: the shape (size, frame rate, audio, bitrate) of a still picture."
+        label: { type: string }
+        origin: { type: string, enum: [auto, manual] }
+        streams: { type: integer, description: Streams seen showing it when it was learned. }
+        example: { type: string, description: A stream name it was seen on. }
+        ignored: { type: boolean }
+        learned_at: { type: string, format: date-time }
+        last_seen_at: { type: [string, "null"], format: date-time }
     StreamCheck:
       type: object
       required: [stream_id, stream_name, provider_name, channel_id, channel_name, event_id, event_title, checked_at, verdict,
@@ -4733,8 +4837,11 @@ components:
         alternate: { type: boolean, description: "A driver cam, tracker or other alternate view." }
     WatchChannel:
       type: object
-      required: [channel_id, name, number, logo_url, kind, feed, programme, active_from, active_until]
+      required: [channel_id, name, number, logo_url, kind, feed, programme, active_from, active_until, waiting]
       properties:
+        waiting:
+          type: boolean
+          description: Every stream of this event channel shows the provider's waiting screen right now (no live picture yet).
         channel_id: { type: integer, format: int64 }
         name: { type: string }
         number: { type: [integer, "null"] }

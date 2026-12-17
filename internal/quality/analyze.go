@@ -168,39 +168,40 @@ func (a *Analyzer) flushHead() {
 	if a.havePic || len(a.head) == 0 {
 		return
 	}
-	var (
-		p  picture
-		ok bool
-	)
-	switch a.videoType {
-	case typeH264:
-		for _, nal := range nalUnits(a.head) {
-			if len(nal) > 4 && nal[0]&0x1f == 7 {
-				if p, ok = h264SPS(unescape(nal[1:])); ok {
-					break
-				}
-			}
-		}
-	case typeHEVC:
-		for _, nal := range nalUnits(a.head) {
-			if len(nal) > 4 && nal[0]>>1&0x3f == 33 {
-				if p, ok = hevcSPS(unescape(nal[2:])); ok {
-					break
-				}
-			}
-		}
-	case typeMPEG1Video, typeMPEG2Video:
-		for i := 0; i+8 <= len(a.head); i++ {
-			if a.head[i] == 0 && a.head[i+1] == 0 && a.head[i+2] == 1 && a.head[i+3] == 0xb3 {
-				p, ok = mpeg2Seq(a.head[i+4:], a.head[i+8:])
-				break
-			}
-		}
-	}
+	p, ok := findPicture(a.videoType, a.head)
 	if ok {
 		a.pic, a.havePic = p, true
 	}
 	a.head = a.head[:0]
+}
+
+// findPicture looks for a sequence header in the start of an access unit.
+func findPicture(videoType byte, head []byte) (picture, bool) {
+	switch videoType {
+	case typeH264:
+		for _, nal := range nalUnits(head) {
+			if len(nal) > 4 && nal[0]&0x1f == 7 {
+				if p, ok := h264SPS(unescape(nal[1:])); ok {
+					return p, true
+				}
+			}
+		}
+	case typeHEVC:
+		for _, nal := range nalUnits(head) {
+			if len(nal) > 4 && nal[0]>>1&0x3f == 33 {
+				if p, ok := hevcSPS(unescape(nal[2:])); ok {
+					return p, true
+				}
+			}
+		}
+	case typeMPEG1Video, typeMPEG2Video:
+		for i := 0; i+8 <= len(head); i++ {
+			if head[i] == 0 && head[i+1] == 0 && head[i+2] == 1 && head[i+3] == 0xb3 {
+				return mpeg2Seq(head[i+4:], head[i+8:])
+			}
+		}
+	}
+	return picture{}, false
 }
 
 func (a *Analyzer) addPTS(pts int64) {
@@ -438,6 +439,9 @@ func lines(h int) int {
 	}
 	return h
 }
+
+// Name is the picture's label ("1080p60"), as Label holds once measured.
+func (in Info) Name() string { return in.label() }
 
 func (in Info) label() string {
 	if in.Height <= 0 {

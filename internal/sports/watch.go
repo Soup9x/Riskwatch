@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Soup9x/Riskwatch/internal/search"
+	"github.com/Soup9x/Riskwatch/internal/slate"
 )
 
 // Channel kinds in "where to watch".
@@ -33,6 +34,9 @@ type WatchChannel struct {
 	// client playlists. The browser player can play it any time.
 	ActiveFrom  *time.Time `json:"active_from"`
 	ActiveUntil *time.Time `json:"active_until"`
+	// Waiting: every stream of the event channel shows the provider's
+	// waiting screen ("waiting for the live signal") right now.
+	Waiting bool `json:"waiting"`
 }
 
 // Limits for where-to-watch lookups.
@@ -68,12 +72,13 @@ func (st *Store) WhereToWatch(ctx context.Context, list []Event, withGuide bool)
 		ids = ids[len(batch):]
 		in := `(?` + strings.Repeat(", ?", len(batch)-1) + `)`
 		//nolint:gosec // G202: only fixed SQL and "?" placeholders are joined in
-		query := `SELECT ca.event_id, c.id, c.name, c.number, c.logo_url, ca.feed, ca.active_from, ca.active_until
+		query := `SELECT ca.event_id, c.id, c.name, c.number, c.logo_url, ca.feed, ca.active_from, ca.active_until,
+			` + slate.ChannelWaitingSQL("c.id") + `
 			FROM channel_auto ca JOIN channels c ON c.id = ca.channel_id
 			WHERE ca.kind = 'event' AND ca.event_id IN ` + in + ` AND c.enabled = ?
 			AND EXISTS (SELECT 1 FROM channel_streams cs WHERE cs.channel_id = c.id)
 			ORDER BY ca.event_id, ca.feed, c.number, c.id`
-		rows, err := st.db.QueryContext(ctx, query, append(batch, true)...)
+		rows, err := st.db.QueryContext(ctx, query, append(append([]any{st.now().UTC()}, batch...), true)...)
 		if err != nil {
 			return err
 		}
@@ -84,7 +89,7 @@ func (st *Store) WhereToWatch(ctx context.Context, list []Event, withGuide bool)
 				num         sql.NullInt64
 				from, until sql.NullTime
 			)
-			if err := rows.Scan(&eventID, &c.ChannelID, &c.Name, &num, &c.LogoURL, &c.Feed, &from, &until); err != nil {
+			if err := rows.Scan(&eventID, &c.ChannelID, &c.Name, &num, &c.LogoURL, &c.Feed, &from, &until, &c.Waiting); err != nil {
 				_ = rows.Close()
 				return err
 			}

@@ -384,6 +384,46 @@ export function useSetStreamCheckIgnored() {
   });
 }
 
+/** useWaitingScreens lists the providers' waiting screens Riskwatch has learned. */
+export function useWaitingScreens() {
+  return useQuery({
+    queryKey: ["waiting-screens"],
+    refetchInterval: 60_000,
+    queryFn: async () => unwrap(await api.GET("/waiting-screens")),
+  });
+}
+
+/** useMarkWaitingScreen teaches (waiting true) or dismisses (false) what a channel or feed shows now. */
+export function useMarkWaitingScreen() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { channel_id?: number; stream_id?: number; waiting: boolean }) =>
+      unwrap(await api.POST("/waiting-screens/mark", { body })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["waiting-screens"] });
+      void qc.invalidateQueries({ queryKey: ["channels"] });
+      void qc.invalidateQueries({ queryKey: ["sports"] });
+    },
+  });
+}
+
+export function useSetWaitingScreenIgnored() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ignored }: { id: number; ignored: boolean }) =>
+      unwrap(await api.PUT("/waiting-screens/{id}/ignored", { params: { path: { id } }, body: { ignored } })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["waiting-screens"] }),
+  });
+}
+
+export function useDeleteWaitingScreen() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: number) => unwrap(await api.DELETE("/waiting-screens/{id}", { params: { path: { id } } })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["waiting-screens"] }),
+  });
+}
+
 export function useSearch(q: string) {
   return useQuery({
     queryKey: ["search", q],

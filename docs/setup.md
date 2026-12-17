@@ -114,6 +114,10 @@ Turn on two-factor sign-in under your name (bottom left) → Security, and keep 
 
 Each stream gets a label like *1080p60*, *720p30* or *1080i* in the channel editor and on **Admin → Stream health**. Streams are measured as they play, and ones nobody has watched are measured in the background on a free provider connection (turn that off with *Open a stream on a free provider connection* on Stream health). When two streams of a channel are about as reliable, the one with the better picture is tried first.
 
+### Provider waiting screens
+
+Before a game, and sometimes during it, providers loop a still "Channel temporarily unavailable, waiting for the live signal" picture on a feed. Riskwatch spots these pictures in the video it relays (no FFmpeg) and moves the channel to its next stream, looking at the first one again every 3 minutes. If every stream of the channel shows one, it stays on one, since that is where the game will start. Live Events marks those games *Waiting for signal*, RedZone skips them, and failover tries those streams last. It learns a picture once the same one shows up on two streams a few minutes apart, or when a picture stays still for 30 seconds. To teach it one sooner, an admin clicks *Waiting screen?* under the player; **Admin → Stream health → Waiting screens** lists what it has learned, with *Not a waiting screen* to undo a mistake.
+
 ### RedZone channels
 
 **Watch → RedZone → New RedZone channel**: name it, give it a number and tick its leagues (for example only NFL, or only NHL). It cuts to whichever game is most exciting right now: close scores late in the game, the red zone, overtime, runners in scoring position. It needs your automatic channels (step 6), since it plays their event channels. It shows up in Plex and Jellyfin through the HDHomeRun tuner after a channel rescan, in your M3U playlist and in the TV apps.

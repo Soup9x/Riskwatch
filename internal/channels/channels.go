@@ -99,6 +99,9 @@ type ChannelStream struct {
 	// WrongGame is set when a caption check found this stream playing
 	// another game than the channel's; failover tries it last.
 	WrongGame bool `json:"wrong_game"`
+	// Waiting: the stream shows the provider's waiting screen ("waiting
+	// for the live signal"); failover tries it after live ones.
+	Waiting bool `json:"waiting"`
 	// Check is the stream's latest caption check (event channels only).
 	Check *verify.Check `json:"check"`
 	// Quality is the stream's measured picture (nil until measured).
@@ -467,6 +470,7 @@ func (st *Store) Get(ctx context.Context, id int64) (Channel, error) {
 			cs := &c.Streams[i]
 			h := rank.Health[cs.ID]
 			cs.Pinned, cs.FailoverRank, cs.Health, cs.WrongGame = rank.Pinned[cs.ID], pos+1, &h, rank.Wrong[cs.ID]
+			cs.Waiting = rank.Waiting[cs.ID]
 		}
 	} else if len(c.Streams) > 0 {
 		pins, err := pinnedStreams(ctx, st.db, id)

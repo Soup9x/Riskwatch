@@ -229,14 +229,17 @@ type Item struct {
 	Pinned bool
 	// Wrong: a caption check found it playing another game.
 	Wrong bool
-	Score float64
+	// Waiting: it shows the provider's waiting screen now.
+	Waiting bool
+	Score   float64
 	// Picture ranks the stream's measured picture (package quality, higher
 	// is better); equal for all when unknown.
 	Picture int
 }
 
 // Order returns the failover order of items as indices: pinned streams
-// first, then streams not known to play the wrong game, then in health
+// first, then streams not known to play the wrong game, then streams not
+// showing a waiting screen, then in health
 // mode by score band (best first) and, within a band, by picture (1080p60
 // before 720p30), else as listed. Ties keep the listed order.
 func Order(mode string, items []Item) []int {
@@ -251,6 +254,9 @@ func Order(mode string, items []Item) []int {
 		}
 		if x.Wrong != y.Wrong {
 			return y.Wrong
+		}
+		if x.Waiting != y.Waiting {
+			return y.Waiting
 		}
 		if mode == OrderManual {
 			return false

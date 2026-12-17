@@ -418,6 +418,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/waiting-screens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List learned waiting screens
+         * @description Providers loop a still "waiting for the live signal" picture on a feed that isn't live. Riskwatch learns those pictures (a keyframe seen on several streams minutes apart, or the shape of a still picture several streams share) and leaves a stream that shows one for the next stream of its channel. Admins can also mark one from the player.
+         */
+        get: operations["listWaitingScreens"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/waiting-screens/mark": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark what a channel or stream shows as a waiting screen (or not)
+         * @description Uses what the stream showed in the last few minutes, so it must be playing (or have played just now). With a channel id, the stream its relay plays now is marked. waiting false dismisses the learned pictures the stream matches and clears its status.
+         */
+        post: operations["markWaitingScreen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/waiting-screens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Forget a learned waiting screen
+         * @description It may be learned again if streams keep showing it.
+         */
+        delete: operations["deleteWaitingScreen"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/waiting-screens/{id}/ignored": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Dismiss (or restore) a learned waiting screen
+         * @description A dismissed picture is never treated as a waiting screen, nor learned again.
+         */
+        put: operations["setWaitingScreenIgnored"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/search": {
         parameters: {
             query?: never;
@@ -2764,6 +2848,8 @@ export interface components {
             total: number;
         };
         ChannelStream: components["schemas"]["Stream"] & {
+            /** @description It shows the provider's waiting screen right now; failover tries it after live streams. */
+            waiting: boolean;
             /** @description The stream's measured picture (null until measured). Within a reliability band, failover tries the better picture first. */
             quality: components["schemas"]["StreamQuality"] | null;
             /** @description Listed position; 0 is first. */
@@ -2828,6 +2914,27 @@ export interface components {
             /** @description Channels that list the stream. */
             channels: number;
             health: components["schemas"]["HealthSummary"];
+        };
+        WaitingScreen: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description picture: a coded keyframe. signature: the shape (size, frame rate, audio, bitrate) of a still picture.
+             * @enum {string}
+             */
+            kind: "picture" | "signature";
+            label: string;
+            /** @enum {string} */
+            origin: "auto" | "manual";
+            /** @description Streams seen showing it when it was learned. */
+            streams: number;
+            /** @description A stream name it was seen on. */
+            example: string;
+            ignored: boolean;
+            /** Format: date-time */
+            learned_at: string;
+            /** Format: date-time */
+            last_seen_at: string | null;
         };
         StreamCheck: {
             /** Format: int64 */
@@ -3930,6 +4037,8 @@ export interface components {
             alternate?: boolean;
         };
         WatchChannel: {
+            /** @description Every stream of this event channel shows the provider's waiting screen right now (no live picture yet). */
+            waiting: boolean;
             /** Format: int64 */
             channel_id: number;
             name: string;
@@ -5166,6 +5275,111 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["StreamCheck"];
                 };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listWaitingScreens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Learned pictures, dismissed ones last. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["WaitingScreen"][];
+                    };
+                };
+            };
+        };
+    };
+    markWaitingScreen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: int64 */
+                    channel_id?: number;
+                    /** Format: int64 */
+                    stream_id?: number;
+                    waiting: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The stream marked and how many pictures were learned or dismissed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: int64 */
+                        stream_id: number;
+                        pictures: number;
+                    };
+                };
+            };
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteWaitingScreen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setWaitingScreenIgnored: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ignored: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: components["responses"]["NotFound"];
         };

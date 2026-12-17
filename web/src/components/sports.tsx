@@ -11,6 +11,7 @@ import {
   eventTitle,
   isLive,
   isOver,
+  isWaiting,
   mainFeeds,
   scoreLine,
   startLabel,
@@ -112,6 +113,19 @@ export function Matchup({ e, large = false }: { e: SportsEvent; large?: boolean 
 }
 
 
+/** WaitingBadge marks a live game whose every event channel shows the provider's waiting screen. */
+export function WaitingBadge({ e }: { e: SportsEvent }) {
+  if (!isLive(e) || !isWaiting(e)) return null;
+  return (
+    <Badge
+      tone="warn"
+      title="Every stream of this game shows the provider's “waiting for the live signal” screen. Riskwatch switches to a stream that shows the game as soon as one does."
+    >
+      Waiting for signal
+    </Badge>
+  );
+}
+
 /** QuickWatch is the event's main Watch button, or nothing when there is nothing to play. */
 export function QuickWatch({ e }: { e: SportsEvent }) {
   const w = firstWatch(e);
@@ -162,6 +176,7 @@ export function EventCard({ e, spoilerFree, onOpen }: { e: SportsEvent; spoilerF
       <div className="mt-auto flex items-center gap-2">
         <Score e={e} spoilerFree={spoilerFree} />
         <span className="ml-auto flex items-center gap-2">
+          <WaitingBadge e={e} />
           {where > 1 && <span className="text-xs text-muted">{where} ways to watch</span>}
           <QuickWatch e={e} />
         </span>
@@ -220,6 +235,7 @@ export function EventRow({
       </div>
       <Score e={e} spoilerFree={spoilerFree} />
       <StatusBadge e={e} spoilerFree={spoilerFree} />
+      <WaitingBadge e={e} />
       {!compact && (e.channels.length > 0 || e.streams.length > 0) && (
         <span className="hidden shrink-0 text-xs text-muted sm:inline">
           {e.channels.length > 0 && `${e.channels.length} channel${e.channels.length === 1 ? "" : "s"}`}
@@ -290,6 +306,11 @@ function ChannelLine({ c, onWatch }: { c: WatchChannel; onWatch: () => void }) {
         <div className="truncate text-sm font-medium text-strong">{c.name}</div>
         <div className="truncate text-xs text-muted">{note}</div>
       </div>
+      {c.waiting && (
+        <Badge tone="warn" title="Its streams show the provider's “waiting for the live signal” screen right now.">
+          Waiting for signal
+        </Badge>
+      )}
       <WatchButton channelId={c.channel_id} compact onWatch={onWatch} />
     </li>
   );

@@ -198,6 +198,19 @@ func TestFollowsAndWhereToWatch(t *testing.T) {
 	if len(list[0].Channels) != 1 || list[0].Channels[0].Kind != WatchEvent || *list[0].Channels[0].Number != 10 {
 		t.Fatalf("event channels = %+v", list[0].Channels)
 	}
+	if list[0].Channels[0].Waiting {
+		t.Fatal("waiting without any waiting stream")
+	}
+	// Its only stream shows the provider's waiting screen.
+	exec(`INSERT INTO stream_slate (stream_id, waiting, reason, since, checked_at, waiting_until) VALUES (1, 1, 'picture', ?, ?, ?)`,
+		t0, t0, time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC))
+	if err := f.svc.Store.WhereToWatch(ctx, list, false); err != nil {
+		t.Fatal(err)
+	}
+	if !list[0].Channels[0].Waiting {
+		t.Fatalf("not waiting: %+v", list[0].Channels)
+	}
+	exec(`DELETE FROM stream_slate`)
 	if err := f.svc.Store.WhereToWatch(ctx, list, true); err != nil {
 		t.Fatal(err)
 	}

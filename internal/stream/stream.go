@@ -103,6 +103,10 @@ type Options struct {
 	// Pictures measures each upstream connection's picture (resolution,
 	// frame rate) from its first seconds; nil measures nothing.
 	Pictures PictureMeter
+	// Slates watches upstream connections for a provider's waiting screen
+	// ("waiting for the live signal"): a stream showing one is left for
+	// the next one that might not (package slate). Nil: never.
+	Slates SlateDetector
 	// Command starts FFmpeg (tests replace it).
 	Command func(ctx context.Context, path string, args []string) *exec.Cmd
 }
@@ -124,6 +128,29 @@ type Meter interface {
 	Done() bool
 	Finish()
 }
+
+// SlateDetector watches upstream connections for waiting screens.
+type SlateDetector interface {
+	// Watch returns a watcher for a new connection of a stream, or nil.
+	Watch(streamID int64) SlateWatch
+}
+
+// SlateWatch follows one upstream connection: the relay writes everything
+// it receives (on its own goroutine, so writes must be cheap) and asks
+// Waiting after each write; Close is called when the connection ends.
+type SlateWatch interface {
+	io.Writer
+	Waiting() bool
+	Close()
+}
+
+// SlateRetry is how long a stream that showed a waiting screen is passed
+// over before a relay tries it again. While every stream of a channel
+// shows one, the relay stays on one and looks at the others this often.
+const SlateRetry = 3 * time.Minute
+
+// errSlate ends an upstream connection that shows a waiting screen.
+var errSlate = errors.New("the stream shows the provider's waiting screen")
 
 // SessionRecorder receives viewers (see package activity).
 type SessionRecorder interface {
@@ -586,6 +613,12 @@ func (r *relay) run(sources []Source) error {
 	m := r.m
 	idx, failures := 0, 0
 	var lastErr error
+	// slated: streams that showed a waiting screen, and when.
+	slated := map[int64]time.Time{}
+	eligible := func(s Source) bool {
+		t, ok := slated[s.StreamID]
+		return !ok || m.opt.Now().Sub(t) >= SlateRetry
+	}
 	for {
 		if r.ctx.Err() != nil {
 			return ErrStopped
@@ -601,6 +634,14 @@ func (r *relay) run(sources []Source) error {
 			}
 			return fmt.Errorf("%w: %w", ErrUnavailable, lastErr)
 		}
+		if !eligible(sources[idx]) {
+			for i := 1; i < len(sources); i++ {
+				if k := (idx + i) % len(sources); eligible(sources[k]) {
+					idx = k
+					break
+				}
+			}
+		}
 		j, err := m.acquire(r, sources, idx)
 		if err != nil {
 			if errors.Is(err, ErrProviderLimit) && !r.probe {
@@ -615,7 +656,16 @@ func (r *relay) run(sources []Source) error {
 		body, err := m.openUpstream(r.ctx, src)
 		var p pumped
 		if err == nil {
-			p, err = r.pump(body, src.StreamID)
+			// Leave a waiting screen only for a stream that might not show one.
+			leave := func() bool {
+				for _, o := range sources {
+					if o.StreamID != src.StreamID && eligible(o) {
+						return true
+					}
+				}
+				return false
+			}
+			p, err = r.pump(body, src.StreamID, leave)
 		}
 		m.mu.Lock()
 		m.releaseLocked(r)
@@ -629,6 +679,24 @@ func (r *relay) run(sources []Source) error {
 			att.End = health.Stopped
 			m.record(att)
 			return ErrStopped
+		}
+		if p.slate {
+			// Not the stream's failure: it plays, just not the game yet.
+			att.End = health.Stopped
+			m.record(att)
+			slated[src.StreamID] = ended
+			idx = (j + 1) % len(sources)
+			m.log.Info("stream shows a waiting screen; trying another", "channel_id", r.channelID, "stream_id", src.StreamID,
+				"provider_id", src.ProviderID)
+			if !r.probe {
+				next := sources[idx]
+				m.publish(events.Event{Type: events.StreamFailover, Level: events.Info,
+					Message: fmt.Sprintf("%s: %s shows a waiting screen, trying %s", r.name, src.StreamName, next.StreamName),
+					Data: map[string]any{"channel_id": r.channelID, "channel": r.name, "from_provider": src.ProviderName,
+						"from_stream": src.StreamName, "to_provider": next.ProviderName, "to_stream": next.StreamName,
+						"error": errSlate.Error(), "waiting_screen": true}})
+			}
+			continue
 		}
 		switch {
 		case p.n == 0:
@@ -682,18 +750,29 @@ type pumped struct {
 	n       int64
 	first   time.Time // when the first byte arrived
 	stalled bool      // closed by the stall timer
+	slate   bool      // left because it showed a waiting screen
 }
 
-// pump copies upstream into the ring until it ends, stalls or is stopped.
-func (r *relay) pump(body io.ReadCloser, streamID int64) (pumped, error) {
+// pump copies upstream into the ring until it ends, stalls or is stopped,
+// or shows a waiting screen while leave says another stream may not.
+func (r *relay) pump(body io.ReadCloser, streamID int64, leave func() bool) (pumped, error) {
 	var (
 		p       pumped
 		stalled atomic.Bool
 		meter   Meter
+		watch   SlateWatch
 	)
 	if r.m.opt.Pictures != nil && streamID > 0 {
 		meter = r.m.opt.Pictures.Meter(streamID)
 	}
+	if r.m.opt.Slates != nil && streamID > 0 {
+		watch = r.m.opt.Slates.Watch(streamID)
+	}
+	defer func() {
+		if watch != nil {
+			watch.Close()
+		}
+	}()
 	defer func() {
 		if meter != nil {
 			meter.Finish()
@@ -722,6 +801,13 @@ func (r *relay) pump(body io.ReadCloser, streamID int64) (pumped, error) {
 			r.append(buf[:n])
 			p.n += int64(n)
 			r.bytesIn.Add(int64(n))
+			if watch != nil {
+				_, _ = watch.Write(buf[:n])
+				if watch.Waiting() && leave != nil && leave() {
+					p.slate = true
+					return p, errSlate
+				}
+			}
 		}
 		if err != nil {
 			p.stalled = stalled.Load()
