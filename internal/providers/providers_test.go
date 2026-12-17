@@ -302,6 +302,60 @@ func TestRefreshDue(t *testing.T) {
 	}
 }
 
+// A provider whose stream feeds an event channel inside its window is
+// re-read every LiveRefreshInterval, whatever its own interval.
+func TestRefreshDueLiveEvent(t *testing.T) {
+	s, conn := testService(t)
+	ctx := context.Background()
+	pl := &playlist{}
+	pl.set(200, m3uOf("NBA 03: A vs B"))
+	srv := httptest.NewServer(pl)
+	defer srv.Close()
+	now := time.Date(2026, 12, 16, 23, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	s.Store.now = s.now
+
+	p, err := s.Store.Create(ctx, Input{Name: ptr("Slots"), Kind: ptr(KindM3UURL), URL: ptr(srv.URL), RefreshIntervalMinutes: ptr(720)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		h, _ := s.Store.Refreshes(ctx, p.ID, 0)
+		return len(h)
+	}
+	_ = s.RefreshDue(ctx) // never refreshed: due
+	var streamID int64
+	if err := conn.QueryRowContext(ctx, `SELECT id FROM streams WHERE provider_id = ?`, p.ID).Scan(&streamID); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO channels (id, name, created_at, updated_at) VALUES (1, 'NBA: A vs B', ?, ?)`, now, now)
+	exec(`INSERT INTO channel_streams (channel_id, stream_id, priority) VALUES (1, ?, 0)`, streamID)
+	exec(`INSERT INTO channel_auto (channel_id, kind, auto_key, active_from, active_until, updated_at)
+		VALUES (1, 'event', 'p:x', ?, ?, ?)`, now.Add(-time.Hour), now.Add(2*time.Hour), now)
+
+	now = now.Add(LiveRefreshInterval - time.Minute)
+	_ = s.RefreshDue(ctx) // not due yet
+	if n := count(); n != 1 {
+		t.Fatalf("refreshes = %d, want 1", n)
+	}
+	now = now.Add(2 * time.Minute)
+	_ = s.RefreshDue(ctx) // live: due
+	if n := count(); n != 2 {
+		t.Fatalf("refreshes = %d, want 2", n)
+	}
+	now = now.Add(2 * time.Hour) // the window has ended: back to 12 hours
+	_ = s.RefreshDue(ctx)
+	if n := count(); n != 2 {
+		t.Errorf("refreshes after the window = %d, want 2", n)
+	}
+}
+
 func TestM3UKey(t *testing.T) {
 	s, _ := testService(t)
 	tests := []struct{ url, wantPrefix string }{
