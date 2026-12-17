@@ -99,6 +99,10 @@ type Session struct {
 	cancel   context.CancelFunc
 	created  time.Time
 	lastSeen time.Time
+	// target is the playlist's EXT-X-TARGETDURATION, fixed once the first
+	// playlist is served and only ever raised: Safari stalls a live stream
+	// whose target duration moves between reloads.
+	target int
 }
 
 // Create registers a cast for a user. Its stream opens on the first
@@ -357,12 +361,18 @@ func (s *Session) renderLocked(segURL func(seq int64) string) string {
 	if hide := len(list) - (s.m.opt.Keep - 2); hide > 0 && len(list)-hide >= minReady {
 		list = list[hide:]
 	}
-	target := int(math.Ceil(s.m.opt.Target.Seconds()))
-	for _, g := range list {
-		if t := int(math.Ceil(g.Duration.Seconds())); t > target {
-			target = t
+	// Segments are cut at the first keyframe after Target, so most last up
+	// to Target plus one keyframe interval: start at twice Target so a
+	// longer segment rarely raises it.
+	if s.target == 0 {
+		s.target = int(math.Ceil(2 * s.m.opt.Target.Seconds()))
+	}
+	for _, g := range s.segs {
+		if t := int(math.Ceil(g.Duration.Seconds())); t > s.target {
+			s.target = t
 		}
 	}
+	target := s.target
 	var b strings.Builder
 	b.WriteString("#EXTM3U\n#EXT-X-VERSION:3\n")
 	fmt.Fprintf(&b, "#EXT-X-TARGETDURATION:%d\n", target)
