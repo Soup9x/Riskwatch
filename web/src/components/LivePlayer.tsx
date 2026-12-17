@@ -1,7 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import type Mpegts from "mpegts.js";
-import { useTranscode } from "../api/queries";
-import { codecName, codecProblem, fallbackPreset, statusProblem, streamWatchURL, watchURL, type PlayerProblem } from "../lib/player";
+import { createCast, stopCast, useTranscode } from "../api/queries";
+import { castError } from "../lib/cast";
+import {
+  codecName,
+  codecProblem,
+  fallbackPreset,
+  prefersNativeHls,
+  sameOriginPath,
+  statusProblem,
+  streamWatchURL,
+  watchURL,
+  type PlayerProblem,
+} from "../lib/player";
+import { isIOS } from "../lib/push";
 import { Button, Select } from "./ui";
 
 type State =
@@ -98,6 +110,14 @@ export function LivePlayer({
   );
 }
 
+/** nativeHlsHere: this device would use Safari's own player (see prefersNativeHls). */
+function nativeHlsHere(compact: boolean): boolean {
+  if (typeof document === "undefined") return false;
+  const ios = isIOS(navigator.userAgent, navigator.platform, navigator.maxTouchPoints);
+  const canPlayHls = document.createElement("video").canPlayType("application/vnd.apple.mpegurl") !== "";
+  return prefersNativeHls({ ios, canPlayHls }, compact);
+}
+
 const VOLUME_KEY = "riskwatch.player.volume";
 
 function loadVolume(): { volume: number; muted: boolean } {
@@ -160,6 +180,8 @@ function PlayerView({
   // "missing": no audio track at all; "silent": a track nothing could decode.
   const [noAudio, setNoAudio] = useState<"" | "missing" | "silent">("");
   const [muted, setMuted] = useState(false);
+  // Safari's own HLS player on iPhone/iPad, decided once per player.
+  const [native] = useState(() => nativeHlsHere(compact));
   // The error handler reads the latest codecs without restarting playback.
   const codecsRef = useRef<Codecs>({ video: "", audio: "" });
   const unsupportedRef = useRef(onUnsupported);
@@ -206,6 +228,38 @@ function PlayerView({
       } catch {
         // already torn down
       }
+    };
+
+    // Safari's own player: an HLS playlist cut by the server from the same
+    // relay (no extra provider connection), released when the player closes.
+    let castId = 0;
+    const startNative = async () => {
+      try {
+        const sess = await createCast({
+          kind: streamId ? "stream" : "channel",
+          id: streamId ?? channelId,
+          preset,
+          client: "phone",
+        });
+        if (stopped) {
+          void stopCast(sess.id).catch(() => undefined);
+          return;
+        }
+        castId = sess.id;
+        video.dataset.native = "1";
+        video.src = sameOriginPath(sess.url);
+        try {
+          await video.play();
+        } catch {
+          if (!stopped) setState({ kind: "blocked" });
+        }
+      } catch (err) {
+        if (!stopped) setState({ kind: "error", problem: { message: castError(err), retry: true, external: true } });
+      }
+    };
+    const onNativeError = () => {
+      if (stopped || !castId) return;
+      setState({ kind: "error", problem: { message: "The stream stopped. It may have ended, or the connection dropped.", retry: true, external: true } });
     };
 
     const start = async () => {
@@ -304,18 +358,25 @@ function PlayerView({
       }, 6000);
     };
     video.addEventListener("playing", onPlaying);
-    void start();
+    if (native) {
+      video.addEventListener("error", onNativeError);
+      void startNative();
+    } else {
+      void start();
+    }
     return () => {
       stopped = true;
       clearTimeout(retryTimer);
       clearTimeout(audioCheck);
       video.removeEventListener("playing", onPlaying);
+      video.removeEventListener("error", onNativeError);
+      if (castId) void stopCast(castId).catch(() => undefined);
       teardown();
       // Drop the media source so the browser releases the stream at once.
       video.removeAttribute("src");
       video.load();
     };
-  }, [channelId, streamId, preset]);
+  }, [channelId, streamId, preset, native]);
 
   const overlay = (() => {
     switch (state.kind) {
@@ -360,6 +421,8 @@ function PlayerView({
           className="h-full w-full"
           controls={state.kind === "playing" && (!compact || audio)}
           playsInline
+          // Safari's player: AirPlay and picture in picture from its controls.
+          x-webkit-airplay={native ? "allow" : undefined}
           onVolumeChange={(e) => {
             const v = e.currentTarget;
             if (!audioRef.current) return;
@@ -375,6 +438,7 @@ function PlayerView({
           }}
           onPlay={(e) => {
             const v = e.currentTarget;
+            if (v.dataset.native) return; // Safari's player manages live HLS itself
             const end = v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0;
             if (v.dataset.pausedAt && end - v.currentTime > 5) v.currentTime = Math.max(0, end - 1.5);
           }}
@@ -386,6 +450,7 @@ function PlayerView({
           <span>
             {state.kind === "playing" && <span className="mr-2 rounded bg-live px-1 text-[10px] font-semibold text-white">LIVE</span>}
             {codecs.length > 0 && codecs.join(" · ")}
+            {native && state.kind === "playing" && <span>Safari player · AirPlay and picture in picture in its controls</span>}
             {preset && <span className="ml-2 rounded bg-panel-hover px-1 text-[10px]">converted</span>}
           </span>
           <span className="flex items-center gap-3">

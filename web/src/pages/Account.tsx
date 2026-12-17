@@ -11,6 +11,7 @@ import {
   useUpdateMySports,
 } from "../api/queries";
 import { Badge, Button, Card, Checkbox, CopyField, Empty, ErrorText, Field, Input, PageHeader } from "../components/ui";
+import { PhoneAppCard } from "../components/Push";
 import { DevicesCard, SessionsCard, SignInLog, StreamLog, TwoFactorCard } from "../components/security";
 import { relativeTime } from "../lib/time";
 import { PairTVCard } from "./Pair";
@@ -61,6 +62,7 @@ export default function AccountPage({ tab = "profile" }: { tab?: Tab }) {
       {tab === "profile" && (
         <>
           <SportsCard />
+          <PhoneAppCard />
           <PairTVCard />
           <OutputsCard />
           <APIKeysCard />

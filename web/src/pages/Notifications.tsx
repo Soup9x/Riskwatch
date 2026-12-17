@@ -25,6 +25,7 @@ import {
   PageHeader,
   Select,
 } from "../components/ui";
+import { PushThisDevice } from "../components/Push";
 import { defaultTopicKeys, groupTopics, topicSummary } from "../lib/notify";
 import { formatDateTime, relativeTime } from "../lib/time";
 
@@ -33,6 +34,7 @@ const kindLabel: Record<NotificationKind, string> = {
   ntfy: "ntfy",
   gotify: "Gotify",
   webhook: "Webhook",
+  webpush: "Push",
 };
 
 export default function NotificationsPage() {
@@ -48,13 +50,21 @@ export default function NotificationsPage() {
         title="Notifications"
         subtitle="Send admin alerts to Discord, ntfy, Gotify or any webhook. Each destination picks its topics; repeats are sent once per dedup window and bursts are rate limited and summarised. A destination with the Game reminders topic is offered to users on My teams, and gets only the reminders of users who choose it."
         actions={
-          <Button
-            variant="primary"
-            onClick={() => setEditing("new")}
-            disabled={!topics.data}
-          >
-            + Add destination
-          </Button>
+          <>
+            {topics.data && (
+              <PushThisDevice
+                scope="shared"
+                topics={defaultTopicKeys(topics.data)}
+              />
+            )}
+            <Button
+              variant="primary"
+              onClick={() => setEditing("new")}
+              disabled={!topics.data}
+            >
+              + Add destination
+            </Button>
+          </>
         }
       />
       <ErrorText error={dests.error ?? topics.error} />
@@ -245,7 +255,11 @@ export function DestinationForm({
             <Select
               value={kind}
               onChange={(e) => setKind(e.target.value as NotificationKind)}
+              disabled={kind === "webpush"}
             >
+              {kind === "webpush" && (
+                <option value="webpush">Push to a device</option>
+              )}
               <option value="discord">Discord webhook</option>
               <option value="ntfy">ntfy</option>
               <option value="gotify">Gotify</option>

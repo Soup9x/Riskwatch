@@ -28,6 +28,10 @@ type CastRequest struct {
 	Held bool `json:"held"`
 	// Client "tv" is a Riskwatch TV app playing the HLS itself: the
 	// streaming log shows it as output "tv" with the app's User-Agent.
+	// Client "phone" is the web app on an iPhone or iPad playing the HLS
+	// itself in Safari's own player (picture in picture, AirPlay, lock
+	// screen): the streaming log shows it as output "browser" with the
+	// device's User-Agent.
 	Client string `json:"client"`
 }
 
@@ -160,8 +164,11 @@ func (s *server) handleCreateCast(w http.ResponseWriter, r *http.Request) {
 	}
 	viewer := stream.Viewer{UserID: u.ID, Username: u.Username, MaxStreams: maxStreams,
 		ClientIP: s.clientIP(r), UserAgent: "cast", Output: "cast", Preset: in.Preset}
-	if in.Client == "tv" {
+	switch in.Client {
+	case "tv":
 		viewer.UserAgent, viewer.Output = r.UserAgent(), "tv"
+	case "phone":
+		viewer.UserAgent, viewer.Output = r.UserAgent(), "browser"
 	}
 	sess, err := s.cast.Create(u.ID, fmt.Sprintf("%s:%d", in.Kind, in.ID), func(ctx context.Context) (cast.Source, error) {
 		sub, err := s.streams.Open(ctx, key, viewer)

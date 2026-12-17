@@ -337,7 +337,7 @@ function PlayerDock({
     if (t) dock.replace(focus, t);
   };
 
-  const placement = pos ? { left: pos.x, top: pos.y } : { right: 24, bottom: 24 };
+  const placement = pos ? { left: pos.x, top: pos.y } : { right: 24, bottom: "calc(24px + env(safe-area-inset-bottom))" };
   const iconBtn = "inline-flex rounded-lg p-1.5 text-muted transition-colors hover:bg-panel-hover hover:text-strong";
   const placeholders = layout === "2x2" || layout === "1+3" ? MAX_TILES - tiles.length : 0;
   const gridCols = {
@@ -555,7 +555,7 @@ function PlayerDock({
       </div>
 
       {mode === "tab" && (
-        <div className="rw-pop fixed bottom-4 left-1/2 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-full border border-[#2a2a30] bg-[#141417] py-1.5 pr-1.5 pl-3 shadow-2xl shadow-black/80 ring-1 ring-accent/25">
+        <div className="rw-pop fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-full border border-[#2a2a30] bg-[#141417] py-1.5 pr-1.5 pl-3 shadow-2xl shadow-black/80 ring-1 ring-accent/25">
           <LiveBadge />
           <button
             type="button"

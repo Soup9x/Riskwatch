@@ -7,6 +7,7 @@ import {
 } from "../api/queries";
 import type { GameReminders, NotificationDestination } from "../api/types";
 import { DestinationForm, DestinationRow } from "../pages/Notifications";
+import { PushThisDevice } from "./Push";
 import {
   browserTimeZone,
   leadChoices,
@@ -77,6 +78,9 @@ export function RemindersCard() {
         <Button variant="ghost" onClick={() => setEditing("new")}>
           + Add Discord, ntfy or webhook
         </Button>
+      </div>
+      <div className="mt-2">
+        <PushThisDevice scope="mine" />
       </div>
       <div className="mt-2 grid gap-2">
         {own.data?.map((d) => (

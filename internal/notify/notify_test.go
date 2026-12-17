@@ -246,7 +246,7 @@ func TestPayloads(t *testing.T) {
 	}
 	for i, tc := range cases {
 		t.Run(string(tc.kind), func(t *testing.T) {
-			if err := send(ctx, s.client, withConfig{Destination{Kind: tc.kind}, tc.cfg}, m); err != nil {
+			if err := send(ctx, s.client, nil, withConfig{Destination{Kind: tc.kind}, tc.cfg}, m); err != nil {
 				t.Fatal(err)
 			}
 			h.wait(t, 1)
@@ -262,12 +262,12 @@ func TestSendErrorsHideURL(t *testing.T) {
 	h, srv := newHook(t)
 	s := newService(t, nil)
 	h.status = []int{http.StatusNotFound}
-	err := send(context.Background(), s.client, withConfig{Destination{Kind: KindDiscord}, config{URL: srv.URL + "/api/webhooks/1/SECRET"}}, Message{})
+	err := send(context.Background(), s.client, nil, withConfig{Destination{Kind: KindDiscord}, config{URL: srv.URL + "/api/webhooks/1/SECRET"}}, Message{})
 	if err == nil || strings.Contains(err.Error(), "SECRET") || !strings.Contains(err.Error(), "404") || !strings.Contains(err.Error(), "Unknown Webhook") {
 		t.Fatalf("err = %v", err)
 	}
 	srv.Close()
-	err = send(context.Background(), s.client, withConfig{Destination{Kind: KindDiscord}, config{URL: srv.URL + "/api/webhooks/1/SECRET"}}, Message{})
+	err = send(context.Background(), s.client, nil, withConfig{Destination{Kind: KindDiscord}, config{URL: srv.URL + "/api/webhooks/1/SECRET"}}, Message{})
 	if err == nil || strings.Contains(err.Error(), "SECRET") {
 		t.Fatalf("connection err = %v", err)
 	}

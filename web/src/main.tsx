@@ -5,6 +5,7 @@ import { BrowserRouter } from "react-router";
 import App from "./App";
 import { ApiError } from "./api/queries";
 import "./index.css";
+import { registerServiceWorker } from "./lib/push";
 
 // A 401 anywhere means the session ended: re-check sign-in status, which
 // shows the sign-in page.
@@ -25,6 +26,9 @@ const queryClient: QueryClient = new QueryClient({
     },
   },
 });
+
+// Shows push notifications (game reminders, alerts); it caches nothing.
+registerServiceWorker();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

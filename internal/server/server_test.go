@@ -129,9 +129,11 @@ func TestAPINotFoundIsJSON(t *testing.T) {
 
 func TestSPA(t *testing.T) {
 	ui := fstest.MapFS{
-		"index.html":        {Data: []byte("<html>app</html>")},
-		"assets/app-abc.js": {Data: []byte("console.log(1)")},
-		"favicon.svg":       {Data: []byte("<svg/>")},
+		"index.html":           {Data: []byte("<html>app</html>")},
+		"assets/app-abc.js":    {Data: []byte("console.log(1)")},
+		"favicon.svg":          {Data: []byte("<svg/>")},
+		"sw.js":                {Data: []byte("self.addEventListener('push', () => {})")},
+		"manifest.webmanifest": {Data: []byte(`{"name":"Riskwatch"}`)},
 	}
 	h := newTestServer(t, ui)
 
@@ -144,7 +146,9 @@ func TestSPA(t *testing.T) {
 		{"root", http.MethodGet, "/", 200, "app", "no-cache"},
 		{"client route", http.MethodGet, "/events/live", 200, "app", "no-cache"},
 		{"hashed asset", http.MethodGet, "/assets/app-abc.js", 200, "console.log", "public, max-age=31536000, immutable"},
-		{"static file", http.MethodGet, "/favicon.svg", 200, "<svg/>", ""},
+		{"static file", http.MethodGet, "/favicon.svg", 200, "<svg/>", "no-cache"},
+		{"service worker", http.MethodGet, "/sw.js", 200, "push", "no-cache"},
+		{"manifest", http.MethodGet, "/manifest.webmanifest", 200, "Riskwatch", "no-cache"},
 		{"missing asset", http.MethodGet, "/assets/gone.js", 404, "", ""},
 		{"post rejected", http.MethodPost, "/anything", 405, "", ""},
 	}
@@ -161,6 +165,13 @@ func TestSPA(t *testing.T) {
 				t.Errorf("Cache-Control = %q, want %q", rec.Header().Get("Cache-Control"), tt.wantCache)
 			}
 		})
+	}
+}
+
+func TestSPAManifestType(t *testing.T) {
+	h := newTestServer(t, fstest.MapFS{"index.html": {Data: []byte("x")}, "manifest.webmanifest": {Data: []byte("{}")}})
+	if ct := do(t, h, http.MethodGet, "/manifest.webmanifest").Header().Get("Content-Type"); ct != "application/manifest+json" {
+		t.Fatalf("Content-Type = %q", ct)
 	}
 }
 
