@@ -39,6 +39,21 @@ type ParsedName struct {
 	TimeOnly bool `json:"time_only"`
 }
 
+// ClockStart is the start a time-only listing seen at ref means: listed
+// games are on now or coming up, so the first occurrence of that clock
+// time in loc from 6 hours before ref. In UTC.
+func ClockStart(hour, minute int, loc *time.Location, ref time.Time) time.Time {
+	r := ref.In(loc)
+	var t time.Time
+	for dd := -1; dd <= 1; dd++ {
+		t = time.Date(r.Year(), r.Month(), r.Day()+dd, hour, minute, 0, 0, loc)
+		if !t.Before(ref.Add(-clockLookBack)) {
+			break
+		}
+	}
+	return t.UTC()
+}
+
 // placeholderYear: providers park empty event slots at dates like
 // "2098 12 31"; anything this far ahead is not a real event.
 const placeholderYear = 2090
@@ -512,17 +527,7 @@ func (p *ParsedName) parseClock(s string, loc *time.Location, ref time.Time) str
 	}
 
 	p.TimeOnly = true
-	// No date: listed games are on now or coming up, so take the first
-	// occurrence of that clock time from 6 hours before ref.
-	r := ref.In(loc)
-	var t time.Time
-	for dd := -1; dd <= 1; dd++ {
-		t = time.Date(r.Year(), r.Month(), r.Day()+dd, hour, minute, 0, 0, loc)
-		if !t.Before(ref.Add(-clockLookBack)) {
-			break
-		}
-	}
-	t = t.UTC()
+	t := ClockStart(hour, minute, loc, ref)
 	p.Start = &t
 	return rest
 }

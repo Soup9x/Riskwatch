@@ -201,6 +201,7 @@ type matcher struct {
 	nicks     map[string][]int64 // normalized nickname ("hawks") -> team ids
 	bySeries  map[string][]*candidate
 	all       []*candidate
+	past      []*candidate // team games from pastBack to matchBack ago, for pastGame only
 	byID      map[int64]*candidate
 	scheduled map[string]bool // series with a schedule from ESPN/TheSportsDB
 	// Logos for channels made from stream names alone.
@@ -233,16 +234,28 @@ func (m *matcher) derivedLogo(p sports.ParsedName) string {
 
 // pastGame finds a game the schedule had between these teams that has
 // already started more than the time-only match window ago, at the same
-// time of day: a listing like "A @ B | 8:00 PM ET" left up after the game.
-// The sibling series counts too (mislabelled college games).
+// time of day: a listing like "A @ B | 8:00 PM ET" left up after the game,
+// the morning after or a week later (a group still holding last week's
+// cup games). The sibling series counts too (mislabelled college games).
+// A listing that names no series (a channel brand, "UEFA Championship")
+// or another competition's series (a cup game under a league's group) is
+// compared with every scheduled team game, but both teams must agree more
+// closely.
 func (m *matcher) pastGame(p sports.ParsedName) *candidate {
 	if m == nil || !p.TimeOnly || p.Start == nil || p.Home == "" || p.Away == "" {
 		return nil
 	}
-	series := append([]string{p.Series}, siblingSeries[p.Series]...)
-	for _, sr := range series {
-		for _, c := range m.bySeries[sr] {
-			if c.Home == nil || c.Away == nil || !c.Start.Before(m.now) {
+	series := map[string]bool{p.Series: true}
+	for _, sr := range siblingSeries[p.Series] {
+		series[sr] = true
+	}
+	var loose *candidate
+	for _, list := range [][]*candidate{m.past, m.all} {
+		for _, c := range list {
+			// Only real schedules, and games outside the time-only match
+			// window (a game on now would have matched the listing).
+			if c.Home == nil || c.Away == nil || c.Source == sports.SourceProvider ||
+				!c.Start.Before(m.now.Add(-timeOnlyBack)) {
 				continue
 			}
 			d := absDur(p.Start.Sub(c.Start)) % (24 * time.Hour)
@@ -253,12 +266,15 @@ func (m *matcher) pastGame(p sports.ParsedName) *candidate {
 			if h2, a2 := c.Home.score(p.Away), c.Away.score(p.Home); math.Min(h2, a2) > math.Min(hs, as) {
 				hs, as = h2, a2
 			}
-			if hs >= 0.6 && as >= 0.6 {
+			switch {
+			case series[c.Series] && hs >= 0.6 && as >= 0.6:
 				return c
+			case loose == nil && hs >= 0.8 && as >= 0.8:
+				loose = c
 			}
 		}
 	}
-	return nil
+	return loose
 }
 
 // scheduledNear says whether the schedule (ESPN/TheSportsDB, not provider
@@ -272,10 +288,15 @@ func (m *matcher) scheduledNear(series string, t time.Time, d time.Duration) boo
 	return false
 }
 
-// Matching window: events from 2 days ago to 14 days ahead.
+// Matching window: events from 2 days ago to 14 days ahead. Games from
+// further back, to pastBack, are only used to recognise stale listings.
 const (
 	matchBack  = 48 * time.Hour
 	matchAhead = 14 * 24 * time.Hour
+	pastBack   = 10 * 24 * time.Hour
+	// timeOnlyBack: a time-only listing matches games that started up to
+	// this long ago (an 8 PM game seen after midnight).
+	timeOnlyBack = 12 * time.Hour
 )
 
 func loadMatcher(ctx context.Context, db *sql.DB, now time.Time) (*matcher, error) {
@@ -292,7 +313,7 @@ func loadMatcher(ctx context.Context, db *sql.DB, now time.Time) (*matcher, erro
 		LEFT JOIN sports_teams h ON h.id = e.home_team_id LEFT JOIN sports_teams a ON a.id = e.away_team_id
 		WHERE l.enabled = ? AND e.removed_at IS NULL AND e.status NOT IN ('postponed', 'canceled')
 		AND e.start_at >= ? AND e.start_at < ? ORDER BY e.start_at, e.id`,
-		true, now.Add(-matchBack).UTC(), now.Add(matchAhead).UTC())
+		true, now.Add(-pastBack).UTC(), now.Add(matchAhead).UTC())
 	if err != nil {
 		return nil, err
 	}
@@ -336,6 +357,12 @@ func loadMatcher(ctx context.Context, db *sql.DB, now time.Time) (*matcher, erro
 			c.AwayID = aID.Int64
 		}
 		cp := &c
+		if c.Start.Before(now.Add(-matchBack)) {
+			if c.Home != nil && c.Away != nil {
+				m.past = append(m.past, cp)
+			}
+			continue
+		}
 		m.all = append(m.all, cp)
 		m.byID[c.ID] = cp
 		m.bySeries[c.Series] = append(m.bySeries[c.Series], cp)
@@ -605,7 +632,7 @@ func (m *matcher) timeFit(p sports.ParsedName, c *candidate, within time.Duratio
 		// A clock time without a date: same time of day, from games that
 		// started up to 12 hours ago (an 8 PM game seen after midnight)
 		// to a week ahead (weekly listings name Sunday's games on Tuesday).
-		back := max(duration(c)+time.Hour, 12*time.Hour)
+		back := max(duration(c)+time.Hour, timeOnlyBack)
 		if c.Start.Before(m.now.Add(-back)) || c.Start.After(m.now.Add(max(noTimeAhead, 7*24*time.Hour))) {
 			return 0, "", false
 		}
