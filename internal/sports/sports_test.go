@@ -301,13 +301,15 @@ func TestDerivedFromProviderStreams(t *testing.T) {
 	addStream("(F1TV 47) | (2098 12 31 08:00:33)", "F1 EVENTS")
 	addStream("(Brand F1 CAM) Team Red Driver", "F1 EVENTS")
 	addStream("NBA 01: Hawks vs Owls 7:00 PM ET", "NBA EVENTS")
+	// Left up from a race weeks ago: outside the league's window.
+	addStream("(F1TV 12) | 0008 Old Bay GP F1 Race (2026 11 01 08:00:00)", "F1 EVENTS")
 
 	l := f.league(t, LeagueInput{Source: ptr(SourceProvider), Name: ptr("F1 from my provider"), GroupFilter: ptr("^F1")})
 	if l.TimeZone != DefaultTimeZone {
 		t.Fatalf("time zone = %q", l.TimeZone)
 	}
 	rec, err := f.svc.RefreshNow(ctx, l.ID, false)
-	if err != nil || rec.Added != 2 || !strings.Contains(rec.Message, "2 entries skipped") {
+	if err != nil || rec.Added != 2 || !strings.Contains(rec.Message, "3 entries skipped") {
 		t.Fatalf("refresh = %+v, %v", rec, err)
 	}
 	list := f.events(t, l.ID, false)

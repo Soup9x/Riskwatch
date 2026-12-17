@@ -702,6 +702,8 @@ func (m *matcher) score(p sports.ParsedName, c *candidate) (float64, string) {
 			sreason = "session close enough"
 		}
 		return mf * sf * tf, mreason + ", " + sreason + ", " + treason
+	case p.Home == "" && p.Away == "" && p.Slotted && !p.Motorsport && c.Home != nil && c.Away != nil:
+		return m.unsplit(p, c)
 	case c.Kind != sports.KindTeam && !p.Motorsport && p.Start != nil:
 		d := dice(wordSet(p.Title), wordSet(c.Name+" "+c.Meeting))
 		if d < 0.5 {
@@ -714,6 +716,80 @@ func (m *matcher) score(p sports.ParsedName, c *candidate) (float64, string) {
 		return 0.9 * d * tf, "similar name, " + treason
 	}
 	return 0, ""
+}
+
+// unsplit scores a team slot's title that names two teams without "vs" or
+// "at" ("NBA 2: Warriors Timberwolves"), trying every split of its words.
+func (m *matcher) unsplit(p sports.ParsedName, c *candidate) (float64, string) {
+	words := strings.Fields(sports.Normalize(p.Title))
+	if len(words) < 2 || len(words) > 6 {
+		return 0, ""
+	}
+	best := 0.0
+	for i := 1; i < len(words); i++ {
+		l, r := strings.Join(words[:i], " "), strings.Join(words[i:], " ")
+		hs, as := c.Home.fit(l), c.Away.fit(r)
+		if h2, a2 := c.Home.fit(r), c.Away.fit(l); math.Min(h2, a2) > math.Min(hs, as) {
+			hs, as = h2, a2
+		}
+		if hs >= 0.6 && as >= 0.6 {
+			best = math.Max(best, (hs+as)/2)
+		}
+	}
+	if best == 0 {
+		return 0, ""
+	}
+	tf, treason, ok := m.timeFit(p, c, 18*time.Hour, 3*24*time.Hour)
+	if !ok {
+		return 0, ""
+	}
+	return best * tf, "both teams named without \"vs\", " + treason
+}
+
+// fit is score with room for one typo in a one-word name.
+func (t *team) fit(name string) float64 {
+	if s := t.score(name); s > 0 {
+		return s
+	}
+	return t.typo(name)
+}
+
+// typo accepts a one-word name of 6+ letters that is one edit away from
+// one of the team's words ("Worriors" for Warriors), at 0.7. Shorter words
+// are too alike ("Kings", "Wings") to guess at.
+func (t *team) typo(name string) float64 {
+	n := sports.Normalize(name)
+	if t == nil || strings.Contains(n, " ") || len(n) < 6 {
+		return 0
+	}
+	for _, w := range t.all {
+		if len(w) >= 6 && oneEdit(n, w) {
+			return 0.7
+		}
+	}
+	return 0
+}
+
+// oneEdit reports whether a and b differ by exactly one substitution,
+// insertion or deletion.
+func oneEdit(a, b string) bool {
+	if a == b {
+		return false
+	}
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	if len(b)-len(a) > 1 {
+		return false
+	}
+	i := 0
+	for i < len(a) && a[i] == b[i] {
+		i++
+	}
+	if len(a) == len(b) {
+		return a[i+1:] == b[i+1:]
+	}
+	return a[i:] == b[i+1:]
 }
 
 // oneSided accepts a team game where only one side is a scheduled team,

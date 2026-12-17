@@ -500,7 +500,10 @@ func (pl *plan) unmatched(it *item) {
 	recent := it.p.Start == nil || (it.p.Start.After(pl.now.Add(-12*time.Hour)) && it.p.Start.Before(pl.now.Add(matchAhead)))
 	// Shows (build-up, reviews, studio shows like "Countdown" or "Wrap Up",
 	// which name no teams) aren't in schedules: not a problem.
-	show := it.p.Session.IsShow() || (!it.p.Motorsport && (it.p.Home == "" || it.p.Away == ""))
+	// A team slot naming two teams without "vs" ("NBA 2: A B") is a game
+	// when some game comes close: worth a look on the Fix page.
+	show := it.p.Session.IsShow() || (!it.p.Motorsport && (it.p.Home == "" || it.p.Away == "") &&
+		(!it.p.Slotted || len(best) == 0))
 	// A dated name the schedule has nothing near (off-season, an old
 	// listing) is stale, not missing from the schedule.
 	if it.p.Start != nil && !pl.matcher.scheduledNear(it.p.Series, *it.p.Start, staleDateWindow) {

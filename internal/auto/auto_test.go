@@ -190,6 +190,12 @@ func TestClassify(t *testing.T) {
 		{"US: Sports Network 2 HD", KindRegular},
 		{"NBA 01: Raptors vs Hornets 7:00 PM ET", KindEvent},
 		{"NBA 02:", KindPlaceholder},
+		{"USA | NBA 15ⓧ: No Scheduled Event", KindPlaceholder},
+		{"NBA 5: No Games Scheduled", KindPlaceholder},
+		{"NFL 03: Nothing Scheduled", KindPlaceholder},
+		{"USA | NBA 01ⓧ: Sample Wizards at Other Celtics | Sun 6th Dec 7:00PM ET", KindEvent},
+		{"NBA 2: Sample Wizards Other Celtics", KindEvent},
+		{"Sample Sports 1: Golf", KindRegular},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -220,6 +226,16 @@ func TestTeamScore(t *testing.T) {
 		if got := tm.score(tc.in); got < tc.min || got > tc.max {
 			t.Errorf("score(%q) = %v, want %v-%v", tc.in, got, tc.min, tc.max)
 		}
+	}
+	// One typo in a long word, through fit only.
+	for in, want := range map[string]float64{"Raptor": 0.7, "Raptoors": 0.7, "Rapters": 0.7, "Raptors": 1, "Rap": 0, "Captors": 0.7, "Raps": 0} {
+		if got := tm.fit(in); got != want {
+			t.Errorf("fit(%q) = %v, want %v", in, got, want)
+		}
+	}
+	kings := newTeam("Sample Kings", "Kings", "SKI", "Sample", "")
+	if got := kings.fit("Wings"); got != 0 {
+		t.Errorf("fit(Wings) = %v, want 0 (short words aren't guessed)", got)
 	}
 	// Shortened college names: every word starts a word of the team's names.
 	college := newTeam("Marlow Southern Buccaneers", "Marlow Southern", "MSB", "Marlow Southern", "")
