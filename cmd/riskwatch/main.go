@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Soup9x/Riskwatch/internal/activity"
 	"github.com/Soup9x/Riskwatch/internal/auth"
 	"github.com/Soup9x/Riskwatch/internal/auto"
 	"github.com/Soup9x/Riskwatch/internal/channels"
@@ -200,6 +201,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		bus.Publish(sportsEvent(sportsSvc.Store, rec))
 	}
 	users := auth.NewStore(conn, nil)
+	users.Box = box
 	if n, err := users.CountUsers(ctx); err == nil && n == 0 {
 		log.Warn("no users yet: open the web UI to create the first admin account", "addr", cfg.Addr())
 	}
@@ -215,8 +217,10 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 	healthStore := health.NewStore(conn, nil, log)
 	chans.Health = healthStore
+	streamLog := activity.New(activity.Options{DB: conn, Events: bus, Auth: users, Logger: log})
+	defer streamLog.Close()
 	streams := stream.NewManager(stream.Options{Resolver: server.StreamResolver(provs.Store, healthStore), Events: bus, Logger: log,
-		FFmpeg: ffmpeg, MaxTranscodes: tcSettings.MaxSessions, Health: healthStore})
+		FFmpeg: ffmpeg, MaxTranscodes: tcSettings.MaxSessions, Health: healthStore, Sessions: streamLog})
 	defer streams.Close()
 
 	runner := jobs.New(log)
@@ -247,6 +251,12 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	if err := runner.Add(jobs.Job{Name: "auth.purge_sessions", Interval: time.Hour, RunOnStart: true, Run: users.PurgeExpired}); err != nil {
 		return err
 	}
+	// The sign-in log and streaming log keep 90 days.
+	if err := runner.Add(jobs.Job{Name: "security.purge", Interval: 6 * time.Hour, RunOnStart: true, Run: func(ctx context.Context) error {
+		return errors.Join(users.PurgeLog(ctx), streamLog.Purge(ctx))
+	}}); err != nil {
+		return err
+	}
 	updates := newUpdates(ctx, cfg, conn, v, log)
 	if err := runner.Add(jobs.Job{Name: "updates.check", Interval: time.Hour, RunOnStart: true, Run: updates.Tick}); err != nil {
 		return err
@@ -258,7 +268,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		Addr: cfg.Addr(),
 		Handler: server.New(server.Options{Logger: log, DB: conn, UI: web.Dist(), Providers: provs, Channels: chans, EPG: guide,
 			Auth: users, Streams: streams, Events: bus, Notify: alerts, Sports: sportsSvc, Auto: autoSvc,
-			Health: healthStore, FFmpeg: ffmpeg, Transcode: tcSettings, Updater: updates, BaseURL: cfg.BaseURL, CastURL: cfg.CastURL, TrustedProxies: cfg.TrustedProxies}),
+			Health: healthStore, Activity: streamLog, FFmpeg: ffmpeg, Transcode: tcSettings, Updater: updates, BaseURL: cfg.BaseURL, CastURL: cfg.CastURL, TrustedProxies: cfg.TrustedProxies}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		// No WriteTimeout: stream responses are long-lived by design.
@@ -284,6 +294,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	log.Info("shutting down", "timeout", cfg.ShutdownTimeout)
 	// End live streams first: their handlers never finish on their own.
 	streams.Close()
+	streamLog.Close()
 	if err := healthStore.Flush(context.Background()); err != nil {
 		log.Warn("saving stream health", "err", err)
 	}

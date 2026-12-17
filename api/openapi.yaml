@@ -31,6 +31,12 @@ tags:
       the Xtream paths, authenticated by each user's output token.
   - name: users
     description: User management (admins only).
+  - name: security
+    description: >
+      Two-factor sign-in, signed-in devices, the sign-in and security log,
+      the streaming log (who watched what, from which app, IP and device) and
+      sign-in blocks. Everyone sees their own under /me; admins see every
+      account under /users/{id} and /security. Logs are kept 90 days.
   - name: dashboard
     description: Live streams, provider connections and recent events (admins only).
   - name: transcode
@@ -1174,15 +1180,48 @@ paths:
       tags: [auth]
       summary: Sign in
       description: >
-        Sets an HttpOnly session cookie. After 10 failures from one IP (or 20
-        for one username) in 15 minutes, sign-in is refused until the window
-        ends.
+        Sets an HttpOnly session cookie. When the account has two-factor
+        sign-in, answers 202 with a challenge instead: send it to
+        /auth/login/2fa with a code. After 10 failures (wrong passwords or
+        codes) from one IP in 15 minutes the IP is blocked: 15 minutes, then
+        1 hour, then 24 hours for repeat offenders within a week; blocks
+        survive restarts. 20 failures for one username in 15 minutes pause that
+        username, except from IPs that signed in as it in the last 30 days.
       security: []
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/Credentials" }
+      responses:
+        "200":
+          description: Signed in.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "202":
+          description: Password correct; a two-factor code is needed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TwoFactorChallenge" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /auth/login/2fa:
+    post:
+      operationId: loginTwoFactor
+      tags: [auth]
+      summary: Finish signing in with a two-factor code
+      description: >
+        Takes the challenge from /auth/login and a 6-digit authenticator code
+        or a recovery code (each works once). Five wrong codes end the
+        challenge (code challenge_expired), and wrong codes count toward the
+        IP's sign-in block.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TwoFactorLogin" }
       responses:
         "200":
           description: Signed in.
@@ -1441,6 +1480,177 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Outputs" }
+  /me/security:
+    get:
+      operationId: getMySecurity
+      tags: [security]
+      summary: Your two-factor status
+      responses:
+        "200":
+          description: Status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SecurityStatus" }
+  /me/2fa/setup:
+    post:
+      operationId: beginTwoFactor
+      tags: [security]
+      summary: Start turning on two-factor sign-in
+      description: >
+        Checks your password and returns a new secret and otpauth:// URL (show
+        it as a QR code). Nothing changes until /me/2fa/enable gets a code
+        from the app. The setup expires after 15 minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordInput" }
+      responses:
+        "200":
+          description: Add this to an authenticator app.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TOTPSetup" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /me/2fa/enable:
+    post:
+      operationId: enableTwoFactor
+      tags: [security]
+      summary: Turn on two-factor sign-in
+      description: Confirms the app's current code and returns 10 recovery codes, shown once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CodeInput" }
+      responses:
+        "200":
+          description: On.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RecoveryCodes" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /me/2fa/disable:
+    post:
+      operationId: disableTwoFactor
+      tags: [security]
+      summary: Turn off two-factor sign-in
+      description: Needs your password. Admins can't while the server requires 2FA for admins.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordInput" }
+      responses:
+        "204": { description: Off. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /me/2fa/recovery-codes:
+    post:
+      operationId: renewRecoveryCodes
+      tags: [security]
+      summary: Replace your recovery codes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordInput" }
+      responses:
+        "200":
+          description: New codes; the old ones stop working.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RecoveryCodes" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /me/sessions:
+    get:
+      operationId: listMySessions
+      tags: [security]
+      summary: Devices signed in to your account
+      responses:
+        "200":
+          description: Browser sessions, most recently used first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SessionInfo" }
+  /me/sessions/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      operationId: deleteMySession
+      tags: [security]
+      summary: Sign out one device
+      responses:
+        "204": { description: Signed out. }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /me/sessions/revoke-others:
+    post:
+      operationId: revokeOtherSessions
+      tags: [security]
+      summary: Sign out every other device
+      responses:
+        "200":
+          description: How many sessions ended.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Revoked" }
+  /me/activity/sign-ins:
+    get:
+      operationId: listMySignIns
+      tags: [security]
+      summary: Your sign-in and security log
+      parameters:
+        - $ref: "#/components/parameters/Before"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/LogAction"
+        - $ref: "#/components/parameters/LogFailed"
+      responses:
+        "200":
+          description: Entries newest first (kept 90 days).
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SecurityLogEntry" }
+  /me/activity/streams:
+    get:
+      operationId: listMyStreams
+      tags: [security]
+      summary: What you watched, from where
+      parameters:
+        - $ref: "#/components/parameters/Before"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Stream sessions newest first (kept 90 days).
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StreamSession" }
+  /me/devices:
+    get:
+      operationId: listMyDevices
+      tags: [security]
+      summary: Devices and addresses you signed in or streamed from
+      parameters:
+        - $ref: "#/components/parameters/Days"
+      responses:
+        "200":
+          description: One row per device (app and system) and IP, most recently seen first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/DeviceSummary" }
   /me/api-keys:
     get:
       operationId: listMyAPIKeys
@@ -1568,6 +1778,174 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Outputs" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /users/{id}/security:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: getUserSecurity
+      tags: [security]
+      summary: A user's two-factor status
+      responses:
+        "200":
+          description: Status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SecurityStatus" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /users/{id}/sessions:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: listUserSessions
+      tags: [security]
+      summary: Devices signed in to a user's account
+      responses:
+        "200":
+          description: Sessions.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SessionInfo" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      operationId: revokeUserSessions
+      tags: [security]
+      summary: Sign a user out everywhere
+      description: App URLs keep working; revoke those with /users/{id}/outputs/rotate.
+      responses:
+        "200":
+          description: How many sessions ended.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Revoked" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /users/{id}/2fa:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    delete:
+      operationId: resetUserTwoFactor
+      tags: [security]
+      summary: Turn off a user's two-factor sign-in (lost phone and codes)
+      responses:
+        "204": { description: Off. }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /users/{id}/devices:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    get:
+      operationId: listUserDevices
+      tags: [security]
+      summary: Devices and addresses a user signed in or streamed from
+      parameters:
+        - $ref: "#/components/parameters/Days"
+      responses:
+        "200":
+          description: Devices.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/DeviceSummary" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /security/log:
+    get:
+      operationId: listSecurityLog
+      tags: [security]
+      summary: Sign-in and security log of every account
+      parameters:
+        - $ref: "#/components/parameters/Before"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/LogAction"
+        - $ref: "#/components/parameters/LogFailed"
+        - name: user_id
+          in: query
+          schema: { type: integer, format: int64 }
+        - name: ip
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Entries newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SecurityLogEntry" }
+  /security/streams:
+    get:
+      operationId: listSecurityStreams
+      tags: [security]
+      summary: Streaming log of every account
+      parameters:
+        - $ref: "#/components/parameters/Before"
+        - $ref: "#/components/parameters/Limit"
+        - name: user_id
+          in: query
+          schema: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: Stream sessions newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StreamSession" }
+  /security/blocks:
+    get:
+      operationId: listBlocks
+      tags: [security]
+      summary: IPs blocked from signing in, or with strikes this week
+      responses:
+        "200":
+          description: Blocks, current ones first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Block" }
+  /security/blocks/{ip}:
+    parameters:
+      - name: ip
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      operationId: unblockIP
+      tags: [security]
+      summary: Unblock an IP and forget its strikes
+      responses:
+        "204": { description: Unblocked. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /security/settings:
+    get:
+      operationId: getSecuritySettings
+      tags: [security]
+      summary: Sign-in security settings
+      responses:
+        "200":
+          description: Settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SecuritySettings" }
+    patch:
+      operationId: updateSecuritySettings
+      tags: [security]
+      summary: Change sign-in security settings
+      description: Requiring 2FA for admins needs your own 2FA to be on.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SecuritySettingsInput" }
+      responses:
+        "200":
+          description: Settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SecuritySettings" }
+        "400": { $ref: "#/components/responses/BadRequest" }
   /dashboard:
     get:
       operationId: getDashboard
@@ -2497,6 +2875,25 @@ components:
       name: limit
       in: query
       schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+    Before:
+      name: before
+      in: query
+      description: Page backwards; the id of the last entry you have.
+      schema: { type: integer, format: int64 }
+    Days:
+      name: days
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 90, default: 30 }
+    LogAction:
+      name: action
+      in: query
+      description: Comma-separated actions, e.g. login,login_failed.
+      schema: { type: string }
+    LogFailed:
+      name: failed
+      in: query
+      description: Only failures.
+      schema: { type: boolean }
     Offset:
       name: offset
       in: query
@@ -3236,16 +3633,178 @@ components:
       enum: [admin, viewer]
     User:
       type: object
-      required: [id, username, role, enabled, max_streams, last_login_at, created_at, updated_at]
+      required: [id, username, role, enabled, max_streams, two_factor, last_login_at, created_at, updated_at]
       properties:
         id: { type: integer, format: int64 }
         username: { type: string }
         role: { $ref: "#/components/schemas/Role" }
         enabled: { type: boolean }
         max_streams: { type: integer, description: Concurrent streams allowed; 0 is unlimited. }
+        two_factor: { type: boolean, description: Sign-in needs an authenticator code. }
         last_login_at: { type: [string, "null"], format: date-time }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    TwoFactorChallenge:
+      type: object
+      required: [two_factor_required, challenge, expires_at]
+      properties:
+        two_factor_required: { type: boolean }
+        challenge: { type: string, description: Send back to /auth/login/2fa within 5 minutes. }
+        expires_at: { type: string, format: date-time }
+    TwoFactorLogin:
+      type: object
+      required: [challenge, code]
+      properties:
+        challenge: { type: string }
+        code: { type: string, description: 6-digit authenticator code or a recovery code (xxxxx-xxxxx). }
+    PasswordInput:
+      type: object
+      required: [password]
+      properties:
+        password: { type: string }
+    CodeInput:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string }
+    TOTPSetup:
+      type: object
+      required: [secret, otpauth_url]
+      properties:
+        secret: { type: string, description: Base32 key to type into the app by hand. }
+        otpauth_url: { type: string }
+    RecoveryCodes:
+      type: object
+      required: [recovery_codes]
+      properties:
+        recovery_codes:
+          type: array
+          items: { type: string }
+    TwoFactorStatus:
+      type: object
+      required: [enabled, enabled_at, recovery_codes_left]
+      properties:
+        enabled: { type: boolean }
+        enabled_at: { type: [string, "null"], format: date-time }
+        recovery_codes_left: { type: integer }
+    SecurityStatus:
+      type: object
+      required: [two_factor, require_admin_2fa, setup_required, secret_key]
+      properties:
+        two_factor: { $ref: "#/components/schemas/TwoFactorStatus" }
+        require_admin_2fa: { type: boolean }
+        setup_required: { type: boolean, description: An admin who must turn on 2FA before admin pages work. }
+        secret_key: { type: boolean, description: False when RISKWATCH_SECRET_KEY is missing (2FA can't be turned on). }
+    Device:
+      type: object
+      required: [app, os, kind, label]
+      properties:
+        app: { type: string }
+        os: { type: string }
+        kind: { type: string, enum: [browser, app, tv] }
+        label: { type: string, description: "For example Chrome on Windows, or TiviMate on Fire TV." }
+    SessionInfo:
+      type: object
+      required: [id, user_agent, client_ip, created_at, last_seen_at, expires_at, device, current]
+      properties:
+        id: { type: integer, format: int64 }
+        user_agent: { type: string }
+        client_ip: { type: string, description: The address it was last used from. }
+        created_at: { type: string, format: date-time }
+        last_seen_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        device: { $ref: "#/components/schemas/Device" }
+        current: { type: boolean, description: The session making this request. }
+    Revoked:
+      type: object
+      required: [revoked]
+      properties:
+        revoked: { type: integer }
+    SecurityLogEntry:
+      type: object
+      required: [id, at, user_id, username, action, ok, client_ip, user_agent, detail, device]
+      properties:
+        id: { type: integer, format: int64 }
+        at: { type: string, format: date-time }
+        user_id: { type: [integer, "null"], format: int64 }
+        username: { type: string, description: The account, or the name typed in a failed sign-in. }
+        action:
+          type: string
+          description: >
+            login, login_failed, two_factor_failed, blocked, logout,
+            password_changed, password_reset, two_factor_enabled,
+            two_factor_disabled, two_factor_reset, recovery_code_used,
+            recovery_codes_renewed, session_revoked, sessions_revoked,
+            outputs_rotated, api_key_created, api_key_deleted, unblocked,
+            setting_changed, user_created, user_disabled, user_deleted,
+            new_device, sharing_suspected.
+        ok: { type: boolean }
+        client_ip: { type: string }
+        user_agent: { type: string }
+        detail: { type: string }
+        device: { $ref: "#/components/schemas/Device" }
+    StreamSession:
+      type: object
+      required: [id, user_id, username, channel_id, channel, output, preset, client_ip, device, started_at, ended_at, seconds, bytes, live]
+      properties:
+        id: { type: integer, format: int64 }
+        user_id: { type: [integer, "null"], format: int64 }
+        username: { type: string }
+        channel_id: { type: integer, format: int64, description: Negative for a single feed of an event. }
+        channel: { type: string }
+        output: { type: string, description: browser, m3u, xtream, hdhr or cast. }
+        preset: { type: string }
+        client_ip: { type: string }
+        device: { $ref: "#/components/schemas/Device" }
+        started_at: { type: string, format: date-time }
+        ended_at: { type: [string, "null"], format: date-time }
+        seconds: { type: integer, format: int64 }
+        bytes: { type: integer, format: int64 }
+        live: { type: boolean, description: Still playing. Not live with no end means a restart cut it off. }
+    DeviceSummary:
+      type: object
+      required: [device, client_ip, first_seen, last_seen, streams, sign_ins, outputs, signed_in, streaming_now]
+      properties:
+        device: { $ref: "#/components/schemas/Device" }
+        client_ip: { type: string }
+        first_seen: { type: string, format: date-time }
+        last_seen: { type: string, format: date-time }
+        streams: { type: integer }
+        sign_ins: { type: integer }
+        outputs:
+          type: array
+          items: { type: string }
+        signed_in: { type: boolean, description: Has a live browser session. }
+        streaming_now: { type: integer }
+    Block:
+      type: object
+      required: [client_ip, strikes, blocked_until, last_strike_at, last_username, active]
+      properties:
+        client_ip: { type: string }
+        strikes: { type: integer, description: Times it tripped the failure limit this week. }
+        blocked_until: { type: string, format: date-time }
+        last_strike_at: { type: string, format: date-time }
+        last_username: { type: string, description: Name tried when it was last blocked. }
+        active: { type: boolean }
+    SecuritySettings:
+      type: object
+      required: [require_admin_2fa, secret_key, trusted_proxies, sharing_places, block_minutes]
+      properties:
+        require_admin_2fa: { type: boolean }
+        secret_key: { type: boolean }
+        trusted_proxies:
+          type: array
+          description: RISKWATCH_TRUSTED_PROXIES as networks.
+          items: { type: string }
+        sharing_places: { type: integer, description: Places streaming at once that raise a sharing alert. }
+        block_minutes:
+          type: array
+          description: Block length for the first, second and third strike.
+          items: { type: integer }
+    SecuritySettingsInput:
+      type: object
+      properties:
+        require_admin_2fa: { type: boolean }
     UserInput:
       type: object
       properties:

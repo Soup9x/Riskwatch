@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Soup9x/Riskwatch/internal/activity"
 	"github.com/Soup9x/Riskwatch/internal/events"
 	"github.com/Soup9x/Riskwatch/internal/health"
 	"github.com/Soup9x/Riskwatch/internal/transcode"
@@ -94,12 +95,21 @@ type Options struct {
 	// Health receives every upstream attempt for reliability scores (nil
 	// records nothing). Record must not block.
 	Health Recorder
+	// Sessions receives every viewer that starts and stops (the streaming
+	// log). Nil records nothing. Its methods must not block.
+	Sessions SessionRecorder
 	// Command starts FFmpeg (tests replace it).
 	Command func(ctx context.Context, path string, args []string) *exec.Cmd
 }
 
 // Recorder receives upstream attempts (see package health).
 type Recorder interface{ Record(health.Attempt) }
+
+// SessionRecorder receives viewers (see package activity).
+type SessionRecorder interface {
+	StreamStarted(activity.Start)
+	StreamEnded(viewerID, bytes int64)
+}
 
 // relayKey identifies a relay: a channel, transcoded or not.
 type relayKey struct {
@@ -180,6 +190,8 @@ type viewer struct {
 	kicked  sync.Once
 	// internal viewers are transcoders reading a channel's original relay.
 	internal bool
+	// recorded is set once the viewer is in the streaming log.
+	recorded atomic.Bool
 }
 
 func (vw *viewer) stop() { vw.kicked.Do(func() { close(vw.kick) }) }
@@ -311,6 +323,11 @@ func (m *Manager) Open(ctx context.Context, channelID int64, v Viewer) (*Subscri
 		data["provider_id"], data["provider"], data["stream"] = src.ProviderID, src.ProviderName, src.StreamName
 	}
 	m.publish(events.Event{Type: events.StreamStarted, Message: fmt.Sprintf("%s started watching %s", v.Username, r.name), Data: data})
+	if m.opt.Sessions != nil {
+		vw.recorded.Store(true)
+		m.opt.Sessions.StreamStarted(activity.Start{ViewerID: vw.id, UserID: v.UserID, Username: v.Username, ChannelID: channelID,
+			Channel: r.name, Output: v.Output, Preset: v.Preset, ClientIP: v.ClientIP, UserAgent: v.UserAgent, At: vw.started})
+	}
 	return sub, nil
 }
 
@@ -713,6 +730,9 @@ func (s *Subscription) Close() {
 			})
 		}
 		m.mu.Unlock()
+		if s.vw.recorded.Load() && m.opt.Sessions != nil {
+			m.opt.Sessions.StreamEnded(s.vw.id, s.vw.bytes.Load())
+		}
 		if s.vw.bytes.Load() > 0 && !s.vw.internal {
 			v := s.vw.v
 			m.publish(events.Event{Type: events.StreamStopped,

@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Soup9x/Riskwatch/internal/secrets"
 )
 
 // Roles.
@@ -58,11 +60,13 @@ func invalid(format string, a ...any) error { return &ValidationError{Msg: fmt.S
 
 // User is an account as shown in the API.
 type User struct {
-	ID          int64      `json:"id"`
-	Username    string     `json:"username"`
-	Role        string     `json:"role"`
-	Enabled     bool       `json:"enabled"`
-	MaxStreams  int        `json:"max_streams"`
+	ID         int64  `json:"id"`
+	Username   string `json:"username"`
+	Role       string `json:"role"`
+	Enabled    bool   `json:"enabled"`
+	MaxStreams int    `json:"max_streams"`
+	// TwoFactor reports whether sign-in needs an authenticator code.
+	TwoFactor   bool       `json:"two_factor"`
 	LastLoginAt *time.Time `json:"last_login_at"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
@@ -91,6 +95,10 @@ type Store struct {
 	// takes the same time either way.
 	dummyOnce sync.Once
 	dummyHash string
+	// Box seals TOTP secrets. Without a key, 2FA can't be turned on.
+	Box    *secrets.Box
+	tfOnce sync.Once
+	tf     *twoFactorState
 }
 
 // NewStore returns a Store.
@@ -140,14 +148,14 @@ func digest(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-const userCols = `id, username, role, enabled, max_streams, last_login_at, created_at, updated_at`
+const userCols = `id, username, role, enabled, max_streams, totp_secret_enc <> '', last_login_at, created_at, updated_at`
 
 func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var (
 		u    User
 		last sql.NullTime
 	)
-	err := row.Scan(&u.ID, &u.Username, &u.Role, &u.Enabled, &u.MaxStreams, &last, &u.CreatedAt, &u.UpdatedAt)
+	err := row.Scan(&u.ID, &u.Username, &u.Role, &u.Enabled, &u.MaxStreams, &u.TwoFactor, &last, &u.CreatedAt, &u.UpdatedAt)
 	if last.Valid {
 		t := last.Time.UTC()
 		u.LastLoginAt = &t
@@ -373,6 +381,31 @@ func (st *Store) DeleteUser(ctx context.Context, id int64) error {
 
 // Authenticate checks a username and password and records the login.
 func (st *Store) Authenticate(ctx context.Context, username, password string) (User, error) {
+	u, err := st.CheckPassword(ctx, username, password)
+	if err != nil {
+		return u, err
+	}
+	return st.RecordLogin(ctx, u.ID)
+}
+
+// RecordLogin sets a user's last sign-in time.
+func (st *Store) RecordLogin(ctx context.Context, id int64) (User, error) {
+	if _, err := st.db.ExecContext(ctx, `UPDATE users SET last_login_at = ? WHERE id = ?`, st.now().UTC(), id); err != nil {
+		return User{}, err
+	}
+	return st.GetUser(ctx, id)
+}
+
+// UserID returns the id of an existing username (enabled or not), or 0.
+func (st *Store) UserID(ctx context.Context, username string) int64 {
+	var id int64
+	_ = st.db.QueryRowContext(ctx, `SELECT id FROM users WHERE username = ?`, NormalizeUsername(username)).Scan(&id)
+	return id
+}
+
+// CheckPassword checks a username and password without recording a
+// sign-in (the second factor may still be missing).
+func (st *Store) CheckPassword(ctx context.Context, username, password string) (User, error) {
 	var (
 		id   int64
 		hash string
@@ -392,9 +425,6 @@ func (st *Store) Authenticate(ctx context.Context, username, password string) (U
 	}
 	if !ok {
 		return User{}, ErrInvalidLogin
-	}
-	if _, err := st.db.ExecContext(ctx, `UPDATE users SET last_login_at = ? WHERE id = ?`, st.now().UTC(), id); err != nil {
-		return User{}, err
 	}
 	return st.GetUser(ctx, id)
 }
@@ -476,7 +506,7 @@ func (st *Store) CreateSession(ctx context.Context, userID int64, userAgent, cli
 
 // SessionUser returns the enabled user of a live session, sliding its
 // expiry forward when used.
-func (st *Store) SessionUser(ctx context.Context, token string) (User, Session, error) {
+func (st *Store) SessionUser(ctx context.Context, token, clientIP string) (User, Session, error) {
 	if token == "" {
 		return User{}, Session{}, ErrUnauthorized
 	}
@@ -484,10 +514,11 @@ func (st *Store) SessionUser(ctx context.Context, token string) (User, Session, 
 		s        Session
 		lastSeen time.Time
 		enabled  bool
+		lastIP   string
 	)
-	err := st.db.QueryRowContext(ctx, `SELECT s.id, s.user_id, s.expires_at, s.last_seen_at, u.enabled
+	err := st.db.QueryRowContext(ctx, `SELECT s.id, s.user_id, s.expires_at, s.last_seen_at, s.client_ip, u.enabled
 		FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`, digest(token)).
-		Scan(&s.ID, &s.UserID, &s.ExpiresAt, &lastSeen, &enabled)
+		Scan(&s.ID, &s.UserID, &s.ExpiresAt, &lastSeen, &lastIP, &enabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, s, ErrUnauthorized
 	}
@@ -498,9 +529,13 @@ func (st *Store) SessionUser(ctx context.Context, token string) (User, Session, 
 	if !enabled || !now.Before(s.ExpiresAt) {
 		return User{}, s, ErrUnauthorized
 	}
-	if now.Sub(lastSeen) > touchEvery {
+	if now.Sub(lastSeen) > touchEvery || (clientIP != "" && clientIP != lastIP) {
+		if clientIP == "" {
+			clientIP = lastIP
+		}
 		s.ExpiresAt = now.Add(SessionTTL)
-		if _, err := st.db.ExecContext(ctx, `UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id = ?`, now, s.ExpiresAt, s.ID); err != nil {
+		if _, err := st.db.ExecContext(ctx, `UPDATE sessions SET last_seen_at = ?, expires_at = ?, client_ip = ? WHERE id = ?`,
+			now, s.ExpiresAt, clientIP, s.ID); err != nil {
 			return User{}, s, err
 		}
 	}

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -107,5 +108,24 @@ func TestTrustedProxies(t *testing.T) {
 	}
 	if _, err := Load(env("not-an-ip")); err == nil {
 		t.Fatal("bad value accepted")
+	}
+}
+
+func TestTrustedProxiesCloudflare(t *testing.T) {
+	env := map[string]string{EnvPrefix + "TRUSTED_PROXIES": "127.0.0.1, cloudflare"}
+	cfg, err := Load(func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.TrustedProxies) != 1+len(cloudflareRanges) {
+		t.Fatalf("proxies = %v", cfg.TrustedProxies)
+	}
+	edge := netip.MustParseAddr("104.16.1.1")
+	found := false
+	for _, p := range cfg.TrustedProxies {
+		found = found || p.Contains(edge)
+	}
+	if !found {
+		t.Fatal("a Cloudflare edge address isn't trusted")
 	}
 }

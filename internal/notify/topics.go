@@ -151,6 +151,9 @@ const (
 	autoSynced     = "auto.synced"
 	sportsStarting = "sports.starting"
 	sportsNoStream = "sports.no_stream"
+	// Published by the server (auth.new_device) and package activity.
+	newDevice        = "auth.new_device"
+	sharingSuspected = "security.sharing"
 	// SportsReminder is sports.EventReminder: a user's game reminder.
 	SportsReminder = "sports.reminder"
 )
@@ -199,5 +202,9 @@ func init() {
 		Topic{Key: events.LoginRateLimited, Label: "Sign-in blocked after repeated failures", Group: "Security", Default: true,
 			DedupKey: dataKey("client_ip")},
 		Topic{Key: events.UserCreated, Label: "User created", Group: "Security", Default: true},
+		Topic{Key: newDevice, Label: "Sign-in from a new device", Group: "Security", Default: true,
+			DedupKey: dataKey("user_id", "device")},
+		Topic{Key: sharingSuspected, Label: "Account streaming from several places at once (shared account?)", Group: "Security",
+			Default: true, DedupKey: dataKey("user_id")},
 	)
 }
