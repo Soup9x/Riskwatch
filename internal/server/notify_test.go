@@ -165,3 +165,40 @@ func TestMyNotificationsAndReminders(t *testing.T) {
 	}
 	call(t, viewer, "DELETE", "/api/v1/me/notifications/destinations/"+strconv.FormatInt(mine.ID, 10), "", 204, nil)
 }
+
+func TestPushKeyAndSubscriptions(t *testing.T) {
+	env := newEnv(t, "notify-test-key-notify-test-key")
+	_, viewer := env.viewer(t, "vic", 0)
+	var key PushKey
+	call(t, viewer, "GET", "/api/v1/notifications/push-key", "", 200, &key)
+	if len(key.PublicKey) != 87 {
+		t.Fatalf("public key = %q", key.PublicKey)
+	}
+	var again PushKey
+	call(t, env.asAdmin(), "GET", "/api/v1/notifications/push-key", "", 200, &again)
+	if again.PublicKey != key.PublicKey {
+		t.Fatal("push key differs between users")
+	}
+
+	// A viewer adds this phone as their own destination; the endpoint never comes back.
+	const p256dh = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"
+	body := `{"name":"iPhone","kind":"webpush","endpoint":"https://web.push.apple.com/QSECRET","p256dh":"` + p256dh + `","auth":"BTBZMqHH6r4Tts7J_aSIgg"}`
+	var d notify.Destination
+	call(t, viewer, "POST", "/api/v1/me/notifications/destinations", body, 201, &d)
+	if d.Kind != notify.KindWebPush || d.Target != "web.push.apple.com" || len(d.Topics) == 0 {
+		t.Fatalf("created = %+v", d)
+	}
+	if rec := send(viewer, "GET", "/api/v1/me/notifications/destinations", "", nil); strings.Contains(rec.Body.String(), "QSECRET") {
+		t.Fatalf("endpoint leaked: %s", rec.Body)
+	}
+	call(t, viewer, "POST", "/api/v1/me/notifications/destinations",
+		`{"name":"bad","kind":"webpush","endpoint":"https://web.push.apple.com/x","p256dh":"AAAA","auth":"BTBZMqHH6r4Tts7J_aSIgg"}`, 400, nil)
+
+	// Without a secret key there is no push.
+	bare := newEnv(t, "")
+	var none PushKey
+	call(t, bare.asAdmin(), "GET", "/api/v1/notifications/push-key", "", 200, &none)
+	if none.PublicKey != "" {
+		t.Fatalf("push key without a secret key: %q", none.PublicKey)
+	}
+}

@@ -1006,6 +1006,15 @@ export function useTestNotificationDestination(
   });
 }
 
+/** The server's Web Push key ("" when push is off). */
+export function usePushKey() {
+  return useQuery({
+    queryKey: ["push-key"],
+    queryFn: async () => unwrap(await api.GET("/notifications/push-key")),
+    staleTime: Infinity,
+  });
+}
+
 /** Shared destinations an admin opened to game reminders, which any user may choose. */
 export function useOfferedDestinations() {
   return useQuery({

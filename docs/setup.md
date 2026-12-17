@@ -61,6 +61,12 @@ If you prefer hand-made channels, **Channels → Sync rules** builds them from g
 
 Each URL carries your private token. *Revoke and regenerate* replaces all of them if one leaks. Riskwatch has no DVR and never asks to record.
 
+### Riskwatch on your iPhone or iPad
+
+Open Riskwatch in **Safari**, tap **Share** (the square with an arrow), then **Add to Home Screen**. Open it from its new icon: it runs full screen like an app, and games play in Safari's own player, with picture in picture, AirPlay and lock-screen controls. On Android, Chrome's menu has **Install app**.
+
+To get game reminders as notifications (iOS 16.4 or later), open the installed app, go to **Watch → My teams → Game reminders**, tap **Notify this device** and allow notifications. Admins can do the same on **Admin → Notifications** to get alerts on their phone. Push needs `RISKWATCH_SECRET_KEY` set and Riskwatch opened over **HTTPS** (your domain or tunnel). Away from home the phone has to reach that address; updates arrive with the server, nothing to reinstall.
+
 ### Cast to your TV
 
 Open a game in the player, then press **AirPlay** (Safari on iPhone, iPad or Mac, to an Apple TV or AirPlay TV) or **Cast** (Chrome on a computer or Android, to a Chromecast or Google TV). The TV fetches the game straight from Riskwatch, so it needs to reach the server:
@@ -77,11 +83,11 @@ Turn on two-factor sign-in under your name (bottom left) → Security, and keep 
 
 ## 9. Get notified
 
-**Admin → Notifications → Add destination**: a Discord webhook, an ntfy topic, Gotify, or any webhook. Tick the topics it gets (who started watching what, failovers, limits, sync failures, failed sign-ins, followed games starting and where to watch them, games nobody carries, event streams Riskwatch couldn't name) and press *Send test*.
+**Admin → Notifications → Add destination**: a Discord webhook, an ntfy topic, Gotify, or any webhook, or **Notify this device** for push notifications on the phone or browser you're using. Tick the topics it gets (who started watching what, failovers, limits, sync failures, failed sign-ins, followed games starting and where to watch them, games nobody carries, event streams Riskwatch couldn't name) and press *Send test*.
 
 ## 10. Follow your teams
 
-**Watch → My teams**: follow teams or whole series. They come first on **Live Events**, filter the schedule and calendar, and drive the "starting soon" alerts. Spoiler-free mode (on by default) hides scores until you ask. Under **Game reminders**, add your own Discord webhook or ntfy topic, then *Set up* to get a ping before your teams play (how early, teams or whole leagues, quiet hours). Admins can share a destination with everyone by ticking its *Game reminders* topic on **Admin → Notifications**; each user then chooses it in their reminder settings.
+**Watch → My teams**: follow teams or whole series. They come first on **Live Events**, filter the schedule and calendar, and drive the "starting soon" alerts. Spoiler-free mode (on by default) hides scores until you ask. Under **Game reminders**, tap *Notify this device* (in the iPhone or iPad home-screen app, or any browser), or add your own Discord webhook or ntfy topic, then *Set up* to get a ping before your teams play (how early, teams or whole leagues, quiet hours). Admins can share a destination with everyone by ticking its *Game reminders* topic on **Admin → Notifications**; each user then chooses it in their reminder settings.
 
 ## Running it behind a domain
 

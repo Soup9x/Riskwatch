@@ -26,6 +26,11 @@ type CastRequest struct {
 	// Held: the browser plays it now and stops when the TV takes over, so
 	// the cast may briefly hold one stream more than the user's limit.
 	Held bool `json:"held"`
+	// Client "phone" is the web app on an iPhone or iPad playing the HLS
+	// itself in Safari's own player (picture in picture, AirPlay, lock
+	// screen): the streaming log shows it as output "browser" with the
+	// device's User-Agent.
+	Client string `json:"client"`
 }
 
 // CastSession is a cast the TV can open.
@@ -157,6 +162,9 @@ func (s *server) handleCreateCast(w http.ResponseWriter, r *http.Request) {
 	}
 	viewer := stream.Viewer{UserID: u.ID, Username: u.Username, MaxStreams: maxStreams,
 		ClientIP: s.clientIP(r), UserAgent: "cast", Output: "cast", Preset: in.Preset}
+	if in.Client == "phone" {
+		viewer.UserAgent, viewer.Output = r.UserAgent(), "browser"
+	}
 	sess, err := s.cast.Create(u.ID, fmt.Sprintf("%s:%d", in.Kind, in.ID), func(ctx context.Context) (cast.Source, error) {
 		sub, err := s.streams.Open(ctx, key, viewer)
 		if err != nil {

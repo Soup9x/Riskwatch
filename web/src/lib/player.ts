@@ -101,3 +101,27 @@ export function codecName(codec: string | undefined): string {
   if (c === "opus") return "Opus";
   return codec;
 }
+
+/**
+ * prefersNativeHls: on iPhone and iPad a single player uses Safari's own HLS
+ * player (an HLS playlist from POST /cast with client "phone") instead of
+ * mpegts.js. Safari's player has picture in picture, AirPlay, lock-screen
+ * controls and keeps sound going when the app is in the background; iPhones
+ * before iOS 17.1 can't run mpegts.js at all. Multiview tiles (compact) stay
+ * on mpegts.js, which needs no extra connection per tile.
+ */
+export function prefersNativeHls(env: { ios: boolean; canPlayHls: boolean }, compact: boolean): boolean {
+  return env.ios && env.canPlayHls && !compact;
+}
+
+/** sameOriginPath keeps only the path of a cast URL, so the phone fetches
+ * it from the address it already uses (RISKWATCH_CAST_URL may name a LAN
+ * address that a phone away from home can't reach). */
+export function sameOriginPath(url: string): string {
+  try {
+    const u = new URL(url);
+    return u.pathname + u.search;
+  } catch {
+    return url;
+  }
+}

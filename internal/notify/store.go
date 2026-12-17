@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Soup9x/Riskwatch/internal/secrets"
+	"github.com/Soup9x/Riskwatch/internal/webpush"
 )
 
 // Kind is the type of destination.
@@ -24,11 +25,14 @@ const (
 	KindNtfy    Kind = "ntfy"
 	KindGotify  Kind = "gotify"
 	KindWebhook Kind = "webhook"
+	// KindWebPush is a browser or home-screen web app (iPhone, iPad,
+	// desktop) that subscribed with the Push API.
+	KindWebPush Kind = "webpush"
 )
 
 // Valid reports whether k is a known kind.
 func (k Kind) Valid() bool {
-	return k == KindDiscord || k == KindNtfy || k == KindGotify || k == KindWebhook
+	return k == KindDiscord || k == KindNtfy || k == KindGotify || k == KindWebhook || k == KindWebPush
 }
 
 // Limits and defaults.
@@ -75,14 +79,18 @@ type Destination struct {
 // Input creates or updates a destination. Nil fields are left unchanged on
 // update. URL, Server, Topic, Token and Secret are write-only.
 type Input struct {
-	Name          *string   `json:"name"`
-	Kind          *Kind     `json:"kind"`
-	Enabled       *bool     `json:"enabled"`
-	URL           *string   `json:"url"`
-	Server        *string   `json:"server"`
-	Topic         *string   `json:"topic"`
-	Token         *string   `json:"token"`
-	Secret        *string   `json:"secret"`
+	Name    *string `json:"name"`
+	Kind    *Kind   `json:"kind"`
+	Enabled *bool   `json:"enabled"`
+	URL     *string `json:"url"`
+	Server  *string `json:"server"`
+	Topic   *string `json:"topic"`
+	Token   *string `json:"token"`
+	Secret  *string `json:"secret"`
+	// Push subscription (webpush): the endpoint and the browser's keys.
+	Endpoint      *string   `json:"endpoint"`
+	P256dh        *string   `json:"p256dh"`
+	Auth          *string   `json:"auth"`
 	Topics        *[]string `json:"topics"`
 	DedupMinutes  *int      `json:"dedup_minutes"`
 	RatePerMinute *int      `json:"rate_per_minute"`
@@ -95,6 +103,14 @@ type config struct {
 	Topic  string `json:"topic,omitempty"`  // ntfy
 	Token  string `json:"token,omitempty"`  // ntfy (optional), gotify
 	Secret string `json:"secret,omitempty"` // webhook signing (optional)
+	// webpush subscription
+	Endpoint string `json:"endpoint,omitempty"`
+	P256dh   string `json:"p256dh,omitempty"`
+	Auth     string `json:"auth,omitempty"`
+}
+
+func (c config) subscription() webpush.Subscription {
+	return webpush.Subscription{Endpoint: c.Endpoint, P256dh: c.P256dh, Auth: c.Auth}
 }
 
 // target is the host shown in the UI.
@@ -102,6 +118,9 @@ func (c config) target(k Kind) string {
 	raw := c.URL
 	if k == KindNtfy || k == KindGotify {
 		raw = c.Server
+	}
+	if k == KindWebPush {
+		raw = c.Endpoint
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -132,6 +151,10 @@ func (c config) validate(k Kind) error {
 		}
 		if c.Token == "" {
 			return invalid("token (a Gotify application token) is required")
+		}
+	case KindWebPush:
+		if err := c.subscription().Validate(); err != nil {
+			return invalid("%s", err.Error())
 		}
 	}
 	return nil
@@ -384,6 +407,9 @@ func applyInput(d *Destination, c *config, in Input) error {
 	set(&c.Topic, in.Topic)
 	set(&c.Token, in.Token)
 	set(&c.Secret, in.Secret)
+	set(&c.Endpoint, in.Endpoint)
+	set(&c.P256dh, in.P256dh)
+	set(&c.Auth, in.Auth)
 	c.Server = strings.TrimRight(c.Server, "/")
 	if in.Topics != nil {
 		ts, err := normTopics(*in.Topics)
@@ -403,7 +429,7 @@ func applyInput(d *Destination, c *config, in Input) error {
 		return invalid("name is required (at most 100 characters)")
 	}
 	if !d.Kind.Valid() {
-		return invalid("kind must be discord, ntfy, gotify or webhook")
+		return invalid("kind must be discord, ntfy, gotify, webhook or webpush")
 	}
 	if d.Kind == KindNtfy && c.Server == "" {
 		c.Server = DefaultNtfyServer
@@ -419,6 +445,8 @@ func applyInput(d *Destination, c *config, in Input) error {
 		*c = config{Server: c.Server, Topic: c.Topic, Token: c.Token}
 	case KindGotify:
 		*c = config{Server: c.Server, Token: c.Token}
+	case KindWebPush:
+		*c = config{Endpoint: c.Endpoint, P256dh: c.P256dh, Auth: c.Auth}
 	}
 	if err := c.validate(d.Kind); err != nil {
 		return err
@@ -516,6 +544,15 @@ func (s *Store) Delete(ctx context.Context, id int64) error {
 	}
 	s.changed()
 	return nil
+}
+
+// disable turns a destination off (a push subscription that is gone).
+func (s *Store) disable(ctx context.Context, id int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE notification_destinations SET enabled = ?, updated_at = ? WHERE id = ?`, false, s.now().UTC(), id)
+	if err == nil {
+		s.changed()
+	}
+	return err
 }
 
 // recordResult stores the outcome of a delivery.

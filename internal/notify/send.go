@@ -19,6 +19,7 @@ import (
 
 	"github.com/Soup9x/Riskwatch/internal/events"
 	"github.com/Soup9x/Riskwatch/internal/fetch"
+	"github.com/Soup9x/Riskwatch/internal/webpush"
 )
 
 // Message is one notification, independent of where it goes.
@@ -120,12 +121,17 @@ type sendError struct {
 	msg   string
 	retry bool
 	after time.Duration
+	// gone: the push subscription no longer exists.
+	gone bool
 }
 
 func (e *sendError) Error() string { return e.msg }
 
 // send delivers m to d. Errors never contain the URL or token.
-func send(ctx context.Context, c *http.Client, d withConfig, m Message) error {
+func send(ctx context.Context, c *http.Client, push *webpush.VAPID, d withConfig, m Message) error {
+	if d.Kind == KindWebPush {
+		return sendPush(ctx, c, push, d, m)
+	}
 	var (
 		target  string
 		body    []byte
@@ -189,6 +195,65 @@ func send(ctx context.Context, c *http.Client, d withConfig, m Message) error {
 		return nil
 	}
 	e := &sendError{msg: fmt.Sprintf("destination answered HTTP %d %s", resp.StatusCode, http.StatusText(resp.StatusCode))}
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+		e.retry = true
+		e.after = retryAfter(resp.Header.Get("Retry-After"), snippet)
+	}
+	if detail := errorDetail(snippet); detail != "" && resp.StatusCode != http.StatusTooManyRequests {
+		e.msg += ": " + detail
+	}
+	return e
+}
+
+// pushPayload is what the service worker (web/public/sw.js) shows.
+type pushPayload struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	// URL is the page to open when the notification is tapped; the service
+	// worker only opens it on Riskwatch's own origin.
+	URL   string `json:"url,omitempty"`
+	Tag   string `json:"tag,omitempty"`
+	Level string `json:"level,omitempty"`
+}
+
+// sendPush delivers m to a browser through its push service. The endpoint is
+// a capability URL, so errors name only the push service's host.
+func sendPush(ctx context.Context, c *http.Client, push *webpush.VAPID, d withConfig, m Message) error {
+	if push == nil {
+		return &sendError{msg: "push notifications need RISKWATCH_SECRET_KEY"}
+	}
+	p := pushPayload{Title: m.Title, Body: truncate(m.Text, 600), URL: m.URL, Tag: m.Topic, Level: m.Level}
+	if p.Body == "" {
+		p.Body = truncate(plainText(m), 600)
+	}
+	body, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	// Reminders are worthless after the game starts; admin alerts keep a while.
+	o := webpush.Options{TTL: time.Hour, Urgency: "normal"}
+	if m.URL != "" || m.Level == "warn" || m.Level == "error" {
+		o.Urgency = "high"
+	}
+	req, err := push.Request(ctx, d.cfg.subscription(), body, o, time.Now())
+	if err != nil {
+		return &sendError{msg: "push subscription can't be used: " + err.Error()}
+	}
+	req.Header.Set("User-Agent", fetch.DefaultUserAgent)
+	host := req.URL.Host
+	resp, err := c.Do(req)
+	if err != nil {
+		return &sendError{msg: "push service " + host + " unreachable", retry: true}
+	}
+	defer func() { _ = resp.Body.Close() }()
+	snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return nil
+	}
+	if webpush.Gone(resp.StatusCode) {
+		return &sendError{msg: "this device turned notifications off (push service " + host + " says the subscription is gone)", gone: true}
+	}
+	e := &sendError{msg: fmt.Sprintf("push service %s answered HTTP %d %s", host, resp.StatusCode, http.StatusText(resp.StatusCode))}
 	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 		e.retry = true
 		e.after = retryAfter(resp.Header.Get("Retry-After"), snippet)
@@ -326,6 +391,12 @@ func webhookPayload(m Message) map[string]any {
 		"url":     m.URL,
 		"event":   m.Event,
 	}
+}
+
+// isGone reports whether err says a push subscription no longer exists.
+func isGone(err error) bool {
+	var se *sendError
+	return errors.As(err, &se) && se.gone
 }
 
 func isRetryable(err error) (bool, time.Duration) {

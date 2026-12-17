@@ -1365,6 +1365,23 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/NotificationOffered" }
+  /notifications/push-key:
+    get:
+      operationId: getPushKey
+      tags: [notifications]
+      summary: Key for turning on push notifications in this browser
+      description: >
+        Any role. The VAPID application server key to pass to
+        PushManager.subscribe; then add the subscription as a webpush
+        destination (your own, or a shared one as an admin). Empty when push
+        is off because RISKWATCH_SECRET_KEY isn't set. The key is derived from
+        the secret key, so it stays the same across restarts.
+      responses:
+        "200":
+          description: The key.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PushKey" }
   /me/notifications/destinations:
     get:
       operationId: listMyNotificationDestinations
@@ -4008,7 +4025,8 @@ components:
         max_sessions: { type: integer, minimum: 0, maximum: 64 }
     NotificationKind:
       type: string
-      enum: [discord, ntfy, gotify, webhook]
+      enum: [discord, ntfy, gotify, webhook, webpush]
+      description: "webpush: a browser or home-screen web app (iPhone, iPad, desktop) that subscribed with the Push API."
     NotificationTopic:
       type: object
       required: [key, label, group, default, personal]
@@ -4023,6 +4041,11 @@ components:
             About one user (game reminders). A shared destination with this
             topic is offered to users, and gets a user's notifications only
             when they choose it.
+    PushKey:
+      type: object
+      required: [public_key]
+      properties:
+        public_key: { type: string, description: "base64url uncompressed P-256 point, or empty when push is off." }
     NotificationOffered:
       type: object
       required: [id, name, kind]
@@ -4061,6 +4084,9 @@ components:
         topic: { type: string, description: "ntfy topic. Write-only." }
         token: { type: string, description: "ntfy access token (optional) or Gotify application token. Write-only." }
         secret: { type: string, description: "Generic webhook signing secret (optional): bodies are signed as X-Riskwatch-Signature: sha256=<hex HMAC>. Write-only." }
+        endpoint: { type: string, description: "webpush: the subscription's https endpoint (PushSubscription.endpoint). Write-only." }
+        p256dh: { type: string, description: "webpush: the browser's P-256 public key, base64url. Write-only." }
+        auth: { type: string, description: "webpush: the browser's 16-byte auth secret, base64url. Write-only." }
         topics: { type: array, items: { type: string }, description: Topic keys; defaults to the default topics. }
         dedup_minutes: { type: integer, minimum: 0, maximum: 1440, default: 10 }
         rate_per_minute: { type: integer, minimum: 1, maximum: 60, default: 10 }
@@ -4231,6 +4257,10 @@ components:
         id: { type: integer, format: int64 }
         preset: { type: string, description: "A transcoding preset (see /transcode); empty or original plays the stream as it is." }
         held: { type: boolean, description: "This browser plays it now and hands it over to the TV." }
+        client:
+          type: string
+          enum: ["", phone]
+          description: "phone: the web app on an iPhone or iPad plays the playlist itself in Safari's player (picture in picture, AirPlay, lock screen). The streaming log shows output browser with the device's User-Agent."
     CastSession:
       type: object
       required: [id, url, local]

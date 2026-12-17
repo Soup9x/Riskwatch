@@ -1013,6 +1013,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notifications/push-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Key for turning on push notifications in this browser
+         * @description Any role. The VAPID application server key to pass to PushManager.subscribe; then add the subscription as a webpush destination (your own, or a shared one as an admin). Empty when push is off because RISKWATCH_SECRET_KEY isn't set. The key is derived from the secret key, so it stays the same across restarts.
+         */
+        get: operations["getPushKey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/notifications/destinations": {
         parameters: {
             query?: never;
@@ -3291,8 +3311,11 @@ export interface components {
             default_preset?: string;
             max_sessions?: number;
         };
-        /** @enum {string} */
-        NotificationKind: "discord" | "ntfy" | "gotify" | "webhook";
+        /**
+         * @description webpush: a browser or home-screen web app (iPhone, iPad, desktop) that subscribed with the Push API.
+         * @enum {string}
+         */
+        NotificationKind: "discord" | "ntfy" | "gotify" | "webhook" | "webpush";
         NotificationTopic: {
             /** @example stream.started */
             key: string;
@@ -3303,6 +3326,10 @@ export interface components {
             default: boolean;
             /** @description About one user (game reminders). A shared destination with this topic is offered to users, and gets a user's notifications only when they choose it. */
             personal: boolean;
+        };
+        PushKey: {
+            /** @description base64url uncompressed P-256 point, or empty when push is off. */
+            public_key: string;
         };
         NotificationOffered: {
             /** Format: int64 */
@@ -3347,6 +3374,12 @@ export interface components {
             token?: string;
             /** @description Generic webhook signing secret (optional): bodies are signed as X-Riskwatch-Signature: sha256=<hex HMAC>. Write-only. */
             secret?: string;
+            /** @description webpush: the subscription's https endpoint (PushSubscription.endpoint). Write-only. */
+            endpoint?: string;
+            /** @description webpush: the browser's P-256 public key, base64url. Write-only. */
+            p256dh?: string;
+            /** @description webpush: the browser's 16-byte auth secret, base64url. Write-only. */
+            auth?: string;
             /** @description Topic keys; defaults to the default topics. */
             topics?: string[];
             /** @default 10 */
@@ -3541,6 +3574,11 @@ export interface components {
             preset?: string;
             /** @description This browser plays it now and hands it over to the TV. */
             held?: boolean;
+            /**
+             * @description phone: the web app on an iPhone or iPad plays the playlist itself in Safari's player (picture in picture, AirPlay, lock screen). The streaming log shows output browser with the device's User-Agent.
+             * @enum {string}
+             */
+            client?: "" | "phone";
         };
         CastSession: {
             /** Format: int64 */
@@ -5880,6 +5918,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotificationOffered"][];
+                };
+            };
+        };
+    };
+    getPushKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The key. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushKey"];
                 };
             };
         };

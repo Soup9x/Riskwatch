@@ -91,9 +91,27 @@ function savedOpen(): Record<string, boolean> {
   return { watch: true, channels: true };
 }
 
+/** useNotificationTaps opens the page a tapped push notification links to
+ * (sent by /sw.js) without reloading, so a playing stream keeps playing. */
+function useNotificationTaps() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    const onMessage = (e: MessageEvent) => {
+      const d = e.data as { type?: unknown; path?: unknown } | null;
+      if (d?.type === "riskwatch:navigate" && typeof d.path === "string" && d.path.startsWith("/") && !d.path.startsWith("//")) {
+        navigate(d.path);
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+  }, [navigate]);
+}
+
 export default function Layout() {
   const [menu, setMenu] = useState(false);
   const location = useLocation();
+  useNotificationTaps();
   // Close the phone menu after navigating. Comparing during render avoids an
   // effect that only mirrors state.
   const [path, setPath] = useState(location.pathname);
@@ -110,7 +128,10 @@ export default function Layout() {
           </aside>
           {menu && (
             <div className="fixed inset-0 z-[60] bg-black/70 lg:hidden" onMouseDown={() => setMenu(false)}>
-              <aside className="rw-pop h-full w-72 max-w-[85vw]" onMouseDown={(e) => e.stopPropagation()}>
+              <aside
+                className="rw-pop h-full w-72 max-w-[85vw] bg-sidebar pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]"
+                onMouseDown={(e) => e.stopPropagation()}
+              >
                 <Sidebar />
               </aside>
             </div>
