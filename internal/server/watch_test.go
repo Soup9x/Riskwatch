@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/Soup9x/Riskwatch/internal/activity"
 	"github.com/Soup9x/Riskwatch/internal/auth"
 	"github.com/Soup9x/Riskwatch/internal/stream"
 )
@@ -85,6 +87,18 @@ func TestWatchInBrowser(t *testing.T) {
 	if len(d.Streams) != 1 || len(d.Streams[0].Viewers) != 1 ||
 		d.Streams[0].Viewers[0].Output != "browser" || d.Streams[0].Viewers[0].Username != "kid" {
 		t.Fatalf("dashboard = %+v", d)
+	}
+	// It is in the streaming log too, as playing (written in the background).
+	var sessions []activity.Session
+	for range 100 {
+		call(t, admin, "GET", fmt.Sprintf("/api/v1/security/streams?user_id=%d", u.ID), "", 200, &sessions)
+		if len(sessions) > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(sessions) != 1 || !sessions[0].Live || sessions[0].Output != "browser" || sessions[0].Channel != "A" {
+		t.Fatalf("streaming log = %+v", sessions)
 	}
 
 	// The per-user stream limit applies to the browser player too.

@@ -73,6 +73,8 @@ Open a game in the player, then press **AirPlay** (Safari on iPhone, iPad or Mac
 
 **Admin → Users → Add user.** *Viewers* can watch, use the guide, search, follow teams and get their own app URLs; *admins* can change everything. Set how many streams each may watch at once.
 
+Turn on two-factor sign-in under your name (bottom left) → Security, and keep the recovery codes somewhere safe. Admin → Security can require it for every admin.
+
 ## 9. Get notified
 
 **Admin → Notifications → Add destination**: a Discord webhook, an ntfy topic, Gotify, or any webhook. Tick the topics it gets (who started watching what, failovers, limits, sync failures, failed sign-ins, followed games starting and where to watch them, games nobody carries, event streams Riskwatch couldn't name) and press *Send test*.
@@ -83,7 +85,7 @@ Open a game in the player, then press **AirPlay** (Safari on iPhone, iPad or Mac
 
 ## Running it behind a domain
 
-Put Riskwatch behind a reverse proxy or tunnel (Caddy, nginx, Cloudflare Tunnel) and set `RISKWATCH_BASE_URL=https://tv.example.com` so app URLs use it. Keep `RISKWATCH_TRUSTED_PROXIES` limited to that proxy. With Cloudflare Access, apps such as Plex can't sign in through it: add a bypass rule for `/o/*`, `/live/*`, `/cast/*`, `/player_api.php`, `/get.php` and `/xmltv.php` (they carry their own token), or point apps at the LAN address.
+Put Riskwatch behind a reverse proxy or tunnel (Caddy, nginx, Cloudflare Tunnel) and set `RISKWATCH_BASE_URL=https://tv.example.com` so app URLs use it. Keep `RISKWATCH_TRUSTED_PROXIES` limited to that proxy. A Cloudflare Tunnel (cloudflared on the same machine or network) is covered by the default. If instead Cloudflare proxies to this server's public address, add `cloudflare` to the list (`RISKWATCH_TRUSTED_PROXIES=127.0.0.0/8,::1/128,cloudflare`), or every visitor's address looks like Cloudflare's and sign-in blocks hit everyone at once. Admin → Security shows the current list. With Cloudflare Access, apps such as Plex can't sign in through it: add a bypass rule for `/o/*`, `/live/*`, `/cast/*`, `/player_api.php`, `/get.php` and `/xmltv.php` (they carry their own token), or point apps at the LAN address.
 
 ## Updating and backups
 

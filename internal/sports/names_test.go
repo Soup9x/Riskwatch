@@ -138,6 +138,20 @@ func TestParseName(t *testing.T) {
 		{"a weekday in a title is not a date", "Monday Night Football", ParsedName{Title: "Monday Night Football"}},
 		{"colon inside a title is not a slot", "Cup: Sample Sports 2",
 			ParsedName{Title: "Cup: Sample Sports 2"}},
+		{"country, slot and a day with a clock after a bar", "USA | NBA 01ⓧ: Sample Wizards at Other Celtics | Sat 5th Dec 7:00PM ET",
+			ParsedName{Series: "NBA", Title: "Sample Wizards at Other Celtics", Home: "Other Celtics", Away: "Sample Wizards",
+				Start: at("2026-12-06T00:00:00Z")}},
+		{"month first, weekday spelled out", "USA | NHL 07: Sample Kings vs Other Wings | Saturday Dec 5 9:30 PM ET",
+			ParsedName{Series: "NHL", Title: "Sample Kings vs Other Wings", Home: "Sample Kings", Away: "Other Wings",
+				Start: at("2026-12-06T02:30:00Z")}},
+		{"slate in a country-prefixed slot", "USA | NBA 15ⓧ: No Scheduled Event",
+			ParsedName{Series: "NBA", Title: "No Scheduled Event"}},
+		{"one-digit slot of a series", "NBA 5: No Games Scheduled",
+			ParsedName{Series: "NBA", Title: "No Games Scheduled"}},
+		{"one-digit slot, teams without vs", "NBA 2: worriers timberwolfs",
+			ParsedName{Series: "NBA", Title: "worriers timberwolfs"}},
+		{"one-digit number of a channel name", "Sample Sports 1: Golf",
+			ParsedName{Title: "Sample Sports 1: Golf"}},
 		{"mojibake", "Formula 1: SÃ£o Paulo: Race (2026 11 08 12:00:00)",
 			ParsedName{Series: "F1", Motorsport: true, Title: "Formula 1: São Paulo: Race", Meeting: "São Paulo Grand Prix",
 				Session: SessionRace, Start: at("2026-11-08T17:00:00Z")}},
@@ -149,10 +163,29 @@ func TestParseName(t *testing.T) {
 				t.Errorf("Start = %v, want %v", got.Start, tt.want.Start)
 			}
 			got.Start, tt.want.Start = nil, nil
+			got.Slotted = false // TestSlotted
 			if got != tt.want {
 				t.Errorf("ParseName(%q)\n got %+v\nwant %+v", tt.in, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestSlotted(t *testing.T) {
+	ref := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	for in, want := range map[string]bool{
+		"USA | NBA 01ⓧ: Sample Wizards at Other Celtics | Sat 5th Dec 7:00PM ET": true,
+		"NBA 2: worriers timberwolfs":         true,
+		"NHL 16: Sharks @ Kings [Kings Feed]": true,
+		"UEFA CL 01: Reds Vs Blues":           true,
+		"Sample Sports 1: Golf":               false,
+		"(F1TV 13) | 0001 Sample GP F1 Race":  false, // motorsport
+		"NBA 01 | Reds vs Blues 7:00 PM ET":   false, // the slot is a prefix, not read as one
+		"US: Sports Network 2 HD":             false,
+	} {
+		if got := ParseName(in, nil, ref).Slotted; got != want {
+			t.Errorf("Slotted(%q) = %v, want %v", in, got, want)
+		}
 	}
 }
 

@@ -11,13 +11,42 @@ import {
   useUpdateMySports,
 } from "../api/queries";
 import { Badge, Button, Card, Checkbox, CopyField, Empty, ErrorText, Field, Input, PageHeader } from "../components/ui";
+import { DevicesCard, SessionsCard, SignInLog, StreamLog, TwoFactorCard } from "../components/security";
 import { relativeTime } from "../lib/time";
 import { useUser } from "../lib/user";
 
-export default function AccountPage() {
+type Tab = "profile" | "security" | "activity";
+
+const TABS: { tab: Tab; to: string; label: string }[] = [
+  { tab: "profile", to: "/account", label: "Profile and apps" },
+  { tab: "security", to: "/account/security", label: "Security" },
+  { tab: "activity", to: "/account/activity", label: "Activity" },
+];
+
+/** AccountTabs switches between the account pages (shared with the user menu). */
+function AccountTabs({ tab }: { tab: Tab }) {
+  return (
+    <nav className="mb-5 flex flex-wrap gap-1 border-b border-border" aria-label="Account">
+      {TABS.map((t) => (
+        <Link
+          key={t.tab}
+          to={t.to}
+          aria-current={t.tab === tab ? "page" : undefined}
+          className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
+            t.tab === tab ? "border-accent-fg text-strong" : "border-transparent text-muted hover:text-fg"
+          }`}
+        >
+          {t.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+export default function AccountPage({ tab = "profile" }: { tab?: Tab }) {
   const user = useUser();
   return (
-    <section className="flex max-w-3xl flex-col gap-4">
+    <section className={`flex flex-col gap-4 ${tab === "activity" ? "max-w-6xl" : "max-w-3xl"}`}>
       <PageHeader
         title="Your account"
         subtitle={
@@ -27,10 +56,28 @@ export default function AccountPage() {
           </>
         }
       />
-      <SportsCard />
-      <OutputsCard />
-      <APIKeysCard />
-      <PasswordCard />
+      <AccountTabs tab={tab} />
+      {tab === "profile" && (
+        <>
+          <SportsCard />
+          <OutputsCard />
+          <APIKeysCard />
+        </>
+      )}
+      {tab === "security" && (
+        <>
+          <TwoFactorCard />
+          <PasswordCard />
+          <SessionsCard who="me" />
+        </>
+      )}
+      {tab === "activity" && (
+        <>
+          <DevicesCard who="me" />
+          <StreamLog who="me" />
+          <SignInLog who="me" />
+        </>
+      )}
     </section>
   );
 }

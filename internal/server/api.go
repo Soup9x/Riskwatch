@@ -105,6 +105,16 @@ func (s *server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 		writeError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, auth.ErrConflict):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
+	case errors.Is(err, auth.ErrWrongPassword):
+		writeError(w, http.StatusBadRequest, "wrong_password", err.Error())
+	case errors.Is(err, auth.ErrInvalidCode):
+		writeError(w, http.StatusBadRequest, "invalid_code", err.Error())
+	case errors.Is(err, auth.ErrNoSetup), errors.Is(err, auth.ErrTwoFactorOn), errors.Is(err, auth.ErrTwoFactorOff):
+		writeError(w, http.StatusConflict, "two_factor_state", err.Error())
+	case errors.Is(err, auth.ErrNoSecretKey):
+		writeError(w, http.StatusConflict, "secret_key_missing", err.Error())
+	case errors.Is(err, auth.ErrChallengeGone):
+		writeError(w, http.StatusUnauthorized, "challenge_expired", err.Error())
 	case errors.Is(err, auth.ErrUnauthorized):
 		writeError(w, http.StatusUnauthorized, "unauthorized", "sign in to continue")
 	case errors.Is(err, providers.ErrNotFound), errors.Is(err, channels.ErrNotFound), errors.Is(err, epg.ErrNotFound):

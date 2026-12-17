@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Soup9x/Riskwatch/internal/activity"
 	"github.com/Soup9x/Riskwatch/internal/auth"
 	"github.com/Soup9x/Riskwatch/internal/auto"
 	"github.com/Soup9x/Riskwatch/internal/channels"
@@ -37,6 +38,7 @@ type testEnv struct {
 	health   *health.Store
 	bus      *events.Bus
 	sports   *sports.Service
+	activity *activity.Store
 	admin    auth.User
 	adminKey string
 }
@@ -76,11 +78,14 @@ func buildEnv(t *testing.T, key string, mod func(*Options), withAdmin bool) *tes
 	t.Cleanup(guide.Close)
 	users := auth.NewStore(conn, nil)
 	users.Iterations = 1000
+	users.Box = box
 	bus := events.New(100, nil)
+	streamLog := activity.New(activity.Options{DB: conn, Events: bus, Auth: users})
+	t.Cleanup(streamLog.Close)
 	hs := health.NewStore(conn, nil, nil)
 	chans.Health = hs
 	mgr := stream.NewManager(stream.Options{Resolver: StreamResolver(provs.Store, hs), Events: bus, Linger: 20 * time.Millisecond,
-		StartTimeout: 3 * time.Second, Health: hs})
+		StartTimeout: 3 * time.Second, Health: hs, Sessions: streamLog})
 	t.Cleanup(mgr.Close)
 	alerts := notify.New(notify.Options{DB: conn, Box: box, Logger: quietLogger(), RetryDelay: time.Millisecond})
 	t.Cleanup(alerts.Close)
@@ -99,11 +104,11 @@ func buildEnv(t *testing.T, key string, mod func(*Options), withAdmin bool) *tes
 	autoSvc := auto.NewService(auto.Options{DB: conn, Events: bus, Guide: guide.Store})
 	chans.SkipStreams = autoSvc.ClaimedStreams
 	opts := Options{Logger: quietLogger(), DB: conn, Providers: provs, Channels: chans, EPG: guide, Auth: users,
-		Streams: mgr, Health: hs, Events: bus, Notify: alerts, Transcode: tc, Sports: sportsSvc, Auto: autoSvc}
+		Streams: mgr, Health: hs, Activity: streamLog, Events: bus, Notify: alerts, Transcode: tc, Sports: sportsSvc, Auto: autoSvc}
 	if mod != nil {
 		mod(&opts)
 	}
-	env := &testEnv{h: New(opts), auth: users, streams: mgr, health: hs, bus: bus, sports: sportsSvc}
+	env := &testEnv{h: New(opts), auth: users, streams: mgr, health: hs, bus: bus, sports: sportsSvc, activity: streamLog}
 	if withAdmin {
 		name, pass, role := "admin", "correct horse", auth.RoleAdmin
 		env.admin, err = users.CreateUser(ctx, auth.UserInput{Username: &name, Password: &pass, Role: &role})

@@ -2,12 +2,14 @@ import { useState, type FormEvent } from "react";
 import { useDeleteUser, useRotateUserOutputs, useSaveUser, useUsers } from "../api/queries";
 import type { Role, User } from "../api/types";
 import { Badge, Button, Card, Checkbox, Modal, Empty, ErrorText, Field, Input, PageHeader, Select } from "../components/ui";
+import { DevicesCard, SessionsCard, SignInLog, StreamLog, TwoFactorAdmin } from "../components/security";
 import { relativeTime } from "../lib/time";
 import { useUser } from "../lib/user";
 
 export default function UsersPage() {
   const users = useUsers();
   const [edit, setEdit] = useState<User | "new" | null>(null);
+  const [activity, setActivity] = useState<User | null>(null);
   return (
     <section>
       <PageHeader
@@ -28,6 +30,7 @@ export default function UsersPage() {
               <th className="pb-2 font-medium">Username</th>
               <th className="pb-2 font-medium">Role</th>
               <th className="pb-2 font-medium">Streams</th>
+              <th className="pb-2 font-medium">Two-factor</th>
               <th className="pb-2 font-medium">Last sign-in</th>
               <th />
             </tr>
@@ -42,8 +45,12 @@ export default function UsersPage() {
                   <Badge tone={u.role === "admin" ? "ok" : "muted"}>{u.role}</Badge>
                 </td>
                 <td className="py-2 tabular-nums text-muted">{u.max_streams || "unlimited"}</td>
+                <td className="py-2">{u.two_factor ? <Badge tone="ok">on</Badge> : <span className="text-xs text-muted">off</span>}</td>
                 <td className="py-2 text-muted">{relativeTime(u.last_login_at)}</td>
                 <td className="py-2 text-right">
+                  <Button variant="ghost" onClick={() => setActivity(u)}>
+                    Security and activity
+                  </Button>
                   <Button variant="ghost" onClick={() => setEdit(u)}>
                     Edit
                   </Button>
@@ -54,6 +61,7 @@ export default function UsersPage() {
         </table>
       </Card>
       {edit && <UserDrawer user={edit === "new" ? null : edit} onClose={() => setEdit(null)} />}
+      {activity && <UserActivity user={activity} onClose={() => setActivity(null)} />}
     </section>
   );
 }
@@ -127,6 +135,22 @@ function UserDrawer({ user, onClose }: { user: User | null; onClose: () => void 
           )}
         </div>
       </form>
+    </Modal>
+  );
+}
+
+/** UserActivity is an admin's view of one account: 2FA, signed-in
+ * devices, where they stream from, what they watched and their sign-ins. */
+function UserActivity({ user, onClose }: { user: User; onClose: () => void }) {
+  return (
+    <Modal title={`${user.username}: security and activity`} onClose={onClose} wide>
+      <div className="flex flex-col gap-4">
+        <TwoFactorAdmin id={user.id} username={user.username} />
+        <DevicesCard who={user.id} />
+        <SessionsCard who={user.id} />
+        <StreamLog who={user.id} />
+        <SignInLog who={user.id} />
+      </div>
     </Modal>
   );
 }
