@@ -145,7 +145,7 @@ fun PlayerScreen(api: Api, option: WatchOption, keepScreenOn: (Boolean) -> Unit,
             .focusable(),
     ) {
         AndroidView(
-            factory = { ctx -> PlayerView(ctx).apply { useController = false; this.player = player; keepScreenOn = true } },
+            factory = { ctx -> PlayerView(ctx).apply { useController = false; this.player = player; this.keepScreenOn = true } },
             modifier = Modifier.fillMaxSize(),
         )
         if (message.isNotEmpty()) {
