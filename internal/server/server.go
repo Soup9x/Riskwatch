@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/Soup9x/Riskwatch/internal/activity"
 	"github.com/Soup9x/Riskwatch/internal/auth"
 	"github.com/Soup9x/Riskwatch/internal/auto"
 	"github.com/Soup9x/Riskwatch/internal/cast"
@@ -53,6 +54,9 @@ type Options struct {
 	// Health holds stream reliability scores. Nil makes /stream-health
 	// answer 503.
 	Health *health.Store
+	// Activity keeps the streaming log and spots shared accounts. Nil makes
+	// the streaming log answer 503.
+	Activity *activity.Store
 	// Events receives sign-in and user events and feeds the dashboard.
 	Events *events.Bus
 	// Notify sends admin notifications (M7). Nil makes its routes answer 503.
@@ -87,6 +91,7 @@ type server struct {
 	auth           *auth.Store
 	streams        *stream.Manager
 	health         *health.Store
+	activity       *activity.Store
 	events         *events.Bus
 	notify         *notify.Service
 	ffmpeg         transcode.Info
@@ -119,7 +124,7 @@ func New(opts Options) http.Handler {
 		now = time.Now
 	}
 	s := &server{log: opts.Logger, db: opts.DB, providers: opts.Providers, channels: opts.Channels, epg: opts.EPG,
-		auth: opts.Auth, streams: opts.Streams, health: opts.Health, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, auto: opts.Auto, updater: opts.Updater, baseURL: opts.BaseURL, castURL: opts.CastURL, trustedProxies: opts.TrustedProxies,
+		auth: opts.Auth, streams: opts.Streams, health: opts.Health, activity: opts.Activity, events: opts.Events, notify: opts.Notify, ffmpeg: opts.FFmpeg, transcode: opts.Transcode, sports: opts.Sports, auto: opts.Auto, updater: opts.Updater, baseURL: opts.BaseURL, castURL: opts.CastURL, trustedProxies: opts.TrustedProxies,
 		started: now(), now: now}
 	s.loginLimit, s.tokenLimit = newLimiters(now)
 	s.logos = opts.Logos
@@ -164,6 +169,7 @@ func (s *server) routesV1(r chi.Router) {
 		r.Get("/auth/status", s.handleAuthStatus)
 		r.Post("/auth/login", s.requireAuthStore(s.handleLogin))
 		r.Post("/auth/setup", s.requireAuthStore(s.handleSetup))
+		r.Post("/auth/login/2fa", s.requireAuthStore(s.handleLoginTwoFactor))
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.authenticate)
@@ -176,6 +182,7 @@ func (s *server) routesV1(r chi.Router) {
 			r.Put("/me/password", s.handleChangePassword)
 			r.With(adminWrites, s.requireTranscode).Get("/transcode", s.handleGetTranscode)
 			r.With(adminWrites, s.requireTranscode).Patch("/transcode", s.handleUpdateTranscode)
+			s.routesMySecurity(r)
 			r.Get("/me/outputs", s.handleMyOutputs)
 			r.Post("/me/outputs/rotate", s.handleRotateMyOutputs)
 			r.Get("/me/api-keys", s.handleListAPIKeys)
@@ -194,6 +201,7 @@ func (s *server) routesV1(r chi.Router) {
 				r.Patch("/users/{id}", s.handleUpdateUser)
 				r.Delete("/users/{id}", s.handleDeleteUser)
 				r.Post("/users/{id}/outputs/rotate", s.handleRotateUserOutputs)
+				s.routesSecurity(r)
 				r.Get("/dashboard", s.handleDashboard)
 				r.Delete("/dashboard/viewers/{id}", s.handleKickViewer)
 				r.With(s.requireNotify).Group(s.routesNotify)

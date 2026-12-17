@@ -88,22 +88,22 @@ func TestSessionsExpireAndSlide(t *testing.T) {
 		t.Fatal(err)
 	}
 	now = now.Add(SessionTTL - time.Hour)
-	if _, _, err := st.SessionUser(ctx, token); err != nil {
+	if _, _, err := st.SessionUser(ctx, token, ""); err != nil {
 		t.Fatalf("before expiry: %v", err)
 	}
 	// Use slid the expiry forward.
 	now = now.Add(2 * time.Hour)
-	if _, _, err := st.SessionUser(ctx, token); err != nil {
+	if _, _, err := st.SessionUser(ctx, token, ""); err != nil {
 		t.Fatalf("after slide: %v", err)
 	}
 	now = now.Add(SessionTTL + time.Minute)
-	if _, _, err := st.SessionUser(ctx, token); !errors.Is(err, ErrUnauthorized) {
+	if _, _, err := st.SessionUser(ctx, token, ""); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("expired session err = %v", err)
 	}
 	if err := st.PurgeExpired(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := st.SessionUser(ctx, "nope"); !errors.Is(err, ErrUnauthorized) {
+	if _, _, err := st.SessionUser(ctx, "nope", ""); !errors.Is(err, ErrUnauthorized) {
 		t.Fatal("unknown token accepted")
 	}
 }

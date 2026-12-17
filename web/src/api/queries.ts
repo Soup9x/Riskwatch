@@ -745,11 +745,24 @@ function useResetAll() {
   return () => void qc.resetQueries();
 }
 
+/** useLogin signs in. When the account has two-factor sign-in the result
+ * is a challenge (nothing is reset yet); otherwise it is the user. */
 export function useLogin() {
   const reset = useResetAll();
   return useMutation({
     mutationFn: async (body: { username: string; password: string }) =>
       unwrap(await api.POST("/auth/login", { body })),
+    onSuccess: (data) => {
+      if (!("two_factor_required" in data)) reset();
+    },
+  });
+}
+
+export function useLoginTwoFactor() {
+  const reset = useResetAll();
+  return useMutation({
+    mutationFn: async (body: { challenge: string; code: string }) =>
+      unwrap(await api.POST("/auth/login/2fa", { body })),
     onSuccess: reset,
   });
 }
@@ -1455,4 +1468,205 @@ export async function createCast(body: CastRequest): Promise<CastSession> {
 export async function stopCast(id: number): Promise<void> {
   const res = await api.DELETE("/cast/{id}", { params: { path: { id } } });
   if (!res.response.ok && res.response.status !== 404) unwrap(res);
+}
+
+// ---- Account security and activity ----
+
+/** Security queries of one account: "me", or a user id for admins. */
+type Who = "me" | number;
+
+export function useSecurityStatus(who: Who = "me") {
+  return useQuery({
+    queryKey: ["security", who, "status"],
+    queryFn: async () =>
+      who === "me"
+        ? unwrap(await api.GET("/me/security"))
+        : unwrap(await api.GET("/users/{id}/security", { params: { path: { id: who } } })),
+  });
+}
+
+function useInvalidateSecurity() {
+  const qc = useQueryClient();
+  return () => {
+    void qc.invalidateQueries({ queryKey: ["security"] });
+    void qc.invalidateQueries({ queryKey: ["auth-status"] });
+    void qc.invalidateQueries({ queryKey: ["users"] });
+  };
+}
+
+export function useBeginTwoFactor() {
+  return useMutation({
+    mutationFn: async (password: string) =>
+      unwrap(await api.POST("/me/2fa/setup", { body: { password } })),
+  });
+}
+
+export function useEnableTwoFactor() {
+  const done = useInvalidateSecurity();
+  return useMutation({
+    mutationFn: async (code: string) =>
+      unwrap(await api.POST("/me/2fa/enable", { body: { code } })),
+    onSuccess: done,
+  });
+}
+
+export function useDisableTwoFactor() {
+  const done = useInvalidateSecurity();
+  return useMutation({
+    mutationFn: async (password: string) =>
+      unwrap(await api.POST("/me/2fa/disable", { body: { password } })),
+    onSuccess: done,
+  });
+}
+
+export function useRenewRecoveryCodes() {
+  const done = useInvalidateSecurity();
+  return useMutation({
+    mutationFn: async (password: string) =>
+      unwrap(await api.POST("/me/2fa/recovery-codes", { body: { password } })),
+    onSuccess: done,
+  });
+}
+
+export function useResetUserTwoFactor() {
+  const done = useInvalidateSecurity();
+  return useMutation({
+    mutationFn: async (id: number) =>
+      unwrap(await api.DELETE("/users/{id}/2fa", { params: { path: { id } } })),
+    onSuccess: done,
+  });
+}
+
+export function useSessions(who: Who = "me") {
+  return useQuery({
+    queryKey: ["security", who, "sessions"],
+    queryFn: async () =>
+      who === "me"
+        ? unwrap(await api.GET("/me/sessions"))
+        : unwrap(await api.GET("/users/{id}/sessions", { params: { path: { id: who } } })),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useDeleteMySession() {
+  const done = useInvalidateSecurity();
+  return useMutation({
+    mutationFn: async (id: number) =>
+      unwrap(await api.DELETE("/me/sessions/{id}", { params: { path: { id } } })),
+    onSuccess: done,
+  });
+}
+
+/** useRevokeSessions signs out your other devices, or (admins) every
+ * device of a user. */
+export function useRevokeSessions() {
+  const done = useInvalidateSecurity();
+  return useMutation({
+    mutationFn: async (who: Who) =>
+      who === "me"
+        ? unwrap(await api.POST("/me/sessions/revoke-others"))
+        : unwrap(await api.DELETE("/users/{id}/sessions", { params: { path: { id: who } } })),
+    onSuccess: done,
+  });
+}
+
+export type LogFilter = { userId?: number; ip?: string; action?: string; failed?: boolean };
+
+/** useSecurityLog pages through the sign-in log (newest first). */
+export function useSecurityLog(who: Who | "all", filter: LogFilter = {}, limit = 50) {
+  return useInfiniteList(["security", who, "log", filter, limit], async (before) => {
+    const query = { before, limit, action: filter.action || undefined, failed: filter.failed || undefined };
+    if (who === "me") return unwrap(await api.GET("/me/activity/sign-ins", { params: { query } }));
+    const user_id = who === "all" ? filter.userId : who;
+    return unwrap(await api.GET("/security/log", { params: { query: { ...query, user_id, ip: filter.ip || undefined } } }));
+  }, undefined, limit);
+}
+
+/** useStreamLog pages through the streaming log (newest first). */
+export function useStreamLog(who: Who | "all", userId?: number, limit = 50) {
+  return useInfiniteList(
+    ["security", who, "streams", userId ?? 0, limit],
+    async (before) => {
+      if (who === "me") return unwrap(await api.GET("/me/activity/streams", { params: { query: { before, limit } } }));
+      const user_id = who === "all" ? userId : who;
+      return unwrap(await api.GET("/security/streams", { params: { query: { before, limit, user_id } } }));
+    },
+    30_000,
+    limit,
+  );
+}
+
+/** useInfiniteList keeps pages of an id-ordered list and loads older ones
+ * with more(). */
+function useInfiniteList<T extends { id: number }>(
+  key: unknown[],
+  fetchPage: (before?: number) => Promise<T[]>,
+  refetch?: number,
+  limit = 50,
+) {
+  const [pages, setPages] = useState(1);
+  const q = useQuery({
+    queryKey: [...key, pages],
+    queryFn: async () => {
+      const out: T[] = [];
+      let before: number | undefined;
+      for (let i = 0; i < pages; i++) {
+        const page = await fetchPage(before);
+        out.push(...page);
+        const last = page.at(-1);
+        if (!last) break;
+        before = last.id;
+      }
+      return out;
+    },
+    placeholderData: keepPreviousData,
+    refetchInterval: refetch,
+  });
+  // A full last page means there may be more.
+  const hasMore = (q.data?.length ?? 0) >= pages * limit;
+  return { ...q, more: () => setPages((p) => p + 1), hasMore };
+}
+
+export function useDevices(who: Who = "me", days = 30) {
+  return useQuery({
+    queryKey: ["security", who, "devices", days],
+    queryFn: async () =>
+      who === "me"
+        ? unwrap(await api.GET("/me/devices", { params: { query: { days } } }))
+        : unwrap(await api.GET("/users/{id}/devices", { params: { path: { id: who }, query: { days } } })),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useBlocks() {
+  return useQuery({
+    queryKey: ["security", "all", "blocks"],
+    queryFn: async () => unwrap(await api.GET("/security/blocks")),
+    refetchInterval: 30_000,
+  });
+}
+
+export function useUnblock() {
+  const done = useInvalidateSecurity();
+  return useMutation({
+    mutationFn: async (ip: string) =>
+      unwrap(await api.DELETE("/security/blocks/{ip}", { params: { path: { ip } } })),
+    onSuccess: done,
+  });
+}
+
+export function useSecuritySettings() {
+  return useQuery({
+    queryKey: ["security", "all", "settings"],
+    queryFn: async () => unwrap(await api.GET("/security/settings")),
+  });
+}
+
+export function useUpdateSecuritySettings() {
+  const done = useInvalidateSecurity();
+  return useMutation({
+    mutationFn: async (body: { require_admin_2fa?: boolean }) =>
+      unwrap(await api.PATCH("/security/settings", { body })),
+    onSuccess: done,
+  });
 }
