@@ -37,6 +37,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/stream"
 	"github.com/Soup9x/Riskwatch/internal/transcode"
 	"github.com/Soup9x/Riskwatch/internal/updater"
+	"github.com/Soup9x/Riskwatch/internal/verify"
 	"github.com/Soup9x/Riskwatch/internal/version"
 	"github.com/Soup9x/Riskwatch/web"
 )
@@ -222,6 +223,14 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	streams := stream.NewManager(stream.Options{Resolver: server.StreamResolver(provs.Store, healthStore), Events: bus, Logger: log,
 		FFmpeg: ffmpeg, MaxTranscodes: tcSettings.MaxSessions, Health: healthStore, Sessions: streamLog})
 	defer streams.Close()
+	// Wrong-game detection: caption checks of event channels' streams.
+	checks, err := verify.NewStore(ctx, conn, nil)
+	if err != nil {
+		return err
+	}
+	chans.Checks = checks
+	checker := verify.New(verify.Options{DB: conn, Store: checks, Prober: streams, Rosters: sportsSvc, Events: bus, Logger: log})
+	defer checker.Close()
 
 	runner := jobs.New(log)
 	if err := runner.Add(jobs.Job{Name: "providers.refresh", Interval: time.Minute, RunOnStart: true, Run: provs.RefreshDue}); err != nil {
@@ -245,6 +254,9 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		return err
 	}
 	// Stream health is written once a minute, whatever the number of viewers.
+	if err := runner.Add(jobs.Job{Name: "streams.verify", Interval: 2 * time.Minute, Run: checker.Tick}); err != nil {
+		return err
+	}
 	if err := runner.Add(jobs.Job{Name: "stream.health", Interval: time.Minute, Run: healthStore.Flush}); err != nil {
 		return err
 	}
@@ -268,7 +280,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		Addr: cfg.Addr(),
 		Handler: server.New(server.Options{Logger: log, DB: conn, UI: web.Dist(), Providers: provs, Channels: chans, EPG: guide,
 			Auth: users, Streams: streams, Events: bus, Notify: alerts, Sports: sportsSvc, Auto: autoSvc,
-			Health: healthStore, Activity: streamLog, FFmpeg: ffmpeg, Transcode: tcSettings, Updater: updates, BaseURL: cfg.BaseURL, CastURL: cfg.CastURL, TrustedProxies: cfg.TrustedProxies}),
+			Health: healthStore, Checks: checks, Checker: checker, Activity: streamLog, FFmpeg: ffmpeg, Transcode: tcSettings, Updater: updates, BaseURL: cfg.BaseURL, CastURL: cfg.CastURL, TrustedProxies: cfg.TrustedProxies}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		// No WriteTimeout: stream responses are long-lived by design.

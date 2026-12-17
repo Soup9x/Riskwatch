@@ -336,6 +336,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/stream-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Wrong-game checks of event channels' streams
+         * @description While a game is on, each stream of its automatic event channel is checked about every 20 minutes: a short sample of its closed captions (CEA-608/708) is read, and the team, city and player names heard are compared with the game the stream is labelled with and with every other game on around then. A stream that names another game and not its own is "wrong": failover tries it last until a recheck passes. Streams without captions stay "unknown", never "wrong". Checks read a stream someone is already watching for free, and otherwise open one only on a free provider connection (open_streams), giving it up as soon as a viewer needs it. Wrong ones come first, newest first.
+         */
+        get: operations["listStreamChecks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stream-checks/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Wrong-game detection settings */
+        get: operations["getStreamCheckSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change wrong-game detection settings */
+        patch: operations["updateStreamCheckSettings"];
+        trace?: never;
+    };
+    "/stream-checks/{id}/recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check a stream now (in the background)
+         * @description id is a stream id. The check runs in the background (up to 90 s); the stream is listed in running meanwhile. It needs a stream of an event channel whose game is on (409 not_checkable otherwise).
+         */
+        post: operations["recheckStream"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stream-checks/{id}/ignored": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Dismiss (or restore) a stream's wrong verdict
+         * @description A dismissed stream is no longer demoted or listed as wrong for this game, even after rechecks; it applies again once the stream is labelled with another game.
+         */
+        put: operations["setStreamCheckIgnored"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/search": {
         parameters: {
             query?: never;
@@ -2505,6 +2587,10 @@ export interface components {
         ChannelStream: components["schemas"]["Stream"] & {
             /** @description Listed position; 0 is first. */
             priority: number;
+            /** @description A caption check found it playing another game; failover tries it last. */
+            wrong_game: boolean;
+            /** @description The stream's latest wrong-game check on this channel, if any. */
+            check: components["schemas"]["StreamCheck"] | null;
             /** @description Tried before every unpinned stream. */
             pinned: boolean;
             /** @description 1-based position the proxy tries this stream in (0 when scores are unavailable). */
@@ -2542,6 +2628,58 @@ export interface components {
             /** @description Channels that list the stream. */
             channels: number;
             health: components["schemas"]["HealthSummary"];
+        };
+        StreamCheck: {
+            /** Format: int64 */
+            stream_id: number;
+            stream_name: string;
+            provider_name: string;
+            /** Format: int64 */
+            channel_id: number | null;
+            channel_name: string;
+            /**
+             * Format: int64
+             * @description The game the stream is labelled with.
+             */
+            event_id: number | null;
+            event_title: string;
+            /** Format: date-time */
+            checked_at: string;
+            /** @enum {string} */
+            verdict: "match" | "wrong" | "unknown";
+            /** @description Why the verdict is unknown: no_video, no_captions, few_names (too few names heard) or mixed. */
+            reason: string;
+            /**
+             * Format: int64
+             * @description The other game the captions named most (what a wrong stream seems to show).
+             */
+            detected_event_id: number | null;
+            detected_title: string;
+            expected_score: number;
+            detected_score: number;
+            /** @description The names that counted, most heard first ("Hawks ×4"). Caption text itself is never kept. */
+            heard: string[];
+            /** @description How long the sample took. */
+            seconds: number;
+            /** @description The sample came from a stream someone was watching (no extra connection). */
+            shared: boolean;
+            /** @description The user dismissed this wrong verdict. */
+            ignored: boolean;
+            /** @description Still applies: same game as the channel's now and checked within the last hour. */
+            current: boolean;
+        };
+        StreamCheckSettings: {
+            /** @description Caption checks run. */
+            enabled: boolean;
+            /** @description Background checks may open a stream on a free provider connection. Off, only streams someone is already watching are checked. */
+            open_streams: boolean;
+        };
+        StreamCheckPage: {
+            items: components["schemas"]["StreamCheck"][];
+            total: number;
+            /** @description Streams being checked now. */
+            running: number[];
+            settings: components["schemas"]["StreamCheckSettings"];
         };
         StreamHealthPage: {
             items: components["schemas"]["StreamHealth"][];
@@ -3188,6 +3326,8 @@ export interface components {
             failovers: number;
             /** @description No viewers; kept open briefly for quick reconnects. */
             lingering: boolean;
+            /** @description A wrong-game check reads it; such relays give their connection up to any viewer. */
+            checking: boolean;
             viewers: components["schemas"]["ActiveViewer"][];
         };
         ProviderUsage: {
@@ -4566,6 +4706,131 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    listStreamChecks: {
+        parameters: {
+            query?: {
+                verdict?: "match" | "wrong" | "unknown";
+                /** @description Only checks that still apply (same game as the channel now, recent, not dismissed). */
+                current?: boolean;
+                limit?: components["parameters"]["Limit"];
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of checks, the streams being checked now and the settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreamCheckPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    getStreamCheckSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreamCheckSettings"];
+                };
+            };
+        };
+    };
+    updateStreamCheckSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled?: boolean;
+                    open_streams?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The new settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreamCheckSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    recheckStream: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["Conflict"];
+        };
+    };
+    setStreamCheckIgnored: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ignored: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The check. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StreamCheck"];
+                };
+            };
+            404: components["responses"]["NotFound"];
         };
     };
     search: {

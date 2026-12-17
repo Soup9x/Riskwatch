@@ -28,6 +28,7 @@ import (
 	"github.com/Soup9x/Riskwatch/internal/sports"
 	"github.com/Soup9x/Riskwatch/internal/stream"
 	"github.com/Soup9x/Riskwatch/internal/transcode"
+	"github.com/Soup9x/Riskwatch/internal/verify"
 )
 
 // testEnv is a fully wired server with an admin and their API key.
@@ -103,8 +104,15 @@ func buildEnv(t *testing.T, key string, mod func(*Options), withAdmin bool) *tes
 	t.Cleanup(sportsSvc.Close)
 	autoSvc := auto.NewService(auto.Options{DB: conn, Events: bus, Guide: guide.Store})
 	chans.SkipStreams = autoSvc.ClaimedStreams
+	checks, err := verify.NewStore(ctx, conn, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chans.Checks = checks
+	checker := verify.New(verify.Options{DB: conn, Store: checks, Prober: mgr, Rosters: sportsSvc, Events: bus})
+	t.Cleanup(checker.Close)
 	opts := Options{Logger: quietLogger(), DB: conn, Providers: provs, Channels: chans, EPG: guide, Auth: users,
-		Streams: mgr, Health: hs, Activity: streamLog, Events: bus, Notify: alerts, Transcode: tc, Sports: sportsSvc, Auto: autoSvc}
+		Streams: mgr, Health: hs, Checks: checks, Checker: checker, Activity: streamLog, Events: bus, Notify: alerts, Transcode: tc, Sports: sportsSvc, Auto: autoSvc}
 	if mod != nil {
 		mod(&opts)
 	}

@@ -154,6 +154,9 @@ const (
 	// Published by the server (auth.new_device) and package activity.
 	newDevice        = "auth.new_device"
 	sharingSuspected = "security.sharing"
+	// verify.EventWrongGame: a caption check found a stream playing
+	// another game.
+	streamWrongGame = "stream.wrong_game"
 	// SportsReminder is sports.EventReminder: a user's game reminder.
 	SportsReminder = "sports.reminder"
 )
@@ -169,6 +172,8 @@ func init() {
 			DedupKey: dataKey("channel_id", "from_provider", "to_provider")},
 		Topic{Key: events.StreamFailed, Label: "Channel could not be played", Group: "Streams", Default: true,
 			DedupKey: dataKey("channel_id")},
+		Topic{Key: streamWrongGame, Label: "Stream shows a different game than its label (from captions)", Group: "Streams",
+			DedupKey: dataKey("stream_id", "event_id", "detected_event_id")},
 		Topic{Key: events.LimitUser, Label: "User hit their stream limit", Group: "Limits", Default: true,
 			DedupKey: dataKey("user_id")},
 		Topic{Key: events.LimitProvider, Label: "Provider connection limit reached", Group: "Limits", Default: true,

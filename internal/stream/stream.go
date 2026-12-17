@@ -192,6 +192,9 @@ type viewer struct {
 	internal bool
 	// recorded is set once the viewer is in the streaming log.
 	recorded atomic.Bool
+	// probe viewers are background checks (see Probe): they never hold a
+	// relay against a real viewer who needs its provider slot.
+	probe bool
 }
 
 func (vw *viewer) stop() { vw.kicked.Do(func() { close(vw.kick) }) }
@@ -207,8 +210,13 @@ type relay struct {
 	started   time.Time
 	bytesIn   atomic.Int64
 
+	// probe is set on relays a background check opened: they publish no
+	// events and never take a slot from another relay.
+	probe bool
+
 	// Guarded by m.mu.
 	viewers   int
+	probes    int // viewers that are probes
 	linger    *time.Timer
 	current   *Source
 	holding   int64 // provider id whose slot this relay holds, 0 if none
@@ -378,7 +386,7 @@ func (m *Manager) join(ctx context.Context, key relayKey, v Viewer, internal boo
 				m.mu.Unlock()
 				return nil, ErrTranscodeLimit
 			}
-			r = m.newRelayLocked(key, name, sources)
+			r = m.newRelayLocked(key, name, sources, false)
 		}
 		if r != nil && !r.stopped {
 			m.nextViewer++
@@ -446,9 +454,9 @@ func (m *Manager) transcodeSlotLocked() bool {
 	return false
 }
 
-func (m *Manager) newRelayLocked(key relayKey, name string, sources []Source) *relay {
+func (m *Manager) newRelayLocked(key relayKey, name string, sources []Source, probe bool) *relay {
 	ctx, cancel := context.WithCancel(m.ctx)
-	r := &relay{m: m, channelID: key.channel, preset: key.preset, name: name, ctx: ctx, cancel: cancel, started: m.opt.Now().UTC(),
+	r := &relay{m: m, channelID: key.channel, preset: key.preset, name: name, ctx: ctx, cancel: cancel, started: m.opt.Now().UTC(), probe: probe,
 		chunks: make([][]byte, m.opt.BufferChunks), wake: make(chan struct{}), ready: make(chan struct{})}
 	m.relays[key] = r
 	m.wg.Add(1)
@@ -515,10 +523,15 @@ func (m *Manager) acquire(r *relay, sources []Source, start int) (int, error) {
 			return take(j), nil
 		}
 	}
+	if r.viewers == r.probes {
+		// Only background checks want this relay: they never push anyone out.
+		return -1, ErrProviderLimit
+	}
 	for i := range sources {
 		j := (start + i) % len(sources)
 		for _, o := range m.relays {
-			if o != r && o.viewers == 0 && o.holding == sources[j].ProviderID {
+			// Lingering relays, and relays only background checks read, give way.
+			if o != r && o.viewers == o.probes && o.holding == sources[j].ProviderID {
 				m.stopLocked(o)
 				if free(sources[j]) {
 					return take(j), nil
@@ -544,9 +557,11 @@ func (r *relay) run(sources []Source) error {
 			return ErrStopped
 		}
 		if failures >= 2*len(sources) {
-			m.publish(events.Event{Type: events.StreamFailed, Level: events.Error,
-				Message: fmt.Sprintf("%s: no stream could be played", r.name),
-				Data:    map[string]any{"channel_id": r.channelID, "channel": r.name, "error": errString(lastErr)}})
+			if !r.probe {
+				m.publish(events.Event{Type: events.StreamFailed, Level: events.Error,
+					Message: fmt.Sprintf("%s: no stream could be played", r.name),
+					Data:    map[string]any{"channel_id": r.channelID, "channel": r.name, "error": errString(lastErr)}})
+			}
 			if lastErr == nil {
 				lastErr = ErrUnavailable
 			}
@@ -554,7 +569,7 @@ func (r *relay) run(sources []Source) error {
 		}
 		j, err := m.acquire(r, sources, idx)
 		if err != nil {
-			if errors.Is(err, ErrProviderLimit) {
+			if errors.Is(err, ErrProviderLimit) && !r.probe {
 				m.publish(events.Event{Type: events.LimitProvider, Level: events.Warn,
 					Message: fmt.Sprintf("%s: every provider is at its connection limit", r.name),
 					Data:    map[string]any{"channel_id": r.channelID, "channel": r.name}})
@@ -602,7 +617,7 @@ func (r *relay) run(sources []Source) error {
 		failures++
 		idx = (j + 1) % len(sources)
 		m.log.Warn("stream upstream failed", "channel_id", r.channelID, "stream_id", src.StreamID, "provider_id", src.ProviderID, "err", errString(err))
-		if len(sources) > 1 {
+		if len(sources) > 1 && !r.probe {
 			m.mu.Lock()
 			r.failovers++
 			m.mu.Unlock()
@@ -720,7 +735,13 @@ func (s *Subscription) Close() {
 		m.mu.Lock()
 		delete(m.viewers, s.vw.id)
 		r.viewers--
-		if r.viewers <= 0 && !r.stopped {
+		if s.vw.probe {
+			r.probes--
+		}
+		if r.viewers <= 0 && r.probe && !r.stopped {
+			// A check's own relay ends with the check: no linger.
+			m.stopLocked(r)
+		} else if r.viewers <= 0 && !r.stopped {
 			r.linger = time.AfterFunc(m.opt.Linger, func() {
 				m.mu.Lock()
 				if r.viewers <= 0 && !r.stopped {
@@ -787,18 +808,20 @@ type ActiveViewer struct {
 
 // ActiveStream is one relay.
 type ActiveStream struct {
-	ChannelID    int64          `json:"channel_id"`
-	ChannelName  string         `json:"channel_name"`
-	Preset       string         `json:"preset"`
-	StreamID     int64          `json:"stream_id"`
-	StreamName   string         `json:"stream_name"`
-	ProviderID   int64          `json:"provider_id"`
-	ProviderName string         `json:"provider_name"`
-	StartedAt    time.Time      `json:"started_at"`
-	BytesIn      int64          `json:"bytes_in"`
-	Failovers    int            `json:"failovers"`
-	Lingering    bool           `json:"lingering"`
-	Viewers      []ActiveViewer `json:"viewers"`
+	ChannelID    int64     `json:"channel_id"`
+	ChannelName  string    `json:"channel_name"`
+	Preset       string    `json:"preset"`
+	StreamID     int64     `json:"stream_id"`
+	StreamName   string    `json:"stream_name"`
+	ProviderID   int64     `json:"provider_id"`
+	ProviderName string    `json:"provider_name"`
+	StartedAt    time.Time `json:"started_at"`
+	BytesIn      int64     `json:"bytes_in"`
+	Failovers    int       `json:"failovers"`
+	Lingering    bool      `json:"lingering"`
+	// Checking: a background check (wrong-game detection) reads it.
+	Checking bool           `json:"checking"`
+	Viewers  []ActiveViewer `json:"viewers"`
 }
 
 // Snapshot lists active relays and their viewers, and the open upstream
@@ -817,7 +840,7 @@ func (m *Manager) Snapshot() ([]ActiveStream, map[int64]int) {
 	out := []ActiveStream{}
 	for _, r := range m.relays {
 		a := ActiveStream{ChannelID: r.channelID, ChannelName: r.name, Preset: r.preset, StartedAt: r.started, BytesIn: r.bytesIn.Load(),
-			Failovers: r.failovers, Lingering: r.viewers <= 0, Viewers: byRelay[r]}
+			Failovers: r.failovers, Lingering: r.viewers-r.probes <= 0, Checking: r.probes > 0, Viewers: byRelay[r]}
 		if a.Viewers == nil {
 			a.Viewers = []ActiveViewer{}
 		}
