@@ -96,6 +96,12 @@ The Android TV app shows the same rows as the Roku app and plays with the remote
 
 `/tv/android.apk` points at the newest build on GitHub (the `tv-android` release that CI publishes from `main`), so the TV needs internet access to download it. To update, open the same address in Downloader again and install over the old copy; the sign-in is kept. The top row of the home screen has Refresh, Change server and Sign out; Back leaves the player. Builds are signed with a shared debug key unless the repository has release-key secrets (`RISKWATCH_TV_KEYSTORE_B64`, `RISKWATCH_TV_KEYSTORE_PASSWORD`, `RISKWATCH_TV_KEY_ALIAS`, `RISKWATCH_TV_KEY_PASSWORD`); switching keys later means uninstalling once.
 
+### Riskwatch on Apple TV
+
+The Apple TV app shows the same rows as the Roku and Android TV apps and plays with Apple's own player. Apple has no sideloading, so it isn't downloaded from your server: you install it from **Xcode on a Mac** with your Apple ID. The steps are in [`tv/apple/README.md`](../tv/apple/README.md): open `tv/apple/Riskwatch.xcodeproj`, choose your Apple ID as the team, pair the Apple TV with Xcode and press **Run**. Then type the server address on the TV and enter the code it shows under *Account → Profile and apps → TV apps* (or scan its QR code with your phone).
+
+With a free Apple ID Apple lets the app run for 7 days; connect the Mac and press Run again to renew it (the sign-in is kept). A paid Apple Developer account ($99 a year) makes an install last a year. Menu/Back leaves the player; Refresh, Change server and Sign out are at the top of the home screen.
+
 ## 8. Add people
 
 **Admin → Users → Add user.** *Viewers* can watch, use the guide, search, follow teams and get their own app URLs; *admins* can change everything. Set how many streams each may watch at once.

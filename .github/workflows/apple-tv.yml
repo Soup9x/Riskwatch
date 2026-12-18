@@ -1,0 +1,42 @@
+name: Apple TV app
+
+# A separate workflow so the macOS runner (which costs more minutes) only
+# runs when the Apple TV app changes.
+on:
+  pull_request:
+    paths: ["tv/apple/**", ".github/workflows/apple-tv.yml"]
+  push:
+    branches: [main]
+    paths: ["tv/apple/**", ".github/workflows/apple-tv.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-tv-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apple-tv:
+    name: Apple TV app (unit tests + tvOS build)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: tv/apple
+    steps:
+      - uses: actions/checkout@v7
+      - name: Xcode
+        run: |
+          xcodebuild -version
+          if ! xcodebuild -showsdks | grep -q appletvsimulator; then
+            xcodebuild -downloadPlatform tvOS
+          fi
+          xcodebuild -showsdks | grep -i appletv
+      - name: Unit tests (home rows, addresses, times)
+        run: swift test
+      # Unsigned builds: they prove the app compiles and its asset catalog is
+      # valid. Installing on an Apple TV is done from Xcode (tv/apple/README.md).
+      - name: Build for the tvOS simulator
+        run: xcodebuild -project Riskwatch.xcodeproj -target Riskwatch -configuration Debug -sdk appletvsimulator CODE_SIGNING_ALLOWED=NO build
+      - name: Build for Apple TV
+        run: xcodebuild -project Riskwatch.xcodeproj -target Riskwatch -configuration Release -sdk appletvos CODE_SIGNING_ALLOWED=NO build
