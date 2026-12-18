@@ -1,0 +1,4 @@
+{"events": [
+  {"idEvent": "7001", "strEvent": "WRC Rallye Sampleville", "strSeason": "2025", "intRound": "1", "dateEvent": "2025-01-23", "strTime": "00:00:00", "strStatus": ""},
+  {"idEvent": "7002", "strEvent": "WRC Rally Sample Bay", "strSeason": "2025", "intRound": "14", "dateEvent": "2025-12-14", "strTime": "00:00:00", "strStatus": ""}
+]}

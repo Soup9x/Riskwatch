@@ -3,6 +3,7 @@ package sports
 import (
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -26,7 +27,29 @@ const (
 	SessionPreQualifying    Session = "pre_qualifying"
 	SessionPostQualifying   Session = "post_qualifying"
 	SessionWarmUp           Session = "warm_up"
+	// Rallies: a special stage is "stage_<n>" (StageSession), plus the
+	// shakedown and a Power Stage named without its number.
+	SessionShakedown  Session = "shakedown"
+	SessionPowerStage Session = "power_stage"
 )
+
+// StageSession is a rally's special stage n ("SS16"): stage_16.
+func StageSession(n int) Session { return Session("stage_" + strconv.Itoa(n)) }
+
+// Stage is the special stage number of a rally stage session, else 0.
+func (s Session) Stage() int {
+	n, err := strconv.Atoi(strings.TrimPrefix(string(s), "stage_"))
+	if err != nil || !strings.HasPrefix(string(s), "stage_") || n <= 0 {
+		return 0
+	}
+	return n
+}
+
+// IsRally reports whether the session is part of a rally: a special stage,
+// the shakedown or the Power Stage.
+func (s Session) IsRally() bool {
+	return s.Stage() > 0 || s == SessionShakedown || s == SessionPowerStage
+}
 
 var sessionLabels = map[Session]string{
 	SessionPractice:         "Practice",
@@ -42,10 +65,17 @@ var sessionLabels = map[Session]string{
 	SessionPreQualifying:    "Pre-qualifying",
 	SessionPostQualifying:   "Post-qualifying",
 	SessionWarmUp:           "Weekend warm-up",
+	SessionShakedown:        "Shakedown",
+	SessionPowerStage:       "Power Stage",
 }
 
 // Label is the display name of a session.
-func (s Session) Label() string { return sessionLabels[s] }
+func (s Session) Label() string {
+	if n := s.Stage(); n > 0 {
+		return "SS" + strconv.Itoa(n)
+	}
+	return sessionLabels[s]
+}
 
 // IsShow reports whether the session is a studio show around the track
 // action (build-up, review, warm-up). Schedules rarely list those.
@@ -91,6 +121,33 @@ func numberPractices(evs []EventData) {
 	}
 }
 
+// dropRallyTotals leaves out a rally's own event ("WRC Rally Sweden",
+// listed at its finish) once its special stages are listed: the stages are
+// what's on air, and the rally event would overlap them all. A rally whose
+// stages aren't listed yet keeps it.
+func dropRallyTotals(evs []EventData) []EventData {
+	staged := map[string]bool{}
+	key := func(e EventData) string {
+		if e.MeetingExtID != "" {
+			return e.MeetingExtID
+		}
+		return "m:" + MeetingKey(e.Meeting)
+	}
+	for _, e := range evs {
+		if e.Session.IsRally() {
+			staged[key(e)] = true
+		}
+	}
+	out := evs[:0]
+	for _, e := range evs {
+		if e.Session == SessionNone && staged[key(e)] && rallyWordRe.MatchString(e.Meeting) {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
 // sessionPatterns are tried in order, so the more specific phrases win
 // ("sprint qualifying" before "sprint" and "qualifying", "pre-race" before
 // "race").
@@ -98,6 +155,8 @@ var sessionPatterns = []struct {
 	re *regexp.Regexp
 	s  Session
 }{
+	{regexp.MustCompile(`(?i)\bshake[\s-]*down\b`), SessionShakedown},
+	{regexp.MustCompile(`(?i)\bpower[\s-]*stage\b`), SessionPowerStage},
 	{regexp.MustCompile(`(?i)\bpre[\s-]*(?:qualifying|quali)\b`), SessionPreQualifying},
 	{regexp.MustCompile(`(?i)\bpost[\s-]*(?:qualifying|quali)\b`), SessionPostQualifying},
 	{regexp.MustCompile(`(?i)\b(?:weekend\s*)?warm[\s-]*up\b`), SessionWarmUp},
@@ -112,6 +171,9 @@ var sessionPatterns = []struct {
 	{regexp.MustCompile(`(?i)\bqualifying\b|\bquali\b`), SessionQualifying},
 	{regexp.MustCompile(`(?i)\b(?:feature\s*race|main\s*race|race)\b`), SessionRace},
 }
+
+// stageRe finds a rally's special stage number.
+var stageRe = regexp.MustCompile(`(?i)\b(?:ss|special\s+stage)\s*(\d{1,2})\b`)
 
 // sessionCodes are the short codes data sources use (ESPN's FP1, Qual, ...).
 var sessionCodes = map[string]Session{
@@ -134,6 +196,14 @@ func ParseSession(text string) Session {
 func findSession(text string) (Session, int, int) {
 	if s, ok := sessionCodes[strings.ToLower(strings.TrimSpace(text))]; ok {
 		return s, 0, len(text)
+	}
+	// A rally's special stage: "SS16", "SS 4", "Special Stage 3". The
+	// number wins over a "Power Stage" name after it.
+	if m := stageRe.FindStringSubmatchIndex(text); m != nil {
+		n, _ := strconv.Atoi(text[m[2]:m[3]])
+		if n > 0 {
+			return StageSession(n), m[0], m[1]
+		}
 	}
 	for _, p := range sessionPatterns {
 		if loc := p.re.FindStringIndex(text); loc != nil {

@@ -144,7 +144,9 @@ var seriesDefs = []seriesDef{
 	{"IndyCar", regexp.MustCompile(`(?i)\bindy\s*car\b`), true},
 	{"NASCAR", regexp.MustCompile(`(?i)\bnascar\b`), true},
 	{"WEC", regexp.MustCompile(`(?i)\bwec\b`), true},
-	{"WRC", regexp.MustCompile(`(?i)\bwrc\b`), true},
+	{"WRC", regexp.MustCompile(`(?i)\bwrc\b|\bworld\s*rally\s*championship\b`), true},
+	{"ERC", regexp.MustCompile(`(?i)\berc\b|\beuropean\s*rally\s*championship\b`), true},
+	{"World RX", regexp.MustCompile(`(?i)\bworld\s*rx\b|\bworld\s*rallycross\b`), true},
 	{"NFL", regexp.MustCompile(`(?i)\bnfl\b`), false},
 	{"WNBA", regexp.MustCompile(`(?i)\bwnba\b`), false},
 	{"G League", regexp.MustCompile(`(?i)\bnba\s*g\b|\bnbag\b|\bg\s*league\b`), false},
@@ -588,15 +590,24 @@ func (p *ParsedName) parseMotorsport(series *seriesDef) {
 			text = d.re.ReplaceAllString(text, " : ")
 		}
 	}
-	text = noiseRe.ReplaceAllString(text, " ")
+	text = noiseRe.ReplaceAllString(rallyTVRe.ReplaceAllString(text, " : "), " ")
 	var parts []string
 	for _, part := range separators.Split(text, -1) {
 		if part = strings.TrimSpace(part); hasLetters(part) {
 			parts = append(parts, part)
 		}
 	}
+	// A rally's name is the part that says so ("WRC 2026: Rally Chile
+	// Biobío 2026 SS16 WOLF Power Stage BioBio 2": the stage's own name and
+	// the season are no part of it).
+	for _, part := range parts {
+		if rallyWordRe.MatchString(part) {
+			parts = []string{rallyName(part)}
+			break
+		}
+	}
 	meeting := spaces.ReplaceAllString(strings.Join(parts, " "), " ")
-	hadGP := grandPrixW.MatchString(meeting) || gpRe.MatchString(meeting)
+	hadGP := grandPrixW.MatchString(meeting) || gpRe.MatchString(meeting) || rallyWordRe.MatchString(meeting)
 	if p.Session == SessionNone && !hadGP {
 		return // a channel or onboard camera, not a race weekend
 	}
@@ -711,5 +722,33 @@ func Normalize(s string) string {
 func MeetingKey(s string) string {
 	s = grandPrixW.ReplaceAllString(s, " ")
 	s = gpRe.ReplaceAllString(s, " ")
-	return Normalize(s)
+	// "Rallye Monte-Carlo 2026", "Rali Ceredigion": rallies by any
+	// spelling, without the season.
+	s = rallyWordRe.ReplaceAllString(s, "rally")
+	s = yearRe.ReplaceAllString(s, " ")
+	return accentFold.Replace(Normalize(s))
+}
+
+// accentFold drops accents from lower-case Latin letters, so schedules
+// and providers that spell a place with or without them agree ("Biobío").
+var accentFold = strings.NewReplacer(
+	"à", "a", "á", "a", "â", "a", "ã", "a", "ä", "a", "å", "a",
+	"ç", "c", "è", "e", "é", "e", "ê", "e", "ë", "e",
+	"ì", "i", "í", "i", "î", "i", "ï", "i", "ñ", "n",
+	"ò", "o", "ó", "o", "ô", "o", "õ", "o", "ö", "o", "ø", "o",
+	"ù", "u", "ú", "u", "û", "u", "ü", "u", "ý", "y", "ÿ", "y",
+)
+
+var (
+	// rallyWordRe is "rally" in the languages rallies are named in.
+	rallyWordRe = regexp.MustCompile(`(?i)\b(?:rally|rallye|rali|rallya)\b`)
+	yearRe      = regexp.MustCompile(`\b(?:19|20)\d{2}\b`)
+	// rallyTVRe is the broadcaster's name, not a rally's.
+	rallyTVRe = regexp.MustCompile(`(?i)\brally\s*tv\b(?:\s+live)?`)
+)
+
+// rallyName tidies a rally's name: no season, no broadcaster.
+func rallyName(s string) string {
+	s = yearRe.ReplaceAllString(s, " ")
+	return strings.Trim(spaces.ReplaceAllString(s, " "), " -:|,&")
 }

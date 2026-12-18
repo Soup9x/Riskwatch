@@ -51,6 +51,12 @@ var Catalog = []CatalogItem{
 	{SourceTheSportsDB, "4393", "NASCAR Cup Series", "NASCAR", "Motorsport", KindMotorsport},
 	{SourceTheSportsDB, "4413", "World Endurance Championship", "WEC", "Motorsport", KindMotorsport},
 	{SourceTheSportsDB, "4371", "Formula E", "FE", "Motorsport", KindMotorsport},
+	// One event per special stage (round lists are complete), plus the
+	// rally itself, which is dropped once its stages are listed.
+	{SourceTheSportsDB, "4409", "World Rally Championship", "WRC", "Motorsport", KindMotorsport},
+	// Race days without times; in 2026 the FIA replaced World RX with
+	// the European championship and a one-off World Cup.
+	{SourceTheSportsDB, "4730", "World Rallycross", "WORLD RX", "Motorsport", KindMotorsport},
 	{SourceTheSportsDB, "4391", "NFL", "NFL", "American Football", KindTeam},
 	{SourceTheSportsDB, "4479", "NCAA Division 1 Football", "NCAAF", "American Football", KindTeam},
 	{SourceTheSportsDB, "4387", "NBA", "NBA", "Basketball", KindTeam},

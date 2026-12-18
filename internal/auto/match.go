@@ -601,6 +601,10 @@ func sessionsAgree(a, b sports.Session) (float64, bool) {
 	case strings.HasPrefix(string(a), "practice") && strings.HasPrefix(string(b), "practice") &&
 		(a == sports.SessionPractice || b == sports.SessionPractice):
 		return 0.9, true
+	// "Power Stage" without its number is a rally's last stage: the time
+	// decides which.
+	case (a == sports.SessionPowerStage && b.Stage() > 0) || (b == sports.SessionPowerStage && a.Stage() > 0):
+		return 0.9, true
 	}
 	return 0, false
 }
@@ -757,7 +761,9 @@ func (m *matcher) score(p sports.ParsedName, c *candidate) (float64, string) {
 		}
 		mf, mreason := 0.0, ""
 		switch {
-		case p.Meeting != "" && sports.MeetingKey(p.Meeting) == c.meetingKey:
+		case p.Meeting != "" && (sports.MeetingKey(p.Meeting) == c.meetingKey ||
+			strings.ReplaceAll(sports.MeetingKey(p.Meeting), " ", "") == strings.ReplaceAll(c.meetingKey, " ", "")):
+			// "Bio Bio" and "Biobío" spell one place.
 			mf, mreason = 1, "same race weekend"
 		case p.Meeting != "":
 			if d := dice(wordSet(sports.MeetingKey(p.Meeting)), c.meetingW); d >= 0.5 {

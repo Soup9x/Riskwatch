@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -131,6 +133,9 @@ func (t *TheSportsDB) Fetch(ctx context.Context, l League, from, to time.Time) (
 			}
 		}
 	}
+	if l.Kind == KindMotorsport {
+		t.rounds(ctx, base, id, l, from, to, seen, &sch)
+	}
 	if l.Kind == KindTeam && !strings.EqualFold(string(info.Sport), "Motorsport") {
 		// The whole team list, so every team can be followed even when the
 		// event lists (short on the free key) name only a few. Optional: a
@@ -138,6 +143,63 @@ func (t *TheSportsDB) Fetch(ctx context.Context, l League, from, to time.Time) (
 		sch.Teams = t.teams(ctx, base, id, string(info.Name))
 	}
 	return sch, nil
+}
+
+// maxRounds caps the extra round lookups per refresh.
+const maxRounds = 3
+
+// rounds completes the race weekends around the window. The free key cuts
+// a season's list at 15 events, which a rally (one event per special
+// stage, 15-20 a weekend) or a race weekend's sessions fill on their own,
+// and the league's "current season" can lag a year behind. A round's list
+// is complete, so each round that an event already read places near the
+// window is read whole. Optional: a failure here doesn't fail the refresh.
+func (t *TheSportsDB) rounds(ctx context.Context, base, id string, l League, from, to time.Time,
+	seen map[string]bool, sch *Schedule) {
+	type round struct{ season, round string }
+	var want []round
+	have := map[round]bool{}
+	for _, e := range sch.Events {
+		r := round{e.Season, e.Round}
+		// A weekend runs a few days either side of its listed date.
+		if r.season == "" || r.round == "" || have[r] ||
+			e.Start.Before(from.Add(-4*24*time.Hour)) || e.Start.After(to.Add(4*24*time.Hour)) {
+			continue
+		}
+		have[r] = true
+		want = append(want, r)
+	}
+	sort.Slice(want, func(i, j int) bool {
+		if want[i].season != want[j].season {
+			return want[i].season < want[j].season
+		}
+		a, _ := strconv.Atoi(want[i].round)
+		b, _ := strconv.Atoi(want[j].round)
+		return a < b
+	})
+	if len(want) > maxRounds {
+		want = want[len(want)-maxRounds:] // the latest: what's on and coming up
+	}
+	for _, r := range want {
+		var body struct {
+			Events []tsdbEvent `json:"events"`
+		}
+		u := base + "eventsround.php?id=" + id + "&r=" + url.QueryEscape(r.round) + "&s=" + url.QueryEscape(r.season)
+		if err := getJSON(ctx, t.HTTP, u, &body); err != nil {
+			continue
+		}
+		for _, ev := range body.Events {
+			if ev.ID == "" || seen[string(ev.ID)] {
+				continue
+			}
+			seen[string(ev.ID)] = true
+			if d, ok := tsdbEventData(l, ev); ok {
+				sch.Events = append(sch.Events, d)
+			} else {
+				sch.Skipped++
+			}
+		}
+	}
 }
 
 type tsdbTeams struct {
@@ -212,6 +274,15 @@ func tsdbEventData(l League, ev tsdbEvent) (EventData, bool) {
 		if s, i, j := findSession(text); s != SessionNone {
 			d.Session = s
 			text = text[:i] + text[j:]
+		}
+		// "WRC Rallye Monte-Carlo SS1": the rally is "Rallye Monte-Carlo".
+		if rallyWordRe.MatchString(text) {
+			for _, sd := range seriesDefs {
+				if sd.motorsport {
+					text = sd.re.ReplaceAllString(text, " ")
+				}
+			}
+			text = rallyName(text)
 		}
 		d.Meeting = strings.Trim(spaces.ReplaceAllString(text, " "), " -:")
 		if d.Meeting == "" {
