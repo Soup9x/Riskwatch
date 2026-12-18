@@ -222,7 +222,7 @@ func (c *Checker) check(ctx context.Context, cd candidate) error {
 	sctx, cancel := context.WithTimeout(ctx, c.sample)
 	defer cancel()
 	w := &stopWriter{a: NewAnalyzer(), stop: cancel}
-	_, err := c.opt.Prober.Probe(sctx, cd.streamID, stream.ProbeOptions{Open: true}, w)
+	_, err := c.opt.Prober.Probe(sctx, cd.streamID, stream.ProbeOptions{Open: true, Purpose: "picture check"}, w)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

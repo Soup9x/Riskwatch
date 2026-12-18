@@ -155,7 +155,7 @@ func (c *Checker) Tick(ctx context.Context) error {
 			}()
 			pctx, cancel := context.WithTimeout(c.ctx, c.probe)
 			defer cancel()
-			if _, err := c.opt.Prober.Probe(pctx, d.streamID, stream.ProbeOptions{Open: true}, io.Discard); err != nil &&
+			if _, err := c.opt.Prober.Probe(pctx, d.streamID, stream.ProbeOptions{Open: true, Purpose: "waiting-screen check"}, io.Discard); err != nil &&
 				pctx.Err() == nil && c.ctx.Err() == nil {
 				c.log.Debug("waiting screen recheck failed", "stream_id", d.streamID, "err", err)
 			}

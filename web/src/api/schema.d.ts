@@ -3684,12 +3684,23 @@ export interface components {
             username: string;
             client_ip: string;
             user_agent: string;
-            /** @description m3u, xtream, hdhr, ui or browser (the built-in web player) */
+            /** @description Readable label from the User-Agent ("Chrome on Windows", "Riskwatch on Apple TV"). */
+            device: string;
+            /** @description m3u, xtream, hdhr, ui, browser (the built-in web player), cast or tv */
             output: string;
             /** Format: date-time */
             started_at: string;
             /** Format: int64 */
             bytes_out: number;
+        };
+        StreamFeed: {
+            /** Format: int64 */
+            channel_id: number;
+            channel_name: string;
+            /** @description Transcoding preset of the fed relay. */
+            preset: string;
+            /** @description A RedZone channel shows this stream now. */
+            redzone: boolean;
         };
         ActiveStream: {
             /** Format: int64 */
@@ -3711,8 +3722,12 @@ export interface components {
             failovers: number;
             /** @description No viewers; kept open briefly for quick reconnects. */
             lingering: boolean;
-            /** @description A wrong-game check reads it; such relays give their connection up to any viewer. */
+            /** @description A background check reads it; such relays give their connection up to any viewer. */
             checking: boolean;
+            /** @description Background checks reading it ("wrong-game check", "picture check", "waiting-screen check"). */
+            checks: string[];
+            /** @description Other relays this one feeds; their viewers watch it too. */
+            feeds: components["schemas"]["StreamFeed"][];
             viewers: components["schemas"]["ActiveViewer"][];
         };
         ProviderUsage: {

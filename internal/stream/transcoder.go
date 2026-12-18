@@ -36,7 +36,7 @@ func (r *relay) runTranscode(sources []Source) error {
 				Data:    map[string]any{"channel_id": r.channelID, "channel": r.name, "preset": r.preset, "error": errString(lastErr)}})
 			return fmt.Errorf("%w: %w", ErrUnavailable, lastErr)
 		}
-		vw, err := m.join(r.ctx, relayKey{r.channelID, ""}, Viewer{Username: "transcoder", Output: "transcode"}, true)
+		vw, err := m.join(r.ctx, relayKey{r.channelID, ""}, Viewer{Username: "transcoder", Output: "transcode"}, r)
 		if err != nil {
 			return err
 		}

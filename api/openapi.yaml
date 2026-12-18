@@ -4516,19 +4516,28 @@ components:
             key: { type: string, description: Shown once. }
     ActiveViewer:
       type: object
-      required: [id, user_id, username, client_ip, user_agent, output, started_at, bytes_out]
+      required: [id, user_id, username, client_ip, user_agent, device, output, started_at, bytes_out]
       properties:
         id: { type: integer, format: int64 }
         user_id: { type: integer, format: int64 }
         username: { type: string }
         client_ip: { type: string }
         user_agent: { type: string }
-        output: { type: string, description: "m3u, xtream, hdhr, ui or browser (the built-in web player)" }
+        device: { type: string, description: 'Readable label from the User-Agent ("Chrome on Windows", "Riskwatch on Apple TV").' }
+        output: { type: string, description: "m3u, xtream, hdhr, ui, browser (the built-in web player), cast or tv" }
         started_at: { type: string, format: date-time }
         bytes_out: { type: integer, format: int64 }
+    StreamFeed:
+      type: object
+      required: [channel_id, channel_name, preset, redzone]
+      properties:
+        channel_id: { type: integer, format: int64 }
+        channel_name: { type: string }
+        preset: { type: string, description: Transcoding preset of the fed relay. }
+        redzone: { type: boolean, description: A RedZone channel shows this stream now. }
     ActiveStream:
       type: object
-      required: [channel_id, channel_name, preset, stream_id, stream_name, provider_id, provider_name, started_at, bytes_in, failovers, lingering, checking, viewers]
+      required: [channel_id, channel_name, preset, stream_id, stream_name, provider_id, provider_name, started_at, bytes_in, failovers, lingering, checking, checks, feeds, viewers]
       properties:
         channel_id: { type: integer, format: int64 }
         channel_name: { type: string }
@@ -4541,7 +4550,9 @@ components:
         bytes_in: { type: integer, format: int64 }
         failovers: { type: integer }
         lingering: { type: boolean, description: No viewers; kept open briefly for quick reconnects. }
-        checking: { type: boolean, description: A wrong-game check reads it; such relays give their connection up to any viewer. }
+        checking: { type: boolean, description: A background check reads it; such relays give their connection up to any viewer. }
+        checks: { type: array, items: { type: string }, description: 'Background checks reading it ("wrong-game check", "picture check", "waiting-screen check").' }
+        feeds: { type: array, items: { $ref: "#/components/schemas/StreamFeed" }, description: Other relays this one feeds; their viewers watch it too. }
         viewers: { type: array, items: { $ref: "#/components/schemas/ActiveViewer" } }
     ProviderUsage:
       type: object

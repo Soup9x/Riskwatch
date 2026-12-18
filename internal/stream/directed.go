@@ -60,7 +60,7 @@ func (r *relay) openFeed(target int64, sp *splice.Splicer) *feed {
 		left: make(chan struct{})}
 	go func() {
 		m := r.m
-		vw, err := m.join(ctx, relayKey{target, ""}, directedViewer, true)
+		vw, err := m.join(ctx, relayKey{target, ""}, directedViewer, r)
 		if err != nil {
 			close(f.left)
 			f.done <- err
