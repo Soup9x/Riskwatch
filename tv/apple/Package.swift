@@ -1,7 +1,7 @@
 // swift-tools-version:5.9
 // The app itself is Riskwatch.xcodeproj (open it in Xcode). This package
-// only compiles the app's plain-Swift parts (models, home rows, address
-// tidying) so `swift test` checks them on a Mac or Linux without a tvOS
+// only compiles the app's plain-Swift parts (models, home rows, API client,
+// address tidying) so `swift test` checks them on a Mac or Linux without a tvOS
 // simulator. CI runs it in the apple-tv job.
 import PackageDescription
 
