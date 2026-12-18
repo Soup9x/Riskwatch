@@ -47,6 +47,8 @@ type team struct {
 	// all lists the words of every name the team goes by (full, short,
 	// location), for abbreviated listings ("CHARLESTON SO", "MOREHEAD ST").
 	all []string
+	// seqs are those names' words in order, for initials ("SF" = Stephen F.).
+	seqs [][]string
 }
 
 func newTeam(name, short, abbr, location, logo string) *team {
@@ -62,6 +64,11 @@ func newTeam(name, short, abbr, location, logo string) *team {
 	t.words = wordSet(stripClub(sports.Normalize(name + " " + short)))
 	for w := range wordSet(name + " " + short + " " + location) {
 		t.all = append(t.all, w)
+	}
+	for _, k := range []string{name, short, location} {
+		if f := strings.Fields(sports.Normalize(k)); len(f) > 1 {
+			t.seqs = append(t.seqs, f)
+		}
 	}
 	nick := wordSet(name)
 	for w := range wordSet(location) {
@@ -130,6 +137,13 @@ func (t *team) score(name string) float64 {
 		}
 		n = c
 	}
+	if k := dropInitials(n); k != n {
+		for _, tk := range t.keys {
+			if k == tk { // "K. Sint-Truidense" = "Sint-Truidense"
+				return 0.95
+			}
+		}
+	}
 	w := wordSet(n)
 	switch {
 	case len(n) >= 3 && subset(w, t.words): // "Raptors" in "Toronto Raptors"
@@ -137,48 +151,110 @@ func (t *team) score(name string) float64 {
 	case subset(t.nick, w): // "Toronto Raptors (TOR)" contains "Raptors"
 		return 0.85
 	}
-	if d := dice(w, t.words); d >= 0.5 {
-		return 0.8 * d
-	}
 	if t.prefixes(n) {
 		return 0.8
+	}
+	if d := dice(w, t.words); d >= 0.5 {
+		return 0.8 * d
 	}
 	return 0
 }
 
+// dropInitials removes one-letter words ("K." of "K. Sint-Truidense",
+// Koninklijke) when at least two longer words are left; else n unchanged.
+func dropInitials(n string) string {
+	words := strings.Fields(n)
+	out := words[:0:0]
+	for _, w := range words {
+		if len(w) > 1 {
+			out = append(out, w)
+		}
+	}
+	if len(out) == len(words) || len(out) < 2 {
+		return n
+	}
+	return strings.Join(out, " ")
+}
+
 // prefixes reports whether every word of a normalized stream name starts a
 // different word of the team's names: shortened college listings
-// ("CHARLESTON SO" = Charleston Southern, "MOREHEAD ST" = Morehead State).
-// A one-word name must be at least 4 letters, and at least one word must be
-// whole, so stray initials don't match.
+// ("CHARLESTON SO" = Charleston Southern, "MOREHEAD ST" = Morehead State,
+// "S DAKOTA ST" = South Dakota State). A one-word name must be at least 4
+// letters, at least one word must be whole, and a single letter may only
+// start a word when two longer words come with it, so stray initials don't
+// match. A short word that starts none of the team's words may be the
+// initials of consecutive words of one of its names ("SF AUSTIN" =
+// Stephen F. Austin).
 func (t *team) prefixes(n string) bool {
 	words := strings.Fields(n)
 	if len(words) == 0 || (len(words) == 1 && len(words[0]) < 4) {
 		return false
 	}
-	used := make([]bool, len(t.all))
-	whole := false
+	long := 0
 	for _, w := range words {
+		if len(w) > 1 {
+			long++
+		}
+	}
+	used := make([]bool, len(t.all))
+	take := func(w string, exact bool) int {
 		found := -1
 		for i, tw := range t.all {
-			if used[i] || !strings.HasPrefix(tw, w) || (len(w) < 2 && tw != w) {
+			if used[i] || !strings.HasPrefix(tw, w) || (exact && tw != w) || (len(w) < 2 && tw != w && long < 2) {
 				continue
 			}
 			if tw == w {
-				found = i
-				break
+				return i
 			}
 			if found < 0 {
 				found = i
 			}
 		}
-		if found < 0 {
+		return found
+	}
+	whole := false
+	for _, w := range words {
+		if i := take(w, false); i >= 0 {
+			used[i] = true
+			whole = whole || t.all[i] == w
+			continue
+		}
+		run := t.initials(w)
+		if run == nil {
 			return false
 		}
-		used[found] = true
-		whole = whole || t.all[found] == w
+		for _, rw := range run {
+			i := take(rw, true)
+			if i < 0 {
+				return false
+			}
+			used[i] = true
+		}
 	}
 	return whole
+}
+
+// initials returns the run of consecutive words of one of the team's names
+// whose first letters spell w (2-3 letters), or nil.
+func (t *team) initials(w string) []string {
+	if len(w) < 2 || len(w) > 3 {
+		return nil
+	}
+	for _, seq := range t.seqs {
+		for i := 0; i+len(w) <= len(seq); i++ {
+			ok := true
+			for j := 0; j < len(w); j++ {
+				if seq[i+j][0] != w[j] {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				return seq[i : i+len(w)]
+			}
+		}
+	}
+	return nil
 }
 
 // Match is the matcher's verdict for one stream.
