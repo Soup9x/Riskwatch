@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -264,6 +265,38 @@ func TestTheSportsDB(t *testing.T) {
 	}
 }
 
+// WRC: the league's "current season" lags a year and the free key cuts
+// season lists short, so the rally on now comes from its round's list: one
+// event per special stage, and the rally's own event is dropped.
+func TestTheSportsDBRally(t *testing.T) {
+	f := newFixture(t)
+	f.route("/tsdb/testkey/lookupleague.php?id=4409", "tsdb_wrc_league.json")
+	f.route("/tsdb/testkey/eventsseason.php?id=4409&s=2025", "tsdb_wrc_season.json")
+	f.route("/tsdb/testkey/eventsnextleague.php?id=4409", "tsdb_wrc_next.json")
+	f.route("/tsdb/testkey/eventspastleague.php?id=4409", "")
+	f.route("/tsdb/testkey/eventsround.php?id=4409&r=14&s=2026", "tsdb_wrc_round.json")
+	l := f.league(t, LeagueInput{Source: ptr(SourceTheSportsDB), SourceKey: ptr("4409"), DaysBack: ptr(1), DaysAhead: ptr(7)})
+	rec, err := f.svc.RefreshNow(context.Background(), l.ID, false)
+	if err != nil || rec.Status == StatusFailed {
+		t.Fatalf("refresh = %+v, %v", rec, err)
+	}
+	list := f.events(t, l.ID, false)
+	if len(list) != 3 {
+		t.Fatalf("events = %+v", list)
+	}
+	for i, e := range list {
+		want := StageSession(i + 1)
+		if e.Session != want || e.Meeting != "Rally Sample Bay" || e.Name != "Rally Sample Bay - "+want.Label() ||
+			e.TimeTBD || e.SessionLabel != "SS"+strconv.Itoa(i+1) {
+			t.Errorf("stage %d = %+v", i+1, e)
+		}
+	}
+	if !list[2].StartAt.Equal(time.Date(2026, 12, 20, 9, 11, 0, 0, time.UTC)) ||
+		!list[2].EstimatedEnd.Equal(list[2].StartAt.Add(time.Hour)) {
+		t.Errorf("SS3 = %+v", list[2])
+	}
+}
+
 func TestTheSportsDBNameFromSource(t *testing.T) {
 	f := newFixture(t)
 	f.route("/tsdb/testkey/lookupleague.php?id=9999", "tsdb_lookupleague.json")
@@ -442,7 +475,9 @@ func TestSearchTheSportsDBLeagues(t *testing.T) {
 	if !slices.Contains(keys, "4738") || !slices.Contains(keys, "9101") || keys[len(keys)-1] != "9101" || !got.Limited {
 		t.Fatalf("hockey = %v (limited %v)", keys, got.Limited)
 	}
-	if r := f.svc.SearchTheSportsDBLeagues(ctx, "rally"); len(r.Items) != 1 || r.Items[0].Kind != KindMotorsport {
+	// Catalog rallies (WRC, World RX) first, then the list's.
+	if r := f.svc.SearchTheSportsDBLeagues(ctx, "rally"); len(r.Items) != 3 || r.Items[0].SourceKey != "4409" ||
+		r.Items[2].SourceKey != "9102" || r.Items[2].Kind != KindMotorsport {
 		t.Errorf("rally = %+v", r.Items)
 	}
 	if r := f.svc.SearchTheSportsDBLeagues(ctx, "defunct"); len(r.Items) != 0 {

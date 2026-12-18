@@ -1,6 +1,7 @@
 package sports
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -41,6 +42,16 @@ func TestParseName(t *testing.T) {
 		{"matchup with a description after a colon", "SAMPLE TV 04: Boxer vs. Fighter: Press Conference (12.16 6:00PM ET)",
 			ParsedName{Series: "SAMPLE TV", Title: "Boxer vs. Fighter: Press Conference", Home: "Boxer", Away: "Fighter",
 				Start: at("2026-12-16T23:00:00Z")}},
+		{"rally stage slot", "RallyTV 08 | WRC 2026: WRC Rally Sampleland Biobío 2026   SS16 SAMPLE Power Stage Hillside 2 [Replay available]",
+			ParsedName{Series: "WRC", Motorsport: true, Title: "WRC 2026: WRC Rally Sampleland Biobío 2026 SS16 SAMPLE Power Stage Hillside 2",
+				Meeting: "Rally Sampleland Biobío", Session: StageSession(16), Feed: "Replay available"}},
+		{"rally shakedown", "RallyTV 27 | WRC 2026: WRC Rallye Sampleville 2026   Shakedown",
+			ParsedName{Series: "WRC", Motorsport: true, Title: "WRC 2026: WRC Rallye Sampleville 2026 Shakedown",
+				Meeting: "Rallye Sampleville", Session: SessionShakedown}},
+		{"European rally stage", "RallyTV 40 | ERC: ERC Sample Machinery Rali Ceredig 2026   SS 4 Hillside & Catch Up",
+			ParsedName{Series: "ERC", Motorsport: true, Title: "ERC: ERC Sample Machinery Rali Ceredig 2026 SS 4 Hillside & Catch Up",
+				Meeting: "Sample Machinery Rali Ceredig", Session: StageSession(4)}},
+		{"rally channel is no event", "(US) (DZ) Rally TV (FHD)", ParsedName{Title: "Rally TV"}},
 		{"numbered slot with GP and session", "(F1TV 21) | 4410 Sample Bay GP F1 Race (2026 12 06 08:00:00)",
 			ParsedName{Series: "F1", Motorsport: true, Title: "Sample Bay GP F1 Race", Meeting: "Sample Bay Grand Prix",
 				Session: SessionRace, Start: at("2026-12-06T13:00:00Z")}},
@@ -202,6 +213,9 @@ func TestParseSession(t *testing.T) {
 		"Sprint Shootout": SessionSprintQualifying, "SQ": SessionSprintQualifying, "Sprint": SessionSprint,
 		"Sprint Race": SessionSprint, "Race": SessionRace, "Sample Grand Prix Qualifying": SessionQualifying,
 		"Sample Grand Prix": SessionNone, "Post-Race Show": SessionPostRace, "Practice": SessionPractice,
+		"WRC Rally Sample SS12": StageSession(12), "SS 4 Hillside": StageSession(4), "Special Stage 7": StageSession(7),
+		"SS16 Power Stage": StageSession(16), "Power Stage": SessionPowerStage, "Shakedown": SessionShakedown,
+		"SS": SessionSprintQualifying, "SS0": SessionNone,
 	}
 	for in, want := range tests {
 		if got := ParseSession(in); got != want {
@@ -228,6 +242,42 @@ func TestFixMojibake(t *testing.T) {
 func TestMeetingKey(t *testing.T) {
 	if a, b := MeetingKey("Sample Bay GP"), MeetingKey("Sample Bay Grand Prix"); a != b || a != "sample bay" {
 		t.Errorf("MeetingKey mismatch: %q vs %q", a, b)
+	}
+}
+
+func TestRallyMeetingKey(t *testing.T) {
+	if a, b := MeetingKey("Rallye Sample-Cárlo 2026"), MeetingKey("Rally Sample Carlo"); a != b || a != "rally sample carlo" {
+		t.Errorf("MeetingKey mismatch: %q vs %q", a, b)
+	}
+}
+
+func TestStageSession(t *testing.T) {
+	if s := StageSession(16); s.Label() != "SS16" || s.Stage() != 16 || !s.IsRally() {
+		t.Errorf("stage 16 = %q %q", s, s.Label())
+	}
+	if SessionRace.Stage() != 0 || SessionRace.IsRally() || !SessionShakedown.IsRally() || Session("stage_x").Stage() != 0 {
+		t.Error("Stage/IsRally on other sessions")
+	}
+	if TypicalLength(KindMotorsport, "Motorsport", StageSession(3)) != time.Hour {
+		t.Error("a stage lasts an hour")
+	}
+}
+
+func TestDropRallyTotals(t *testing.T) {
+	day := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	evs := []EventData{
+		{ExtID: "1", Meeting: "Rally Sample", MeetingExtID: "r:2026:1", Start: day},
+		{ExtID: "2", Meeting: "Rally Sample", MeetingExtID: "r:2026:1", Session: StageSession(1), Start: day},
+		{ExtID: "3", Meeting: "Rally Other", MeetingExtID: "r:2026:2", Start: day}, // no stages yet: kept
+		{ExtID: "4", Meeting: "Sample Grand Prix", MeetingExtID: "r:2026:3", Start: day},
+		{ExtID: "5", Meeting: "Sample Grand Prix", MeetingExtID: "r:2026:3", Session: SessionQualifying, Start: day},
+	}
+	var ids []string
+	for _, e := range dropRallyTotals(evs) {
+		ids = append(ids, e.ExtID)
+	}
+	if strings.Join(ids, ",") != "2,3,4,5" {
+		t.Errorf("kept %v", ids)
 	}
 }
 

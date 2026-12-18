@@ -1265,3 +1265,42 @@ func TestFixPageListings(t *testing.T) {
 		}
 	}
 }
+
+// Rally TV's numbered slots name a WRC rally's special stage without a
+// time ("RallyTV 08 | WRC 2026: WRC Rally ... SS16 ... Power Stage ..."):
+// each finds its stage of the scheduled rally, whose name the schedule
+// spells differently ("Bio Bio" vs "Biobío").
+func TestRallyStageSlots(t *testing.T) {
+	f := newFixture(t)
+	ss15 := time.Date(2026, 12, 18, 13, 5, 0, 0, time.UTC)
+	f.now = ss15.Add(10 * time.Minute)
+	wrc := f.league("thesportsdb", "WRC", "World Rally Championship", "motorsport", "motorsport")
+	e15 := f.event(wrc, "s15", "Rally Sampleland Bio Bio - SS15", ss15, "Rally Sampleland Bio Bio", sports.StageSession(15), nil, nil)
+	e16 := f.event(wrc, "s16", "Rally Sampleland Bio Bio - SS16", ss15.Add(70*time.Minute), "Rally Sampleland Bio Bio",
+		sports.StageSession(16), nil, nil)
+	f.stream(f.provA, "PPV Live Events", "RallyTV 08 | WRC 2026: WRC Rally Sampleland Biobío 2026   SS16 SAMPLE Power Stage Hillside 2")
+	f.stream(f.provA, "PPV Live Events", "RallyTV 09 | WRC 2026: WRC Rally Sampleland Biobío 2026   SS15 Hillside 1")
+	f.stream(f.provA, "PPV Live Events", "RallyTV 46 | No Event")
+	f.source(SourceInput{Name: ptr("Rally"), GroupInclude: ptr("^PPV Live Events$")})
+	f.run()
+
+	got := f.channelsByKey()
+	if len(got) != 2 {
+		pv, _ := f.svc.Preview(f.ctx, 1, "", 100)
+		for _, it := range pv.Items {
+			t.Logf("%s: kind %s channel %q note %q parsed %+v", it.Name, it.Kind, it.Channel, it.Note, it.Parsed)
+		}
+		t.Fatalf("channels = %v", got)
+	}
+	for key, name := range map[string]string{
+		"e:" + itoa(e15): "WRC: Rally Sampleland Bio Bio - SS15",
+		"e:" + itoa(e16): "WRC: Rally Sampleland Bio Bio - SS16",
+	} {
+		if got[key].name != name {
+			t.Errorf("%s = %+v, want %q", key, got[key], name)
+		}
+	}
+	if _, sum, _ := f.svc.Store.ListIssues(f.ctx, "", false); sum.Total != 0 {
+		t.Errorf("issues = %+v", sum)
+	}
+}

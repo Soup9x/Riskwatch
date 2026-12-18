@@ -302,6 +302,7 @@ func (s *Service) refresh(ctx context.Context, id int64, force bool) (Refresh, e
 	}
 	if l.Kind == KindMotorsport {
 		numberPractices(sch.Events)
+		sch.Events = dropRallyTotals(sch.Events)
 	}
 	if err := s.Store.apply(ctx, l, sch, force, &rec); err != nil {
 		rec.Status, rec.Message = StatusFailed, err.Error()

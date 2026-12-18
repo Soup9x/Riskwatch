@@ -9,7 +9,14 @@ import (
 // end time: a motorsport session by its kind, a game by its sport.
 func TypicalLength(kind Kind, sport string, session Session) time.Duration {
 	if kind == KindMotorsport || session != SessionNone {
+		// A rally stage's live coverage runs while the top crews go
+		// through, about an hour; the shakedown is a morning.
+		if session.Stage() > 0 || session == SessionPowerStage {
+			return time.Hour
+		}
 		switch session {
+		case SessionShakedown:
+			return 2 * time.Hour
 		case SessionRace:
 			return 150 * time.Minute
 		case SessionSprint, SessionSprintQualifying, SessionPreRace, SessionPostRace, SessionPreQualifying,

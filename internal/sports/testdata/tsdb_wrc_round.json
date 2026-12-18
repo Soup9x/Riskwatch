@@ -1,0 +1,6 @@
+{"events": [
+  {"idEvent": "7101", "strEvent": "WRC Rally Sample Bay SS1", "strSeason": "2026", "intRound": "14", "strTimestamp": "2026-12-17T18:05:00", "dateEvent": "2026-12-17", "strTime": "18:05:00", "strStatus": ""},
+  {"idEvent": "7102", "strEvent": "WRC Rally Sample Bay SS2", "strSeason": "2026", "intRound": "14", "strTimestamp": "2026-12-18T09:07:00", "dateEvent": "2026-12-18", "strTime": "09:07:00", "strStatus": ""},
+  {"idEvent": "7100", "strEvent": "WRC Rally Sample Bay ", "strSeason": "2026", "intRound": "14", "strTimestamp": "2026-12-20T11:15:00", "dateEvent": "2026-12-20", "strTime": "11:15:00", "strStatus": ""},
+  {"idEvent": "7103", "strEvent": "WRC Rally Sample Bay SS3", "strSeason": "2026", "intRound": "14", "strTimestamp": "2026-12-20T09:11:00", "dateEvent": "2026-12-20", "strTime": "09:11:00", "strStatus": ""}
+]}
