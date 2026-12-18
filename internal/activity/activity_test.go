@@ -25,6 +25,8 @@ func TestParseDevice(t *testing.T) {
 		{"Kodi/21.1 (Linux; Android 12.0; SHIELD Android TV Build/SR1A) Android/12.0.0", "Kodi on Android TV", "tv"},
 		{"PlexMediaServer/1.41.0", "Plex", "app"},
 		{"cast", "Cast to a TV", "tv"},
+		{"Riskwatch-AppleTV/1.0 (tvOS 26.1)", "Riskwatch on Apple TV", "tv"},
+		{"Riskwatch-AndroidTV/1.0", "Riskwatch on Android TV", "tv"},
 		{"", "Unknown device", "app"},
 		{"SomePlayer/2.0", "SomePlayer", "app"},
 	} {

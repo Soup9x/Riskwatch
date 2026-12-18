@@ -28,6 +28,7 @@ type rule struct {
 
 // Players and apps first: many embed a browser engine and say "Chrome" too.
 var apps = []rule{
+	{regexp.MustCompile(`(?i)riskwatch-(apple|android)tv`), "Riskwatch", "tv"},
 	{regexp.MustCompile(`(?i)tivimate`), "TiviMate", "app"},
 	{regexp.MustCompile(`(?i)iptv ?smarters`), "IPTV Smarters", "app"},
 	{regexp.MustCompile(`(?i)iptvnator`), "IPTVnator", "app"},
