@@ -1218,3 +1218,50 @@ func TestIgnoredListedAndClearFinished(t *testing.T) {
 		t.Fatalf("deleted channel came back: %v", f.channelsByKey())
 	}
 }
+
+// Listings from Nolan's Fix page (Dec 2026), synthetic names of the same
+// shapes: FCS playoff games with initials ("SF X", "S X ST"), "and" for
+// "&", and a Belgian club's "K." prefix. All are full matches, no issues.
+func TestFixPageListings(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 18, 4, 0, 0, 0, time.UTC)
+	cfb := f.league("espn", "NCAAF", "College Football", "football", "team")
+	sfh := f.team(cfb, "Stephen F. Hollin Lumberjacks", "SF Hollin", "SFH", "Stephen F. Hollin")
+	mst := f.team(cfb, "Marlow State Bobcats", "Marlow St", "MSU", "Marlow State")
+	sm := f.team(cfb, "South Marlow Coyotes", "South Marlow", "SM", "South Marlow")
+	sms := f.team(cfb, "South Marlow State Jackrabbits", "S Marlow St", "SMST", "South Marlow State")
+	g1 := f.event(cfb, "c1", "Stephen F. Hollin Lumberjacks at Marlow State Bobcats", time.Date(2026, 12, 20, 1, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, mst, sfh)
+	g2 := f.event(cfb, "c2", "South Marlow Coyotes at South Marlow State Jackrabbits", time.Date(2026, 12, 19, 21, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, sms, sm)
+	epl := f.league("espn", "EPL", "Premier League", "soccer", "team")
+	bha := f.team(epl, "Sampleton & Hove Albion", "Sampleton", "BHA", "Sampleton & Hove Albion")
+	ips := f.team(epl, "Testwich Town", "Testwich", "ITF", "Testwich Town")
+	g3 := f.event(epl, "e1", "Testwich Town at Sampleton & Hove Albion", time.Date(2026, 12, 20, 14, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, bha, ips)
+	uecl := f.league("espn", "", "UEFA Conference League", "soccer", "team")
+	lug := f.team(uecl, "FC Lugsample", "Lugsample", "LUG", "FC Lugsample")
+	stv := f.team(uecl, "Sint-Samplen", "Sint-Samplen", "STV", "Sint-Samplen")
+	g4 := f.event(uecl, "u1", "Sint-Samplen at FC Lugsample", time.Date(2026, 12, 17, 20, 0, 0, 0, time.UTC),
+		"", sports.SessionNone, lug, stv)
+	f.now = time.Date(2026, 12, 17, 19, 0, 0, 0, time.UTC)
+
+	f.stream(f.provA, "Sports", "CFB 08: SF HOLLIN @ MARLOW ST • ESPN2 • DEC 19, 8:00 PM ET")
+	f.stream(f.provA, "Sports", "CFB 06: SOUTH MARLOW @ S MARLOW ST • ABC • DEC 19, 4:00 PM ET")
+	f.stream(f.provA, "Sports", "EPL 06ⓧ: Sampleton and Hove Albion vs. Testwich Town FC | Sunday, 20 December 2026 14:00")
+	f.stream(f.provA, "Sports", "P+ 10: FC Lugsample vs. K. Sint Samplen (12.17 3:00PM ET)")
+	f.source(SourceInput{Name: ptr("Sports"), TimeZone: ptr("Europe/London")})
+	res := f.run()
+	if res.Matched != 4 {
+		t.Errorf("result = %+v", res)
+	}
+	if issues, sum, _ := f.svc.Store.ListIssues(f.ctx, "", false); sum.Total != 0 {
+		t.Errorf("issues = %+v", issues)
+	}
+	chans := f.channelsByKey()
+	for _, id := range []int64{g1, g2, g3, g4} {
+		if c, ok := chans[fmt.Sprintf("e:%d", id)]; !ok || len(c.streams) != 1 {
+			t.Errorf("event %d channel = %+v (ok %v); have %v", id, c, ok, chans)
+		}
+	}
+}

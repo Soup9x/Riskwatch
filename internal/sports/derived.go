@@ -201,11 +201,13 @@ func preview(p NamePreview, loc *time.Location, now time.Time) NamePreview {
 }
 
 // clubWords are football club markers that providers and schedules add or
-// leave out at will ("Arsenal FC", "Hull City AFC", "AFC Bournemouth").
-var clubWords = map[string]bool{"fc": true, "afc": true, "cf": true}
+// leave out at will ("Arsenal FC", "Hull City AFC", "AFC Bournemouth"), and
+// "and", which is "&" in some names ("Brighton and Hove Albion").
+var clubWords = map[string]bool{"fc": true, "afc": true, "cf": true, "and": true}
 
 // TeamKey is a normalized team name without clubWords (unless nothing else
-// is left), so "Liverpool" and "Liverpool FC" are the same team.
+// is left), so "Liverpool" and "Liverpool FC" are the same team, and so are
+// "Brighton & Hove Albion" and "Brighton and Hove Albion".
 func TeamKey(name string) string {
 	n := Normalize(name)
 	words := strings.Fields(n)

@@ -157,24 +157,27 @@ func (e *ESPN) States(ctx context.Context, l League, days []time.Time) ([]GameSt
 		data   []EventData
 	)
 	now := time.Now().UTC()
+	seen := map[string]bool{}
 	for _, day := range days {
-		var raw struct {
-			Events []json.RawMessage `json:"events"`
-		}
-		u := fmt.Sprintf("%s/scoreboard?dates=%s&limit=500%s", base, day.In(espnZone).Format("20060102"), espnGroups(l.SourceKey))
-		if err := getJSON(ctx, e.HTTP, u, &raw); err != nil {
-			return states, data, fmt.Errorf("ESPN %s: %w", l.SourceKey, err)
-		}
-		for _, r := range raw.Events {
-			var (
-				ev espnEvent
-				lv espnLive
-			)
-			if json.Unmarshal(r, &ev) != nil || json.Unmarshal(r, &lv) != nil || ev.ID == "" {
-				continue
+		for _, u := range espnDayURLs(base, l.SourceKey, day) {
+			var raw struct {
+				Events []json.RawMessage `json:"events"`
 			}
-			data = append(data, espnEventData(l.Kind, ev)...)
-			states = append(states, gameState(l.ID, ev, lv, now))
+			if err := getJSON(ctx, e.HTTP, u, &raw); err != nil {
+				return states, data, fmt.Errorf("ESPN %s: %w", l.SourceKey, err)
+			}
+			for _, r := range raw.Events {
+				var (
+					ev espnEvent
+					lv espnLive
+				)
+				if json.Unmarshal(r, &ev) != nil || json.Unmarshal(r, &lv) != nil || ev.ID == "" || seen[ev.ID] {
+					continue
+				}
+				seen[ev.ID] = true
+				data = append(data, espnEventData(l.Kind, ev)...)
+				states = append(states, gameState(l.ID, ev, lv, now))
+			}
 		}
 	}
 	return states, data, nil

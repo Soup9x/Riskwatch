@@ -196,7 +196,7 @@ func (e *ESPN) Fetch(ctx context.Context, l League, from, to time.Time) (Schedul
 		day := from.In(espnZone)
 		day = time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, espnZone)
 		for ; day.Before(to); day = day.AddDate(0, 0, 1) {
-			urls = append(urls, fmt.Sprintf("%s/scoreboard?dates=%s&limit=500%s", base, day.Format("20060102"), espnGroups(l.SourceKey)))
+			urls = append(urls, espnDayURLs(base, l.SourceKey, day)...)
 		}
 	}
 
@@ -243,14 +243,25 @@ func (e *ESPN) Fetch(ctx context.Context, l League, from, to time.Time) (Schedul
 
 // espnGroups widens a college scoreboard to the whole division: without
 // it ESPN lists only featured/ranked games (a few a day in basketball).
-func espnGroups(slug string) string {
+// College football has no Division I group, so FBS (80) and FCS (81) are
+// fetched one after the other (FCS playoff games are in December).
+func espnGroups(slug string) []string {
 	switch slug {
 	case "basketball/mens-college-basketball", "basketball/womens-college-basketball":
-		return "&groups=50" // Division I
+		return []string{"&groups=50"} // Division I
 	case "football/college-football":
-		return "&groups=80" // FBS
+		return []string{"&groups=80", "&groups=81"} // FBS, FCS
 	}
-	return ""
+	return []string{""}
+}
+
+// espnDayURLs are the scoreboard URLs of one US-Eastern day.
+func espnDayURLs(base, slug string, day time.Time) []string {
+	var out []string
+	for _, g := range espnGroups(slug) {
+		out = append(out, fmt.Sprintf("%s/scoreboard?dates=%s&limit=500%s", base, day.In(espnZone).Format("20060102"), g))
+	}
+	return out
 }
 
 // espnEventData converts one ESPN event: a game, a whole event (golf, MMA)
@@ -337,14 +348,20 @@ func (e *ESPN) Live(ctx context.Context, l League, days []time.Time) ([]EventDat
 	}
 	base := strings.TrimRight(e.BaseURL, "/") + "/" + l.SourceKey
 	var out []EventData
+	seen := map[string]bool{}
 	for _, day := range days {
-		var sb espnScoreboard
-		u := fmt.Sprintf("%s/scoreboard?dates=%s&limit=500%s", base, day.In(espnZone).Format("20060102"), espnGroups(l.SourceKey))
-		if err := getJSON(ctx, e.HTTP, u, &sb); err != nil {
-			return out, fmt.Errorf("ESPN %s: %w", l.SourceKey, err)
-		}
-		for _, ev := range sb.Events {
-			out = append(out, espnEventData(l.Kind, ev)...)
+		for _, u := range espnDayURLs(base, l.SourceKey, day) {
+			var sb espnScoreboard
+			if err := getJSON(ctx, e.HTTP, u, &sb); err != nil {
+				return out, fmt.Errorf("ESPN %s: %w", l.SourceKey, err)
+			}
+			for _, ev := range sb.Events {
+				if seen[ev.ID] { // a game between the two groups is in both
+					continue
+				}
+				seen[ev.ID] = true
+				out = append(out, espnEventData(l.Kind, ev)...)
+			}
 		}
 	}
 	return out, nil

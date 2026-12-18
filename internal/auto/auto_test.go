@@ -252,6 +252,30 @@ func TestTeamScore(t *testing.T) {
 			t.Errorf("college score(%q) = %v, want %v", in, got, want)
 		}
 	}
+	// Listings from Nolan's Fix page (synthetic names of the same shape).
+	cases := []struct {
+		team *team
+		in   string
+		want float64
+	}{
+		// "&" in the schedule, "and" in the listing.
+		{newTeam("Marlow & Hove Rovers", "Marlow", "MHR", "Marlow & Hove Rovers", ""), "Marlow and Hove Rovers", 1},
+		{newTeam("Marlow and Hove Rovers", "Marlow", "MHR", "Marlow", ""), "Marlow & Hove Rovers FC", 1},
+		// A leading initial (Koninklijke) the schedule leaves out.
+		{newTeam("Sint-Marlow", "Sint-Marlow", "STM", "Sint-Marlow", ""), "K. Sint Marlow", 0.95},
+		{newTeam("FC Hollin", "Hollin", "HOL", "FC Hollin", ""), "FC Hollin", 1},
+		// College initials: "SF" = Stephen F., "S" = South with two longer words.
+		{newTeam("Stephen F. Hollin Lumberjacks", "Stephen F. Hollin", "SFH", "Stephen F. Hollin", ""), "SF HOLLIN", 0.8},
+		{newTeam("South Marlow State Jackrabbits", "South Marlow St", "SMST", "South Marlow State", ""), "S MARLOW ST", 0.8},
+		{newTeam("South Marlow Coyotes", "South Marlow", "SM", "South Marlow", ""), "S MARLOW ST", 0},
+		{newTeam("South Marlow State Jackrabbits", "South Marlow St", "SMST", "South Marlow State", ""), "S MARLOW", 0},
+		{newTeam("Toronto Raptors", "Raptors", "TOR", "Toronto", ""), "XY Toronto", 0.4}, // as before: no initials of the team
+	}
+	for _, tc := range cases {
+		if got := tc.team.score(tc.in); got != tc.want {
+			t.Errorf("%s: score(%q) = %v, want %v", tc.team.Name, tc.in, got, tc.want)
+		}
+	}
 }
 
 func TestF1ProviderAutoChannels(t *testing.T) {

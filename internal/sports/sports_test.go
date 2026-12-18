@@ -482,6 +482,44 @@ func TestESPNCollegeGroups(t *testing.T) {
 	}
 }
 
+// College football has no Division I group: FBS (80) and FCS (81) are both
+// fetched for every day, so FCS playoff games are on the schedule.
+func TestESPNCollegeFootballGroups(t *testing.T) {
+	f := newFixture(t)
+	f.route("/espn/football/college-football/scoreboard", "")
+	f.route("/espn/football/college-football/teams", "")
+	l := f.league(t, LeagueInput{Source: ptr(SourceESPN), SourceKey: ptr("football/college-football"), DaysBack: ptr(0), DaysAhead: ptr(1)})
+	if _, err := f.svc.RefreshNow(context.Background(), l.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	days := map[string]map[string]bool{}
+	for _, h := range f.hits {
+		if !strings.Contains(h, "/scoreboard?") {
+			continue
+		}
+		i := strings.Index(h, "dates=")
+		day := h[i+6 : i+14]
+		if days[day] == nil {
+			days[day] = map[string]bool{}
+		}
+		for _, g := range []string{"groups=80", "groups=81"} {
+			if strings.Contains(h, g) {
+				days[day][g] = true
+			}
+		}
+	}
+	if len(days) == 0 {
+		t.Fatal("no scoreboard calls")
+	}
+	for d, g := range days {
+		if !g["groups=80"] || !g["groups=81"] {
+			t.Errorf("%s: groups fetched = %v, want FBS and FCS", d, g)
+		}
+	}
+}
+
 // A game in progress turns final within minutes of ESPN saying so, without
 // waiting for the league's full refresh.
 func TestLiveStatusCheck(t *testing.T) {
