@@ -52,6 +52,8 @@ func TestParseName(t *testing.T) {
 			ParsedName{Series: "ERC", Motorsport: true, Title: "ERC: ERC Sample Machinery Rali Ceredig 2026 SS 4 Hillside & Catch Up",
 				Meeting: "Sample Machinery Rali Ceredig", Session: StageSession(4)}},
 		{"rally channel is no event", "(US) (DZ) Rally TV (FHD)", ParsedName{Title: "Rally TV"}},
+		{"station call sign is no series", "USA REG: NBC (WRC)", ParsedName{Title: "USA REG: NBC"}},
+		{"call sign in a station name", "(US) (A) (Sampletown) NBC WRCB", ParsedName{Title: "NBC WRCB"}},
 		{"numbered slot with GP and session", "(F1TV 21) | 4410 Sample Bay GP F1 Race (2026 12 06 08:00:00)",
 			ParsedName{Series: "F1", Motorsport: true, Title: "Sample Bay GP F1 Race", Meeting: "Sample Bay Grand Prix",
 				Session: SessionRace, Start: at("2026-12-06T13:00:00Z")}},
@@ -310,5 +312,19 @@ func TestNumberPractices(t *testing.T) {
 	}
 	if evs[0].Session != SessionPractice3 {
 		t.Errorf("session = %s", evs[0].Session)
+	}
+}
+
+// "NBC (WRC)" is Washington's NBC station, not the rally championship.
+func TestStationCallSignIsNoSeries(t *testing.T) {
+	ref := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	for _, in := range []string{"USA REG: NBC (WRC)", "(US) (A) (Sampletown) NBC WRCB", "(US) (H) [Sample Beach] WRCF"} {
+		if p := ParseName(in, nil, ref); p.Series != "" || p.Motorsport {
+			t.Errorf("%q = series %q", in, p.Series)
+		}
+	}
+	if p := ParseName("RallyTV 07 | WRC 2026: WRC Rally Sampleland 2026 Wrap Up Show", nil, ref); p.Series != "WRC" ||
+		p.Session != SessionNone || p.Meeting != "Rally Sampleland" {
+		t.Errorf("wrap up = %+v", p)
 	}
 }

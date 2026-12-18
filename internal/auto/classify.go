@@ -35,7 +35,9 @@ const (
 var (
 	cameraRe = regexp.MustCompile(`(?i)\b(?:cams?|camera|on[\s-]?board|driver\s*tracker|tracker|pit\s*lane|heli\s*cam|data\s*channel|live\s*timing)\b`)
 	// Feed labels that mean "the main broadcast".
-	mainFeedRe = regexp.MustCompile(`(?i)^\s*(?:main(?:\s*(?:broadcast|feed|event))?|broadcast|live|english|eng?|world\s*feed|international|intl|u?hd|fhd|sd|4k)?\s*$`)
+	// Status tags aren't feeds either: Rally TV's stage slots say "[Live]"
+	// or "[Replay available]" about the same broadcast.
+	mainFeedRe = regexp.MustCompile(`(?i)^\s*(?:main(?:\s*(?:broadcast|feed|event))?|broadcast|live(?:\s*now)?|english|eng?|world\s*feed|international|intl|u?hd|fhd|sd|4k|(?:full\s*)?replay(?:\s*available)?|on\s*demand)?\s*$`)
 	// Team sports' broadcast feeds ("[NBC Feed]", "[Home Feed]", "Away Stream") are the
 	// game itself, so they share the game's channel as more streams.
 	teamFeedRe = regexp.MustCompile(`(?i)\bfeed\b|\bbroadcast\b|\bstream\b`)

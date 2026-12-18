@@ -411,8 +411,19 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 
 	// 4. Series, then motorsport sessions or team match-ups.
 	// The title wins over prefixes: an "F1TV" slot can carry an F2 race.
+	// "NBC (WRC)": a station's call sign after its network, not a series
+	// (Washington's WRC is no rally).
+	seriesHints := hints
+	if stationNetRe.MatchString(p.Title) {
+		seriesHints = nil
+		for _, h := range hints {
+			if !callSignRe.MatchString(strings.TrimSpace(h)) {
+				seriesHints = append(seriesHints, h)
+			}
+		}
+	}
 	var series *seriesDef
-	for _, text := range []string{p.Title, strings.Join(hints, " ")} {
+	for _, text := range []string{p.Title, strings.Join(seriesHints, " ")} {
 		for i := range seriesDefs {
 			if series == nil && seriesDefs[i].re.MatchString(text) {
 				series = &seriesDefs[i]
@@ -740,8 +751,12 @@ var accentFold = strings.NewReplacer(
 )
 
 var (
+	// A US network at the end of a title, and a call sign on its own.
+	stationNetRe = regexp.MustCompile(`(?i)\b(?:nbc|cbs|fox|abc|cw|pbs)\s*$`)
+	callSignRe   = regexp.MustCompile(`^[KW][A-Z]{2,3}$`)
 	// rallyWordRe is "rally" in the languages rallies are named in.
 	rallyWordRe = regexp.MustCompile(`(?i)\b(?:rally|rallye|rali|rallya)\b`)
+	rallyShowRe = regexp.MustCompile(`(?i)\b(?:wrap[\s-]*up|media\s*zone|ceremonial\s*start|welcome|highlights|full\s*stage|catch[\s-]*up)\b`)
 	yearRe      = regexp.MustCompile(`\b(?:19|20)\d{2}\b`)
 	// rallyTVRe is the broadcaster's name, not a rally's.
 	rallyTVRe = regexp.MustCompile(`(?i)\brally\s*tv\b(?:\s+live)?`)
@@ -749,6 +764,10 @@ var (
 
 // rallyName tidies a rally's name: no season, no broadcaster.
 func rallyName(s string) string {
+	// "Rally Chile 2026 Wrap Up Show": a show about the rally.
+	if loc := rallyShowRe.FindStringIndex(s); loc != nil {
+		s = s[:loc[0]]
+	}
 	s = yearRe.ReplaceAllString(s, " ")
 	return strings.Trim(spaces.ReplaceAllString(s, " "), " -:|,&")
 }
