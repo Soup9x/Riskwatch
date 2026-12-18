@@ -7,6 +7,7 @@ import PackageDescription
 
 let package = Package(
     name: "RiskwatchCore",
+    platforms: [.macOS(.v13), .tvOS(.v17)],
     targets: [
         .target(
             name: "RiskwatchCore",
