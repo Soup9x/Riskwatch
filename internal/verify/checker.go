@@ -343,7 +343,7 @@ func (c *Checker) check(ctx context.Context, cd candidate, open bool) error {
 	defer cancel()
 	sm := &sampler{ex: captions.NewExtractor(), judge: judge, started: c.opt.Now(), now: c.opt.Now, silent: c.silentFor, stop: cancel}
 	sm.lastEval = sm.started
-	res, err := c.opt.Prober.Probe(sctx, cd.streamID, stream.ProbeOptions{Open: open}, sm)
+	res, err := c.opt.Prober.Probe(sctx, cd.streamID, stream.ProbeOptions{Open: open, Purpose: "wrong-game check"}, sm)
 	took := c.opt.Now().Sub(sm.started)
 	if ctx.Err() != nil {
 		return ctx.Err()

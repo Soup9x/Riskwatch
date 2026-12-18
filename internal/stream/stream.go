@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os/exec"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -235,8 +236,12 @@ type viewer struct {
 	bytes   atomic.Int64
 	kick    chan struct{}
 	kicked  sync.Once
-	// internal viewers are transcoders reading a channel's original relay.
+	// internal viewers are transcoders reading a channel's original relay,
+	// RedZone feeds and probes.
 	internal bool
+	// feeds is the relay an internal viewer feeds (a transcode relay or a
+	// RedZone channel's directed relay); nil for probes and real viewers.
+	feeds *relay
 	// recorded is set once the viewer is in the streaming log.
 	recorded atomic.Bool
 	// probe viewers are background checks (see Probe): they never hold a
@@ -357,7 +362,7 @@ func (m *Manager) Open(ctx context.Context, channelID int64, v Viewer) (*Subscri
 		}
 	}
 
-	vw, err := m.join(ctx, relayKey{channelID, v.Preset}, v, false)
+	vw, err := m.join(ctx, relayKey{channelID, v.Preset}, v, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -420,7 +425,9 @@ func (m *Manager) subscribe(ctx context.Context, vw *viewer) (*Subscription, err
 }
 
 // join registers a viewer on the channel's relay, starting one if needed.
-func (m *Manager) join(ctx context.Context, key relayKey, v Viewer, internal bool) (*viewer, error) {
+// feeds is the relay an internal viewer feeds (nil for a real viewer).
+func (m *Manager) join(ctx context.Context, key relayKey, v Viewer, feeds *relay) (*viewer, error) {
+	internal := feeds != nil
 	var (
 		name    string
 		sources []Source
@@ -437,7 +444,7 @@ func (m *Manager) join(ctx context.Context, key relayKey, v Viewer, internal boo
 		}
 		if r != nil && !r.stopped {
 			m.nextViewer++
-			vw := &viewer{id: m.nextViewer, v: v, relay: r, started: m.opt.Now().UTC(), kick: make(chan struct{}), internal: internal}
+			vw := &viewer{id: m.nextViewer, v: v, relay: r, started: m.opt.Now().UTC(), kick: make(chan struct{}), internal: internal, feeds: feeds}
 			m.viewers[vw.id] = vw
 			r.viewers++
 			if r.linger != nil {
@@ -932,14 +939,26 @@ func (m *Manager) publish(e events.Event) { m.opt.Events.Publish(e) }
 
 // ActiveViewer is one connected client.
 type ActiveViewer struct {
-	ID        int64     `json:"id"`
-	UserID    int64     `json:"user_id"`
-	Username  string    `json:"username"`
-	ClientIP  string    `json:"client_ip"`
-	UserAgent string    `json:"user_agent"`
+	ID        int64  `json:"id"`
+	UserID    int64  `json:"user_id"`
+	Username  string `json:"username"`
+	ClientIP  string `json:"client_ip"`
+	UserAgent string `json:"user_agent"`
+	// Device is a readable label from the User-Agent ("Chrome on Windows").
+	Device    string    `json:"device"`
 	Output    string    `json:"output"`
 	StartedAt time.Time `json:"started_at"`
 	BytesOut  int64     `json:"bytes_out"`
+}
+
+// FedRelay is another relay this one feeds: a transcode of the same
+// channel or a RedZone channel showing it. Its viewers watch this stream too.
+type FedRelay struct {
+	ChannelID   int64  `json:"channel_id"`
+	ChannelName string `json:"channel_name"`
+	Preset      string `json:"preset"`
+	// RedZone: a RedZone channel shows this one now.
+	RedZone bool `json:"redzone"`
 }
 
 // ActiveStream is one relay.
@@ -956,8 +975,11 @@ type ActiveStream struct {
 	Failovers    int       `json:"failovers"`
 	Lingering    bool      `json:"lingering"`
 	// Checking: a background check (wrong-game detection) reads it.
-	Checking bool           `json:"checking"`
-	Viewers  []ActiveViewer `json:"viewers"`
+	Checking bool `json:"checking"`
+	// Checks names the background checks reading it ("wrong-game check").
+	Checks  []string       `json:"checks"`
+	Feeds   []FedRelay     `json:"feeds"`
+	Viewers []ActiveViewer `json:"viewers"`
 }
 
 // Snapshot lists active relays and their viewers, and the open upstream
@@ -966,19 +988,45 @@ func (m *Manager) Snapshot() ([]ActiveStream, map[int64]int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	byRelay := map[*relay][]ActiveViewer{}
-	for _, vw := range m.viewers {
-		if vw.internal {
-			continue
+	checks := map[*relay][]string{}
+	feeds := map[*relay][]FedRelay{}
+	ids := make([]int64, 0, len(m.viewers))
+	for id := range m.viewers {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		vw := m.viewers[id]
+		switch {
+		case vw.probe:
+			if !slices.Contains(checks[vw.relay], vw.v.Username) {
+				checks[vw.relay] = append(checks[vw.relay], vw.v.Username)
+			}
+		case vw.feeds != nil:
+			f := FedRelay{ChannelID: vw.feeds.channelID, ChannelName: vw.feeds.name, Preset: vw.feeds.preset, RedZone: vw.feeds.preset == "" && vw.v.Output == directedViewer.Output}
+			if !slices.Contains(feeds[vw.relay], f) {
+				feeds[vw.relay] = append(feeds[vw.relay], f)
+			}
+		case vw.internal:
+		default:
+			byRelay[vw.relay] = append(byRelay[vw.relay], ActiveViewer{ID: vw.id, UserID: vw.v.UserID, Username: vw.v.Username,
+				ClientIP: vw.v.ClientIP, UserAgent: vw.v.UserAgent, Device: activity.ParseDevice(vw.v.UserAgent).Label,
+				Output: vw.v.Output, StartedAt: vw.started, BytesOut: vw.bytes.Load()})
 		}
-		byRelay[vw.relay] = append(byRelay[vw.relay], ActiveViewer{ID: vw.id, UserID: vw.v.UserID, Username: vw.v.Username,
-			ClientIP: vw.v.ClientIP, UserAgent: vw.v.UserAgent, Output: vw.v.Output, StartedAt: vw.started, BytesOut: vw.bytes.Load()})
 	}
 	out := []ActiveStream{}
 	for _, r := range m.relays {
 		a := ActiveStream{ChannelID: r.channelID, ChannelName: r.name, Preset: r.preset, StartedAt: r.started, BytesIn: r.bytesIn.Load(),
-			Failovers: r.failovers, Lingering: r.viewers-r.probes <= 0, Checking: r.probes > 0, Viewers: byRelay[r]}
+			Failovers: r.failovers, Lingering: r.viewers-r.probes <= 0, Checking: r.probes > 0, Viewers: byRelay[r],
+			Checks: checks[r], Feeds: feeds[r]}
 		if a.Viewers == nil {
 			a.Viewers = []ActiveViewer{}
+		}
+		if a.Checks == nil {
+			a.Checks = []string{}
+		}
+		if a.Feeds == nil {
+			a.Feeds = []FedRelay{}
 		}
 		if c := r.current; c != nil {
 			a.StreamID, a.StreamName, a.ProviderID, a.ProviderName = c.StreamID, c.StreamName, c.ProviderID, c.ProviderName

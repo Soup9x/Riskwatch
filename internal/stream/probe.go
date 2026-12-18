@@ -21,6 +21,9 @@ type ProbeOptions struct {
 	// plays it, but only on a free provider slot: a probe never takes a
 	// slot from anyone and gives its own up as soon as a viewer needs it.
 	Open bool
+	// Purpose names the check on the dashboard ("wrong-game check");
+	// default "stream check".
+	Purpose string
 }
 
 // ProbeResult says how a probe read its stream.
@@ -44,7 +47,7 @@ func (m *Manager) Probe(ctx context.Context, streamID int64, opt ProbeOptions, w
 	m.mu.Lock()
 	var vw *viewer
 	if r := m.playingLocked(streamID); r != nil {
-		vw = m.joinProbeLocked(r)
+		vw = m.joinProbeLocked(r, opt.Purpose)
 	}
 	m.mu.Unlock()
 	res := ProbeResult{Shared: vw != nil}
@@ -53,7 +56,7 @@ func (m *Manager) Probe(ctx context.Context, streamID int64, opt ProbeOptions, w
 			return res, ErrNotPlaying
 		}
 		var err error
-		if vw, err = m.openProbe(ctx, streamID); err != nil {
+		if vw, err = m.openProbe(ctx, streamID, opt.Purpose); err != nil {
 			return res, err
 		}
 	}
@@ -112,7 +115,7 @@ func (m *Manager) playingLocked(streamID int64) *relay {
 // openProbe joins the single-stream relay of streamID (key -streamID, as
 // the browser's per-feed player uses), starting it only when its provider
 // has a free slot.
-func (m *Manager) openProbe(ctx context.Context, streamID int64) (*viewer, error) {
+func (m *Manager) openProbe(ctx context.Context, streamID int64, purpose string) (*viewer, error) {
 	key := relayKey{channel: -streamID}
 	name, sources, err := m.opt.Resolver.ChannelSources(ctx, -streamID)
 	if err != nil {
@@ -131,14 +134,17 @@ func (m *Manager) openProbe(ctx context.Context, streamID int64) (*viewer, error
 		}
 		r = m.newRelayLocked(key, name, sources[:1], true)
 	}
-	return m.joinProbeLocked(r), nil
+	return m.joinProbeLocked(r, purpose), nil
 }
 
 // joinProbeLocked adds a probe viewer to r.
-func (m *Manager) joinProbeLocked(r *relay) *viewer {
+func (m *Manager) joinProbeLocked(r *relay, purpose string) *viewer {
+	if purpose == "" {
+		purpose = "stream check"
+	}
 	m.nextViewer++
 	vw := &viewer{id: m.nextViewer, relay: r, started: m.opt.Now().UTC(), kick: make(chan struct{}), internal: true, probe: true,
-		v: Viewer{Username: "stream check", Output: "check"}}
+		v: Viewer{Username: purpose, Output: "check"}}
 	m.viewers[vw.id] = vw
 	r.viewers++
 	r.probes++

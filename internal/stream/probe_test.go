@@ -68,11 +68,17 @@ func TestProbe(t *testing.T) {
 	defer cancel()
 	w = newCountWriter()
 	done := make(chan error, 1)
-	go func() { _, err := m.Probe(pctx, 20, ProbeOptions{Open: true}, w); done <- err }()
+	go func() {
+		_, err := m.Probe(pctx, 20, ProbeOptions{Open: true, Purpose: "picture check"}, w)
+		done <- err
+	}()
 	<-w.some
 	streams, used := m.Snapshot()
 	if len(streams) != 1 || !streams[0].Checking || !streams[0].Lingering || len(streams[0].Viewers) != 0 || used[1] != 1 {
 		t.Fatalf("snapshot = %+v used=%v", streams, used)
+	}
+	if got := streams[0].Checks; len(got) != 1 || got[0] != "picture check" {
+		t.Errorf("checks = %v, want [picture check]", got)
 	}
 	// ...and gives the slot up as soon as a viewer needs it.
 	b, err := m.Open(ctx, 1, viewerFor(2))

@@ -156,6 +156,19 @@ func TestDirectedChannelCuts(t *testing.T) {
 			waitFor(t, func() bool { return w.total() > before+20_000 })
 			// Game 1's relay lets go of its connection.
 			waitFor(t, func() bool { return a.active.Load() == 0 })
+			// The target it shows says so, so the dashboard can name who watches.
+			streams, _ := m.Snapshot()
+			fed := false
+			for _, s := range streams {
+				for _, f := range s.Feeds {
+					if f.RedZone && f.ChannelID == 100 && s.ChannelID == 2 {
+						fed = true
+					}
+				}
+			}
+			if !fed {
+				t.Errorf("game 2's relay doesn't feed the RedZone channel: %+v", streams)
+			}
 
 			cancel()
 			<-done
@@ -178,7 +191,7 @@ func TestDirectedChannelCuts(t *testing.T) {
 			}
 			d.mu.Unlock()
 			// The user counts once, whatever the relay reads.
-			streams, _ := m.Snapshot()
+			streams, _ = m.Snapshot()
 			for _, s := range streams {
 				for _, v := range s.Viewers {
 					if v.Username == directedViewer.Username {

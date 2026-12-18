@@ -8,6 +8,7 @@ import { eventTitle, isLive, isWatchable, leagueLabel, startLabel } from "../lib
 import { useLiveNow, useOpenEvent } from "../lib/sportsHooks";
 import { formatDateTime, relativeTime } from "../lib/time";
 import { useMinute } from "../lib/useMinute";
+import { idleReason, outputLabel, sortStreams, watcherNames, watchersOf } from "../lib/nowPlaying";
 
 /** useNow ticks every second so durations stay live between polls. */
 function useNow() {
@@ -66,7 +67,7 @@ function Tiles({ d }: { d: Dashboard }) {
   const staleGuides = d.guides.filter((g) => g.enabled && (g.last_error || !g.guide_end || new Date(g.guide_end).getTime() < nowMs + DAY)).length;
   return (
     <div className="grid grid-cols-2 gap-3 @xl:grid-cols-3 @4xl:grid-cols-4 @[90rem]:grid-cols-7">
-      <Tile to="#now-playing" label="Watching now" value={c.viewers} live={c.viewers > 0} sub={`${d.streams.length} ${d.streams.length === 1 ? "channel" : "channels"} open`} />
+      <Tile to="#now-playing" label="Watching now" value={c.viewers} live={c.viewers > 0} sub={watchingSub(d.streams)} />
       <Tile to="/" label="Live games" value={liveGames} live={liveGames > 0} sub={`${laterToday} more later today`} />
       <Tile to="/channels?state=live" label="Event channels on air" value={c.event_channels} sub={`${c.enabled_channels} of ${c.channels} channels on`} />
       <Tile
@@ -99,6 +100,12 @@ function Tiles({ d }: { d: Dashboard }) {
       />
     </div>
   );
+}
+
+function watchingSub(streams: ActiveStream[]): string {
+  const names = watcherNames(streams);
+  if (names.length > 0) return names.join(", ");
+  return `${streams.length} ${streams.length === 1 ? "channel" : "channels"} open`;
 }
 
 function Tile({
@@ -144,6 +151,7 @@ function Tile({
 function NowPlaying({ streams, now }: { streams?: ActiveStream[]; now: Date }) {
   const tc = useTranscode();
   const t = tc.data;
+  const sorted = useMemo(() => (streams ? sortStreams(streams) : undefined), [streams]);
   return (
     <div id="now-playing">
       <Card
@@ -158,24 +166,29 @@ function NowPlaying({ streams, now }: { streams?: ActiveStream[]; now: Date }) {
       >
         {streams?.length === 0 && <Empty>Nothing is playing.</Empty>}
         <div className="grid gap-3 @[90rem]:grid-cols-2">
-          {streams?.map((s) => <StreamRow key={`${s.channel_id}-${s.preset}`} s={s} now={now} />)}
+          {sorted?.map((s) => <StreamRow key={`${s.channel_id}-${s.preset}`} s={s} all={sorted} now={now} />)}
         </div>
       </Card>
     </div>
   );
 }
 
-function StreamRow({ s, now }: { s: ActiveStream; now: Date }) {
+function StreamRow({ s, all, now }: { s: ActiveStream; all: ActiveStream[]; now: Date }) {
   const kick = useKickViewer();
+  const watchers = watchersOf(s, all);
+  const names = [...new Set(watchers.map((w) => w.viewer.username))];
+  const check = s.checks.length > 0;
   return (
-    <div className="rounded-xl border border-border bg-surface p-3">
+    <div className="min-w-0 rounded-xl border border-border bg-surface p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            {!s.lingering && <span className="h-2 w-2 rounded-full bg-live" />}
+            {watchers.length > 0 && <span className="h-2 w-2 shrink-0 rounded-full bg-live" />}
             <span className="truncate font-medium text-strong">{s.channel_name}</span>
             {s.preset && <Badge title="Converted by FFmpeg">{s.preset}</Badge>}
-            {s.lingering && <Badge title="No viewers; kept open briefly so a quick reconnect is instant.">idle</Badge>}
+            {watchers.length === 0 && (
+              <Badge title={idleReason(s)}>{check ? "background check" : "idle"}</Badge>
+            )}
             {s.failovers > 0 && <Badge tone="warn">{s.failovers} failover{s.failovers === 1 ? "" : "s"}</Badge>}
           </div>
           <div className="truncate text-xs text-muted" title="Provider and its raw stream name">
@@ -186,24 +199,38 @@ function StreamRow({ s, now }: { s: ActiveStream; now: Date }) {
           {formatDuration(sinceSeconds(s.started_at, now))} · {formatBytes(s.bytes_in)} in
         </div>
       </div>
-      {s.viewers.length > 0 && (
-        <ul className="mt-2 flex flex-col gap-1">
-          {s.viewers.map((v) => (
-            <li key={v.id} className="flex items-center justify-between gap-2 text-xs">
-              <span className="min-w-0 truncate">
-                <span className="font-medium text-fg">{v.username}</span>{" "}
-                <span className="text-muted" title={v.user_agent}>
-                  via {v.output === "browser" ? "web player" : v.output} from {v.client_ip} · {formatDuration(sinceSeconds(v.started_at, now))} ·{" "}
-                  {formatBytes(v.bytes_out)}
-                </span>
-              </span>
-              <Button variant="ghost" onClick={() => kick.mutate(v.id)} title="Disconnect this viewer">
-                Stop
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <div className="mt-2 border-t border-border pt-2">
+        {watchers.length === 0 ? (
+          <p className="text-xs text-muted">{idleReason(s)}</p>
+        ) : (
+          <>
+            <div className="mb-1 text-xs text-muted">
+              Watching: <span className="font-medium text-fg">{names.join(", ")}</span>
+            </div>
+            <ul className="flex flex-col gap-2">
+              {watchers.map(({ viewer: v, through }) => (
+                <li key={v.id} className="flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0" title={v.user_agent}>
+                    <div className="truncate">
+                      <span className="font-medium text-fg">{v.username}</span>
+                      <span className="text-muted"> · {v.device}</span>
+                    </div>
+                    <div className="truncate text-muted">
+                      {outputLabel(v.output)}
+                      {through ? ` through ${through}` : ""} · {v.client_ip} · {formatDuration(sinceSeconds(v.started_at, now))} ·{" "}
+                      {formatBytes(v.bytes_out)}
+                    </div>
+                  </div>
+                  <Button variant="ghost" onClick={() => kick.mutate(v.id)} title="Disconnect this viewer">
+                    Stop
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            {check && <p className="mt-1 text-xs text-muted">Also read by a {s.checks.join(" and ")}.</p>}
+          </>
+        )}
+      </div>
     </div>
   );
 }
