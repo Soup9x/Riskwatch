@@ -544,14 +544,18 @@ function PlayerView({
 function WaitingScreenLink({ channelId, streamId }: { channelId: number; streamId?: number }) {
   const user = useUser();
   const mark = useMarkWaitingScreen();
-  const [done, setDone] = useState<{ stream: number; pictures: number } | null>(null);
+  const [done, setDone] = useState<{ stream: number; pictures: number; others: number } | null>(null);
   if (user.role !== "admin") return null;
   const target = streamId ? { stream_id: streamId } : { channel_id: channelId };
   if (done) {
     return (
       <span className="flex items-center gap-2">
         <span className="text-strong">
-          {streamId ? "Marked as a waiting screen." : "Marked as a waiting screen. Switching to another stream if the channel has one."}
+          {done.others > 0
+            ? `Marked as a waiting screen. Switching to ${done.others === 1 ? "the channel's other stream" : `one of the channel's ${done.others} other streams`}.`
+            : streamId
+              ? "Marked as a waiting screen."
+              : "Marked as a waiting screen, but this channel has no other stream to switch to. Add backups in its channel editor."}
         </span>
         <button
           type="button"
@@ -573,7 +577,7 @@ function WaitingScreenLink({ channelId, streamId }: { channelId: number; streamI
         disabled={mark.isPending}
         title="The provider's “temporarily unavailable / waiting for the live signal” picture? Riskwatch learns it and plays another stream instead."
         onClick={() =>
-          mark.mutate({ ...target, waiting: true }, { onSuccess: (r) => setDone({ stream: r.stream_id, pictures: r.pictures }) })
+          mark.mutate({ ...target, waiting: true }, { onSuccess: (r) => setDone({ stream: r.stream_id, pictures: r.pictures, others: r.others }) })
         }
       >
         Waiting screen?

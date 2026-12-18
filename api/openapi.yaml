@@ -618,10 +618,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [stream_id, pictures]
+                required: [stream_id, pictures, others]
                 properties:
                   stream_id: { type: integer, format: int64 }
                   pictures: { type: integer }
+                  others:
+                    type: integer
+                    description: How many other streams the channel can switch to (0 for a single feed or a channel without backups).
         "409": { $ref: "#/components/responses/Conflict" }
   /waiting-screens/{id}:
     parameters:

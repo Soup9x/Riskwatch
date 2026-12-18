@@ -5330,6 +5330,8 @@ export interface operations {
                         /** Format: int64 */
                         stream_id: number;
                         pictures: number;
+                        /** @description How many other streams the channel can switch to (0 for a single feed or a channel without backups). */
+                        others: number;
                     };
                 };
             };
