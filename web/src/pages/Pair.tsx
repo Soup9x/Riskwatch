@@ -46,6 +46,7 @@ export function PairTVCard({ initialCode = "" }: { initialCode?: string }) {
         </p>
       )}
       <AndroidSection />
+      <AppleSection />
       <RokuSection />
     </Card>
   );
@@ -75,6 +76,38 @@ function AndroidSection() {
       </ol>
       <p className="mt-2 text-xs text-muted">
         To update, open the same address again in Downloader and install over the old version; you stay signed in.
+      </p>
+    </details>
+  );
+}
+
+/** AppleSection explains installing the Apple TV app from Xcode on a Mac (there is no App Store build). */
+function AppleSection() {
+  return (
+    <details className="mt-4 border-t border-border pt-3">
+      <summary className="cursor-pointer text-sm font-medium text-strong">Install on Apple TV</summary>
+      <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-muted">
+        <li>
+          On a Mac, install <span className="text-fg">Xcode</span> (free, Mac App Store) and open{" "}
+          <span className="font-mono text-fg">tv/apple/Riskwatch.xcodeproj</span> from the Riskwatch repository.
+        </li>
+        <li>
+          Add your Apple ID in <span className="text-fg">Xcode → Settings → Accounts</span> and pick it as the team under{" "}
+          <span className="text-fg">Signing &amp; Capabilities</span>.
+        </li>
+        <li>
+          Pair the Apple TV with Xcode (<span className="text-fg">Settings → Remotes and Devices → Remote App and Devices</span> on the TV,{" "}
+          <span className="text-fg">Window → Devices and Simulators</span> in Xcode), choose it and press Run.
+        </li>
+        <li>Open Riskwatch on the TV, type this server&apos;s address and enter the code it shows above.</li>
+      </ol>
+      <p className="mt-2 text-xs text-muted">
+        With a free Apple ID the app runs for 7 days, then press Run again (you stay signed in); a paid Apple Developer account makes it a year.
+        Step-by-step guide:{" "}
+        <a className="text-accent-fg underline" href="https://github.com/Soup9x/Riskwatch/blob/main/tv/apple/README.md" target="_blank" rel="noreferrer">
+          tv/apple/README.md
+        </a>
+        .
       </p>
     </details>
   );
