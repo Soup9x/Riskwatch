@@ -78,6 +78,9 @@ type markInput struct {
 type markResult struct {
 	StreamID int64 `json:"stream_id"`
 	Pictures int   `json:"pictures"`
+	// Others is how many other streams the channel can switch to (0 for a
+	// single feed, or a channel with no backups).
+	Others int `json:"others"`
 }
 
 // handleMarkWaitingScreen: the player's "Waiting screen" button.
@@ -121,5 +124,11 @@ func (s *server) handleMarkWaitingScreen(w http.ResponseWriter, r *http.Request)
 		s.writeDomainError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, markResult{StreamID: id, Pictures: n})
+	res := markResult{StreamID: id, Pictures: n}
+	if in.StreamID <= 0 && in.ChannelID > 0 && s.providers != nil {
+		if _, list, err := s.providers.Store.ChannelSources(r.Context(), in.ChannelID); err == nil {
+			res.Others = max(0, len(list)-1)
+		}
+	}
+	writeJSON(w, http.StatusOK, res)
 }

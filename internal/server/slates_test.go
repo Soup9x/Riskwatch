@@ -94,7 +94,13 @@ func TestWaitingScreens(t *testing.T) {
 	if res.StreamID != 1 || res.Pictures == 0 {
 		t.Fatalf("mark %+v", res)
 	}
-	call(t, admin, "POST", "/api/v1/waiting-screens/mark", `{"channel_id":1,"waiting":false}`, 200, nil) // stream 2: nothing to dismiss
+	var res2 struct {
+		Others int `json:"others"`
+	}
+	call(t, admin, "POST", "/api/v1/waiting-screens/mark", `{"channel_id":1,"waiting":false}`, 200, &res2) // stream 2: nothing to dismiss
+	if res2.Others != 1 {
+		t.Fatalf("others %+v", res2)
+	}
 	var ch channels.Channel
 	call(t, admin, "GET", "/api/v1/channels/1", "", 200, &ch)
 	if len(ch.Streams) != 2 || !ch.Streams[0].Waiting || ch.Streams[0].FailoverRank != 2 || ch.Streams[1].Waiting || ch.Streams[1].FailoverRank != 1 {
