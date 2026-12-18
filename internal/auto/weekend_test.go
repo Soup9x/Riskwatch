@@ -1279,7 +1279,7 @@ func TestRallyStageSlots(t *testing.T) {
 	e16 := f.event(wrc, "s16", "Rally Sampleland Bio Bio - SS16", ss15.Add(70*time.Minute), "Rally Sampleland Bio Bio",
 		sports.StageSession(16), nil, nil)
 	f.stream(f.provA, "PPV Live Events", "RallyTV 08 | WRC 2026: WRC Rally Sampleland Biobío 2026   SS16 SAMPLE Power Stage Hillside 2")
-	f.stream(f.provA, "PPV Live Events", "RallyTV 09 | WRC 2026: WRC Rally Sampleland Biobío 2026   SS15 Hillside 1")
+	f.stream(f.provA, "PPV Live Events", "RallyTV 09 | WRC 2026: WRC Rally Sampleland Biobío 2026   SS15 Hillside 1 [Replay available]")
 	f.stream(f.provA, "PPV Live Events", "RallyTV 46 | No Event")
 	f.source(SourceInput{Name: ptr("Rally"), GroupInclude: ptr("^PPV Live Events$")})
 	f.run()
