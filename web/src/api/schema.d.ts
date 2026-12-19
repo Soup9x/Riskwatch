@@ -2298,10 +2298,51 @@ export interface paths {
         put?: never;
         /**
          * Get a URL a TV on the local network can play (Chromecast, AirPlay)
-         * @description Registers a cast of one channel or event feed and returns a live HLS playlist URL that works without signing in, for a Chromecast or AirPlay device to fetch. The URL holds a random secret, is served under /cast/{token}/ (outside the API) and stops working when the cast is stopped, when the TV stops fetching it for 45 seconds, when it is never opened within 10 minutes, or when the user's output URLs are rotated. Nothing opens until the TV asks for the playlist; then the cast is one more viewer of the channel's shared connection, so it counts against provider and stream limits like the browser player. The provider limit is checked first (as POST /watch/plan does): held means this browser plays it now and stops when the TV takes over. The host is RISKWATCH_CAST_URL, else RISKWATCH_BASE_URL, else the one the browser used; local is true when that is this computer, which a TV can't reach. Each user has at most two casts; a new one ends the oldest.
+         * @description Registers a cast of one channel or event feed and returns a live HLS playlist URL that works without signing in, for a Chromecast or AirPlay device to fetch. The URL holds a random secret, is served under /cast/{token}/ (outside the API) and stops working when the cast is stopped, when the TV stops fetching it for 45 seconds, when it is never opened within 10 minutes, or when the user's output URLs are rotated. Nothing opens until the TV asks for the playlist; then the cast is one more viewer of the channel's shared connection, so it counts against provider and stream limits like the browser player. The provider limit is checked first (as POST /watch/plan does): held means this browser plays it now and stops when the TV takes over. The host is RISKWATCH_CAST_URL, else RISKWATCH_BASE_URL, else the one the browser used; local is true when that is this computer, which a TV can't reach. Each user has at most two casts; a new one ends the oldest (one never opened goes first). With device, the server itself tells that TV (one of GET /cast/devices) to play the URL, so any browser or phone can cast; the URL's host is then RISKWATCH_CAST_URL, else the one the browser used, and stopping the cast stops the TV's player if it still plays it.
          */
         post: operations["createCast"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cast/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * TVs the server can cast to
+         * @description Chromecasts and Google TVs: the ones an admin saved, then any a network scan (mDNS) found. Scans only reach the network when the server uses the host's network (Docker host networking); results are reused for a minute unless refresh is true.
+         */
+        get: operations["listCastDevices"];
+        put?: never;
+        /**
+         * Save a TV by its IP address (admins)
+         * @description The server checks that a Chromecast answers there (port 8009 unless given) and asks it for its name when none is given.
+         */
+        post: operations["addCastDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cast/devices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Forget a saved TV (admins) */
+        delete: operations["deleteCastDevice"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2314,7 +2355,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** How one of your casts is doing */
+        get: operations["getCast"];
         put?: never;
         post?: never;
         /** Stop one of your casts */
@@ -4137,6 +4179,10 @@ export interface components {
             preset?: string;
             /** @description This browser plays it now and hands it over to the TV. */
             held?: boolean;
+            /** @description A TV from GET /cast/devices: the server tells it to play the cast. */
+            device?: string;
+            /** @description Shown on the TV (with device). */
+            title?: string;
             /**
              * @description tv: a Riskwatch TV app plays the playlist itself. The URL then uses the address the app called (not RISKWATCH_CAST_URL or RISKWATCH_BASE_URL) and the streaming log shows output tv with the app's User-Agent. phone: the web app on an iPhone or iPad plays the playlist itself in Safari's player (picture in picture, AirPlay, lock screen); the streaming log shows output browser with the device's User-Agent.
              * @enum {string}
@@ -4150,6 +4196,35 @@ export interface components {
             url: string;
             /** @description The URL names localhost, which a TV can't reach. */
             local: boolean;
+            /** @description The TV's name when the server cast to one. */
+            device?: string;
+        };
+        CastStatus: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * @description pending: the TV hasn't asked for the playlist yet.
+             * @enum {string}
+             */
+            state: "pending" | "starting" | "running" | "ended";
+            device?: string;
+        };
+        CastDevice: {
+            /** @description host:port */
+            id: string;
+            name: string;
+            model?: string;
+            host: string;
+            port: number;
+            /** @description An admin added it. */
+            saved: boolean;
+            /** @description The last network scan saw it. */
+            found: boolean;
+        };
+        CastDeviceInput: {
+            /** @description IP address, optionally with :port. */
+            host: string;
+            name?: string;
         };
         WatchPlanRequest: {
             /** @description Everything that should play after the change. */
@@ -8661,6 +8736,15 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            /** @description The TV named by device didn't play it (code cast_failed, message for people). */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /** @description Every provider of it is at its connection limit (code provider_limit). */
             503: {
                 headers: {
@@ -8670,6 +8754,115 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    listCastDevices: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description TVs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["CastDevice"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    addCastDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CastDeviceInput"];
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CastDevice"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description No Chromecast answered there (code unreachable). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    deleteCastDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The device id (host:port), URL-encoded. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getCast: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cast. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CastStatus"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
         };
     };
     stopCast: {
