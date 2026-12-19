@@ -9,9 +9,11 @@ import type { DockTarget } from "./dock";
  *
  * - AirPlay: Safari (iPhone, iPad, Mac) plays that URL in a native video
  *   element and hands it to an Apple TV or AirPlay TV.
- * - Chromecast: Chrome (desktop, Android) loads it into Google's Default
- *   Media Receiver on a Chromecast or Google TV. Google's Cast SDK only
- *   works on secure pages (HTTPS or localhost).
+ * - TVs (Chromecast, Google TV) the server knows: the server tells the TV
+ *   to play the URL itself, so this works from any browser or phone.
+ * - Chromecast from Chrome: Chrome (desktop, Android) loads it into
+ *   Google's Default Media Receiver. Google's Cast SDK only works on secure
+ *   pages (HTTPS or localhost).
  */
 
 /** What this browser can cast to. chromecast is "insecure" when Chrome
@@ -77,6 +79,8 @@ export function castError(err: unknown): string {
         return "This channel has no working streams right now.";
       case "transcode_unavailable":
         return "This server can't convert streams (no FFmpeg).";
+      case "no_device":
+        return "Riskwatch doesn't know that TV any more. Open the Cast menu and look for TVs again.";
     }
     return err.message;
   }
@@ -211,7 +215,12 @@ export function castLoadRequest(s: CastSdk, url: string, title: string) {
 
 // ---- Shared cast state (CastProvider in components/Cast.tsx) ----
 
-export type CastDevice = "chromecast" | "airplay";
+/** How a cast reaches the TV: Chrome's own cast menu, AirPlay, or a TV the
+ * server casts to itself. */
+export type CastDevice = "chromecast" | "airplay" | "tv";
+
+/** A TV the server casts to. */
+export type ServerTV = { id: string; name: string };
 
 /** What is being cast. One game at a time: multiview can't be cast. */
 export type CastState = {
@@ -222,13 +231,19 @@ export type CastState = {
   id?: number;
   /** The HLS URL (AirPlay plays it in a native video element). */
   url?: string;
-  /** The Chromecast's name. */
+  /** The TV's name. */
   deviceName?: string;
+  /** The TV the server casts to (device "tv"). */
+  tv?: ServerTV;
   preset: string;
   status: "starting" | "playing" | "error";
   error?: string;
   /** A problem that doesn't stop the cast, such as a localhost URL. */
   warning?: string;
+  /** One-tap AirPlay: a hidden video plays it to the TV (no Safari player shown). */
+  hidden?: boolean;
+  /** Safari wants a tap before the AirPlay stream plays. */
+  needsTap?: boolean;
 };
 
 export type Cast = {
@@ -240,8 +255,15 @@ export type Cast = {
   state: CastState | null;
   /** A short message for the cast bar (e.g. why Chromecast is off). */
   notice: string;
-  /** start casts target; held: the browser plays it now and hands it over. */
-  start: (device: CastDevice, target: DockTarget, title: string, held: boolean, preset?: string) => void;
+  /** start casts target; held: the browser plays it now and hands it over.
+   * tv names the TV for device "tv". AirPlay must be started straight from
+   * a tap (Safari only opens its picker then). */
+  start: (device: CastDevice, target: DockTarget, title: string, held: boolean, preset?: string, tv?: ServerTV) => void;
+  /** prepareAirPlay gets a URL ready for target, so AirPlay's picker can
+   * open on the very next tap. */
+  prepareAirPlay: (target: DockTarget, held: boolean) => void;
+  /** resumeAirPlay starts a one-tap AirPlay cast Safari held back. */
+  resumeAirPlay: () => void;
   stop: () => void;
   /** loadSdk loads Google's Cast SDK (once) so Chromecasts can be found. */
   loadSdk: () => void;
@@ -259,6 +281,8 @@ export const CastCtx = createContext<Cast>({
   state: null,
   notice: "",
   start: noop,
+  prepareAirPlay: noop,
+  resumeAirPlay: noop,
   stop: noop,
   loadSdk: noop,
   registerView: () => noop,
@@ -268,6 +292,17 @@ export const CastCtx = createContext<Cast>({
 /** useCast reaches the cast state shared by the floating player and the pop-out page. */
 export function useCast(): Cast {
   return useContext(CastCtx);
+}
+
+/** castDeviceLabel names where a cast plays. */
+export function castDeviceLabel(state: Pick<CastState, "device" | "deviceName">): string {
+  if (state.deviceName) return state.deviceName;
+  return state.device === "airplay" ? "AirPlay" : state.device === "tv" ? "the TV" : "Chromecast";
+}
+
+/** airplayKey names a native player's data-rw-airplay attribute. */
+export function airplayKey(t: Pick<DockTarget, "kind" | "id">): string {
+  return `${t.kind}:${t.id}`;
 }
 
 /** isCasting reports whether t is the target being cast. */

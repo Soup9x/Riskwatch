@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/queries";
-import { castError, castLoadRequest, castSupport, chromecastBlocked, isCasting, type CastSdk, type CastState } from "./cast";
+import { airplayKey, castDeviceLabel, castError, castLoadRequest, castSupport, chromecastBlocked, isCasting, type CastSdk, type CastState } from "./cast";
 
 describe("castSupport", () => {
   it.each([
@@ -94,5 +94,16 @@ describe("chromecastBlocked", () => {
     expect(chromecastBlocked(yes, "failed")).toMatch(/gstatic/);
     expect(chromecastBlocked(brave, "failed")).toMatch(/Shields/);
     expect(chromecastBlocked(http, "ready")).toMatch(/HTTPS/);
+  });
+});
+
+describe("castDeviceLabel", () => {
+  it("names where a cast plays", () => {
+    expect(castDeviceLabel({ device: "tv", deviceName: "Living room" })).toBe("Living room");
+    expect(castDeviceLabel({ device: "tv" })).toBe("the TV");
+    expect(castDeviceLabel({ device: "airplay" })).toBe("AirPlay");
+    expect(castDeviceLabel({ device: "chromecast" })).toBe("Chromecast");
+    expect(airplayKey({ kind: "stream", id: 7 })).toBe("stream:7");
+    expect(castError(new ApiError("no_device", "x"))).toMatch(/look for TVs again/);
   });
 });

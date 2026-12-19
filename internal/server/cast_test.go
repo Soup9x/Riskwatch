@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Soup9x/Riskwatch/internal/cast"
 	"github.com/Soup9x/Riskwatch/internal/cast/casttest"
 )
 
@@ -151,16 +152,7 @@ func TestCastURL(t *testing.T) {
 		t.Fatalf("localhost cast = %d %s", rec.Code, rec.Body)
 	}
 
-	withCast := newEnvWith(t, "test-key", func(o *Options) { o.CastURL = "http://192.168.1.20:9191" })
-	a2 := withCast.asAdmin()
-	call(t, a2, "POST", "/api/v1/providers", `{"name":"Up","kind":"m3u_upload"}`, 201, nil)
-	call(t, a2, "POST", "/api/v1/providers/1/upload", "#EXTM3U\n#EXTINF:-1,A\n"+upstream.URL+"/a.ts\n", 200, nil)
-	call(t, a2, "POST", "/api/v1/channels", `{"name":"A","stream_ids":[1]}`, 201, nil)
-	var cs CastSession
-	call(t, a2, "POST", "/api/v1/cast", `{"kind":"channel","id":1}`, 201, &cs)
-	if !strings.HasPrefix(cs.URL, "http://192.168.1.20:9191/cast/") || cs.Local {
-		t.Fatalf("cast url = %+v", cs)
-	}
+	// RISKWATCH_CAST_URL: TestCastURLAwayFromHome.
 }
 
 func TestIsLocalURL(t *testing.T) {
@@ -175,6 +167,105 @@ func TestIsLocalURL(t *testing.T) {
 	} {
 		if got := isLocalURL(in); got != want {
 			t.Errorf("isLocalURL(%q) = %v", in, got)
+		}
+	}
+}
+
+// The server casts to a TV itself: admins save TVs by address, anyone
+// signed in casts to a saved one, and stopping the cast stops the TV.
+func TestCastToDevice(t *testing.T) {
+	tv := &casttest.FakeTV{}
+	env := newEnvWith(t, "test-key", func(o *Options) {
+		o.CastDevices = &cast.Directory{DB: o.DB, CC: &cast.Chromecast{Dial: tv.Dial, Timeout: 5 * time.Second}}
+	})
+	admin := env.asAdmin()
+	defer env.streams.Close()
+	call(t, admin, "POST", "/api/v1/providers", `{"name":"Up","kind":"m3u_upload","max_connections":1}`, 201, nil)
+	call(t, admin, "POST", "/api/v1/providers/1/upload", "#EXTM3U\n#EXTINF:-1,A\nhttp://127.0.0.1:1/a.ts\n", 200, nil)
+	call(t, admin, "POST", "/api/v1/channels", `{"name":"A","stream_ids":[1]}`, 201, nil)
+	_, viewer := env.viewer(t, "sam", 0)
+
+	var list struct{ Items []cast.Device }
+	call(t, viewer, "GET", "/api/v1/cast/devices", "", 200, &list)
+	if len(list.Items) != 0 {
+		t.Fatalf("devices = %+v", list)
+	}
+	call(t, viewer, "POST", "/api/v1/cast/devices", `{"host":"192.168.1.40"}`, 403, nil)
+	call(t, admin, "POST", "/api/v1/cast/devices", `{"host":"tv.local"}`, 400, nil)
+	var dev cast.Device
+	call(t, admin, "POST", "/api/v1/cast/devices", `{"host":"192.168.1.40","name":"Living room"}`, 201, &dev)
+	if dev.ID != "192.168.1.40:8009" || dev.Name != "Living room" || !dev.Saved {
+		t.Fatalf("device = %+v", dev)
+	}
+	call(t, viewer, "GET", "/api/v1/cast/devices", "", 200, &list)
+	if len(list.Items) != 1 || list.Items[0].ID != dev.ID {
+		t.Fatalf("devices = %+v", list)
+	}
+
+	// Only TVs the server knows.
+	call(t, viewer, "POST", "/api/v1/cast", `{"kind":"channel","id":1,"device":"10.0.0.9:8009"}`, 404, nil)
+
+	var cs CastSession
+	call(t, viewer, "POST", "/api/v1/cast", `{"kind":"channel","id":1,"device":"192.168.1.40:8009","title":"Reds @ Blues"}`, 201, &cs)
+	if cs.Device != "Living room" || !strings.HasPrefix(cs.URL, "http://example.com/cast/") || tv.Playing() != cs.URL || tv.Title() != "Reds @ Blues" {
+		t.Fatalf("cast = %+v, TV plays %q (%q)", cs, tv.Playing(), tv.Title())
+	}
+	var st CastStatus
+	call(t, viewer, "GET", fmt.Sprintf("/api/v1/cast/%d", cs.ID), "", 200, &st)
+	if st.State != "pending" || st.Device != "Living room" {
+		t.Fatalf("status = %+v", st)
+	}
+	call(t, admin, "GET", fmt.Sprintf("/api/v1/cast/%d", cs.ID), "", 404, nil) // someone else's
+	call(t, viewer, "DELETE", fmt.Sprintf("/api/v1/cast/%d", cs.ID), "", 204, nil)
+	deadline := time.Now().Add(3 * time.Second)
+	for tv.Stopped() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if tv.Stopped() != 1 || tv.Playing() != "" {
+		t.Fatalf("TV not stopped: %d %q", tv.Stopped(), tv.Playing())
+	}
+	call(t, viewer, "GET", fmt.Sprintf("/api/v1/cast/%d", cs.ID), "", 404, nil)
+
+	// The TV refuses the stream: no cast is left behind.
+	tv.FailLoad = true
+	call(t, viewer, "POST", "/api/v1/cast", `{"kind":"channel","id":1,"device":"192.168.1.40:8009"}`, 502, nil)
+	call(t, viewer, "GET", fmt.Sprintf("/api/v1/cast/%d", cs.ID+1), "", 404, nil)
+
+	call(t, viewer, "DELETE", "/api/v1/cast/devices/192.168.1.40%3A8009", "", 403, nil)
+	call(t, admin, "DELETE", "/api/v1/cast/devices/192.168.1.40%3A8009", "", 204, nil)
+	call(t, admin, "DELETE", "/api/v1/cast/devices/192.168.1.40%3A8009", "", 404, nil)
+}
+
+func TestLANBase(t *testing.T) {
+	if got := lanBase(context.Background(), "http://localhost:9191", "127.0.0.1:8009"); got != "http://127.0.0.1:9191" {
+		t.Fatalf("lanBase = %q", got)
+	}
+	if got := lanBase(context.Background(), "http://localhost", "127.0.0.1:8009"); got != "http://127.0.0.1" {
+		t.Fatalf("lanBase without port = %q", got)
+	}
+}
+
+// RISKWATCH_CAST_URL (the home address) is for callers on the home
+// network; a caller away from home gets the public address, which a TV on
+// their network can reach.
+func TestCastURLAwayFromHome(t *testing.T) {
+	env := newEnvWith(t, "test-key", func(o *Options) { o.CastURL = "http://192.168.1.20:9191" })
+	admin := env.asAdmin()
+	defer env.streams.Close()
+	call(t, admin, "POST", "/api/v1/providers", `{"name":"Up","kind":"m3u_upload","max_connections":2}`, 201, nil)
+	call(t, admin, "POST", "/api/v1/providers/1/upload", "#EXTM3U\n#EXTINF:-1,A\nhttp://127.0.0.1:1/a.ts\n", 200, nil)
+	call(t, admin, "POST", "/api/v1/channels", `{"name":"A","stream_ids":[1]}`, 201, nil)
+	for _, c := range []struct{ remote, want string }{
+		{"192.168.1.30:5000", "http://192.168.1.20:9191/cast/"},
+		{"203.0.113.9:5000", "http://example.com/cast/"},
+	} {
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/v1/cast", strings.NewReader(`{"kind":"channel","id":1}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = c.remote
+		rec := httptest.NewRecorder()
+		admin.ServeHTTP(rec, req)
+		if rec.Code != 201 || !strings.Contains(rec.Body.String(), `"url":"`+c.want) {
+			t.Errorf("from %s: %d %s", c.remote, rec.Code, rec.Body)
 		}
 	}
 }

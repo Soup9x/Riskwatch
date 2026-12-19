@@ -99,6 +99,10 @@ type Session struct {
 	cancel   context.CancelFunc
 	created  time.Time
 	lastSeen time.Time
+	// device names the TV the server told to play this cast, and onStop
+	// tells that TV to stop when the cast ends.
+	device string
+	onStop func()
 	// target is the playlist's EXT-X-TARGETDURATION, fixed once the first
 	// playlist is served and only ever raised: Safari stalls a live stream
 	// whose target duration moves between reloads.
@@ -127,9 +131,15 @@ func (m *Manager) Create(userID int64, label string, start StartFunc) (*Session,
 		}
 	}
 	for len(mine) >= m.opt.PerUser {
+		// The oldest cast goes, but one nobody opened yet goes first (a
+		// browser may prepare an AirPlay URL it never uses).
 		old := 0
 		for i, o := range mine {
-			if o.ID < mine[old].ID {
+			if p, q := o.State() == "pending", mine[old].State() == "pending"; p != q {
+				if p {
+					old = i
+				}
+			} else if o.ID < mine[old].ID {
 				old = i
 			}
 		}
@@ -154,6 +164,16 @@ func (m *Manager) Get(token string) *Session {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.byTok[token]
+}
+
+// Find returns a user's cast by id, or nil (ended casts are gone).
+func (m *Manager) Find(userID, id int64) *Session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s := m.byID[id]; s != nil && s.UserID == userID {
+		return s
+	}
+	return nil
 }
 
 // Stop ends a user's cast by id. It reports whether one was found.
@@ -208,8 +228,28 @@ func (s *Session) Stop() {
 	if s.timer != nil {
 		s.timer.Stop()
 	}
+	onStop := s.onStop
+	s.onStop = nil
 	s.mu.Unlock()
 	s.m.remove(s)
+	if onStop != nil {
+		go onStop()
+	}
+}
+
+// SetDevice records the TV the server told to play this cast; onStop runs
+// once (in its own goroutine) when the cast is stopped.
+func (s *Session) SetDevice(name string, onStop func()) {
+	s.mu.Lock()
+	s.device, s.onStop = name, onStop
+	s.mu.Unlock()
+}
+
+// Device is the name of the TV the server cast to, or "".
+func (s *Session) Device() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.device
 }
 
 func (s *Session) endLocked(err error) {

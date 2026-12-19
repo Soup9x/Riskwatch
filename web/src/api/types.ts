@@ -91,6 +91,9 @@ export type UpdateChange = S["UpdateChange"];
 export type WatchPlan = S["WatchPlan"];
 export type CastRequest = S["CastRequest"];
 export type CastSession = S["CastSession"];
+export type CastStatus = S["CastStatus"];
+/** A TV the server casts to (CastDevice in the API). */
+export type CastTV = S["CastDevice"];
 export type WatchPlanRequest = S["WatchPlanRequest"];
 export type UpdateHistoryEntry = S["UpdateHistoryEntry"];
 export type UpdateCommit = S["UpdateCommit"];

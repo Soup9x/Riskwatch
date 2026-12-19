@@ -12,6 +12,7 @@ import type { Doc } from "../lib/openapi";
 import type {
   CastRequest,
   CastSession,
+  CastStatus,
   AutoSettingsInput,
   AutoSourceInput,
   RedZoneInput,
@@ -1592,6 +1593,54 @@ export async function createCast(body: CastRequest): Promise<CastSession> {
 export async function stopCast(id: number): Promise<void> {
   const res = await api.DELETE("/cast/{id}", { params: { path: { id } } });
   if (!res.response.ok && res.response.status !== 404) unwrap(res);
+}
+
+/** getCast reports one of the caller's casts; null once it has ended. */
+export async function getCast(id: number): Promise<CastStatus | null> {
+  const res = await api.GET("/cast/{id}", { params: { path: { id } } });
+  if (res.response.status === 404) return null;
+  return unwrap(res);
+}
+
+/** useCastTVs lists the TVs the server casts to (saved ones, then any it
+ * finds on the network). Loaded only while a cast menu is open. */
+export function useCastTVs(enabled: boolean) {
+  return useQuery({
+    queryKey: ["cast-devices"],
+    queryFn: async () => unwrap(await api.GET("/cast/devices")).items,
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+/** useScanCastTVs looks for TVs on the network again. */
+export function useScanCastTVs() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => unwrap(await api.GET("/cast/devices", { params: { query: { refresh: true } } })).items,
+    onSuccess: (items) => qc.setQueryData(["cast-devices"], items),
+  });
+}
+
+/** useAddCastTV saves a TV by its IP address (admins). */
+export function useAddCastTV() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { host: string; name?: string }) => unwrap(await api.POST("/cast/devices", { body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["cast-devices"] }),
+  });
+}
+
+/** useRemoveCastTV forgets a saved TV (admins). */
+export function useRemoveCastTV() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const res = await api.DELETE("/cast/devices/{id}", { params: { path: { id } } });
+      if (!res.response.ok) unwrap(res);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["cast-devices"] }),
+  });
 }
 
 // ---- Account security and activity ----

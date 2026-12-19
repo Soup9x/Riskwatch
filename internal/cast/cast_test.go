@@ -335,3 +335,33 @@ func TestPlaylistTargetDurationIsStable(t *testing.T) {
 		t.Fatalf("after the long segment left: target %s, want 8 (never lowered)", got)
 	}
 }
+
+// A cast nobody opened yet (an AirPlay URL a browser prepared) gives way
+// before one a TV plays; Stop tells the TV.
+func TestManagerEvictsPendingFirst(t *testing.T) {
+	m := NewManager(Options{PerUser: 2})
+	src := &fakeSource{}
+	playing, _ := m.Create(1, "", func(context.Context) (Source, error) { return src, nil })
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	_, _ = playing.Playlist(ctx, segURL) // the fake sends nothing: only the state matters
+	cancel()
+	if s := playing.State(); s != "starting" && s != "running" {
+		t.Fatalf("state = %s", playing.State())
+	}
+	stopped := make(chan struct{})
+	playing.SetDevice("Living room", func() { close(stopped) })
+	prepared, _ := m.Create(1, "", nil)
+	third, _ := m.Create(1, "", nil)
+	if m.Get(prepared.Token) != nil || m.Get(playing.Token) == nil || m.Get(third.Token) == nil {
+		t.Fatal("the pending cast must go first")
+	}
+	if playing.Device() != "Living room" || m.Find(1, playing.ID) != playing || m.Find(2, playing.ID) != nil {
+		t.Fatal("Device/Find")
+	}
+	m.Stop(1, playing.ID)
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("onStop never ran")
+	}
+}

@@ -93,6 +93,9 @@ type Options struct {
 	// CastURL overrides the scheme and host of cast URLs (what TVs on the
 	// local network use); empty falls back to BaseURL, then the request.
 	CastURL string
+	// CastDevices are the TVs the server casts to itself. Nil uses saved
+	// TVs plus mDNS discovery.
+	CastDevices *cast.Directory
 	// TrustedProxies may set forwarding headers.
 	TrustedProxies []netip.Prefix
 	// Now is overridable for tests.
@@ -125,6 +128,7 @@ type server struct {
 	baseURL        string
 	castURL        string
 	cast           *cast.Manager
+	castDevices    *cast.Directory
 	trustedProxies []netip.Prefix
 	loginLimit     *auth.Limiter
 	tokenLimit     *auth.Limiter
@@ -163,6 +167,10 @@ func New(opts Options) http.Handler {
 	}
 	if s.streams != nil {
 		s.cast = cast.NewManager(cast.Options{})
+		s.castDevices = opts.CastDevices
+		if s.castDevices == nil && opts.DB != nil {
+			s.castDevices = cast.NewDirectory(opts.DB)
+		}
 	}
 
 	r := chi.NewRouter()
@@ -227,6 +235,10 @@ func (s *server) routesV1(r chi.Router) {
 			r.With(s.requireCatalog).Post("/watch/plan", s.handleWatchPlan)
 			r.With(s.requireCatalog).Post("/cast", s.handleCreateCast)
 			r.Delete("/cast/{id}", s.handleStopCast)
+			r.Get("/cast/{id}", s.handleCastStatus)
+			r.Get("/cast/devices", s.handleCastDevices)
+			r.With(requireAdmin).Post("/cast/devices", s.handleAddCastDevice)
+			r.With(requireAdmin).Delete("/cast/devices/{id}", s.handleDeleteCastDevice)
 			r.With(s.requireNotify).Group(s.routesMyNotify)
 
 			r.Group(func(r chi.Router) {
