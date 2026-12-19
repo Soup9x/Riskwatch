@@ -449,6 +449,8 @@ function PlayerView({
           playsInline
           // Safari's player: AirPlay and picture in picture from its controls.
           x-webkit-airplay={native ? "allow" : undefined}
+          // The Cast menu's AirPlay opens this player's own picker.
+          data-rw-airplay={native ? (streamId ? `stream:${streamId}` : `channel:${channelId}`) : undefined}
           onVolumeChange={(e) => {
             const v = e.currentTarget;
             if (!audioRef.current) return;

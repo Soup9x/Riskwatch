@@ -69,11 +69,19 @@ To get game reminders as notifications (iOS 16.4 or later), open the installed a
 
 ### Cast to your TV
 
-Open a game in the player, then press **AirPlay** (Safari on iPhone, iPad or Mac, to an Apple TV or AirPlay TV) or **Cast** (Chrome on a computer or Android, to a Chromecast or Google TV). The TV fetches the game straight from Riskwatch, so it needs to reach the server:
+Open a game in the player and press the **Cast** button. One menu lists:
+
+- **Your TVs**: Chromecasts and Google TVs that Riskwatch knows. Pick one and the server tells the TV to play the game itself, so this works from any phone or browser (iPhone, Brave, plain `http://` included).
+- **AirPlay** (Safari on iPhone, iPad or Mac): Apple's device picker opens straight away; once you choose the Apple TV the game moves there.
+- **Chrome's cast menu** (Chrome on a computer or Android): Google's own casting, which only works on **HTTPS** pages.
+
+**Adding your TVs (admins, once).** Riskwatch in Docker can't see devices on your network, so add each TV by its IP address: in the Cast menu press *Add a TV by IP address*. Find the address in the Google Home app (the TV → settings → *Device information*) or your router's device list, and give the TV a fixed address in the router so it doesn't change. If you'd rather have TVs found automatically, run the container with host networking (`network_mode: host` in `docker-compose.yml`); then *Look again* finds them.
+
+The TV fetches the game straight from Riskwatch, so it needs to reach the server:
 
 - If you open Riskwatch at `localhost`, or through a public address the TV can't use, set `RISKWATCH_CAST_URL=http://<server LAN address>:9191` in `/opt/riskwatch/.env` and re-run the installer (or `docker compose up -d`).
-- Chromecast only works when Riskwatch is opened over **HTTPS** (Google's rule for web pages); the Cast button is greyed out on `http://` addresses. AirPlay works over plain `http://`.
 - Behind Cloudflare Access, add a bypass rule for `/cast/*` (the links carry their own token) or set `RISKWATCH_CAST_URL` to the LAN address.
+- A cast to one of your TVs keeps playing when you close the player or lock your phone; a bar at the bottom (or the Cast menu) stops it, and stopping it stops the TV's player.
 
 ### Riskwatch on your Roku
 
