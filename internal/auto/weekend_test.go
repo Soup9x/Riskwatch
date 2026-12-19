@@ -894,6 +894,31 @@ func TestServiceSlotsFindLeague(t *testing.T) {
 	}
 }
 
+// AHL slots ("AHL 05: City vs City (12.16 10:30AM ET)") are an AHL series:
+// they match AHL games only, with city-only names, and an ECHL game of the
+// same cities at the same time is never picked.
+func TestAHLSlots(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 16, 14, 20, 0, 0, time.UTC)
+	ahl := f.league("thesportsdb", "AHL", "American Hockey League", "ice hockey", "team")
+	game := f.event(ahl, "a1", "Utisample Comets vs Bellsample Senators", time.Date(2026, 12, 16, 15, 30, 0, 0, time.UTC),
+		"", sports.SessionNone, f.team(ahl, "Utisample Comets", "Comets", "UTC", "Utisample"),
+		f.team(ahl, "Bellsample Senators", "Senators", "BSS", "Bellsample"))
+	echl := f.league("thesportsdb", "ECHL", "ECHL", "ice hockey", "team")
+	f.event(echl, "e1", "Utisample Owls vs Bellsample Hawks", time.Date(2026, 12, 16, 15, 30, 0, 0, time.UTC), "",
+		sports.SessionNone, f.team(echl, "Utisample Owls", "Owls", "UTO", "Utisample"),
+		f.team(echl, "Bellsample Hawks", "Hawks", "BSH", "Bellsample"))
+
+	f.stream(f.provA, "AHL Hockey", "AHL 05: Bellsample vs Utisample (12.16 10:30AM ET)")
+	f.source(SourceInput{Name: ptr("AHL Hockey")})
+	if res := f.run(); res.Matched != 1 {
+		t.Errorf("result = %+v", res)
+	}
+	if c, ok := f.channelsByKey()[fmt.Sprintf("e:%d", game)]; !ok || len(c.streams) != 1 {
+		t.Fatalf("AHL game channel = %+v (ok %v); have %v", c, ok, f.channelsByKey())
+	}
+}
+
 // A source limited to some leagues keeps only their games: a streaming
 // service's group also carries junior games, which get no channel and no
 // issue. Same-named leagues from another data source count too.

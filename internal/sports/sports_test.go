@@ -297,6 +297,42 @@ func TestTheSportsDBRally(t *testing.T) {
 	}
 }
 
+// Team leagues on the free key: the next and past lists hold a game each
+// and the season list stops in October, so the week's round and the one
+// after it are read whole (Nolan's AHL had 3 of the day's 9 games before).
+func TestTheSportsDBTeamRounds(t *testing.T) {
+	f := newFixture(t)
+	f.route("/tsdb/testkey/lookupleague.php?id=7001", "tsdb_hockey_league.json")
+	f.route("/tsdb/testkey/eventsseason.php?id=7001&s=2026-2027", "tsdb_hockey_season.json")
+	f.route("/tsdb/testkey/eventsnextleague.php?id=7001", "tsdb_hockey_next.json")
+	f.route("/tsdb/testkey/eventspastleague.php?id=7001", "")
+	f.route("/tsdb/testkey/eventsround.php?id=7001&r=12&s=2026-2027", "tsdb_hockey_round12.json")
+	f.route("/tsdb/testkey/eventsround.php?id=7001&r=13&s=2026-2027", "tsdb_hockey_round13.json")
+	l := f.league(t, LeagueInput{Source: ptr(SourceTheSportsDB), SourceKey: ptr("7001"), DaysBack: ptr(1), DaysAhead: ptr(7)})
+	if l.Kind != KindTeam {
+		t.Fatalf("kind = %s", l.Kind)
+	}
+	rec, err := f.svc.RefreshNow(context.Background(), l.ID, false)
+	if err != nil || rec.Status == StatusFailed {
+		t.Fatalf("refresh = %+v, %v", rec, err)
+	}
+	var names []string
+	for _, e := range f.events(t, l.ID, false) {
+		names = append(names, e.Name)
+	}
+	want := []string{"Hamilton Hammers vs Rochester Americans", "Iowa Wild vs Lehigh Valley Phantoms",
+		"Milwaukee Admirals vs Grand Rapids Griffins", "Utica Comets vs Belleville Senators"}
+	if strings.Join(names, ", ") != strings.Join(want, ", ") {
+		t.Errorf("events = %v, want %v", names, want)
+	}
+	// Round 1 (October) is outside the window, so it is never read.
+	for _, h := range f.hits {
+		if strings.Contains(h, "eventsround.php") && strings.Contains(h, "r=1&") {
+			t.Errorf("read %s", h)
+		}
+	}
+}
+
 func TestTheSportsDBNameFromSource(t *testing.T) {
 	f := newFixture(t)
 	f.route("/tsdb/testkey/lookupleague.php?id=9999", "tsdb_lookupleague.json")
