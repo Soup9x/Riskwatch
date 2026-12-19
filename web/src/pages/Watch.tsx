@@ -148,7 +148,7 @@ function NowNext({ channelId, name }: { channelId: number; name: string }) {
           <li key={`${p.start}-${p.title}`} className="flex items-baseline gap-3">
             <span className="w-44 shrink-0 text-xs tabular-nums text-muted">{formatRange(p.start, p.stop)}</span>
             <span className={`min-w-0 truncate ${airing ? "font-medium" : "text-muted"} ${p.dummy ? "italic" : ""}`}>
-              {airing && <span className="mr-1.5 rounded bg-live px-1 text-[10px] font-semibold text-white">NOW</span>}
+              {airing && <span className="mr-1.5 rounded bg-live px-1 text-[10px] font-semibold text-on-accent">NOW</span>}
               {p.title}
               {p.sub_title && <span className="text-muted"> · {p.sub_title}</span>}
             </span>

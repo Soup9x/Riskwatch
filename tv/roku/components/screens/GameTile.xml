@@ -12,7 +12,7 @@
   <script type="text/brightscript" uri="pkg:/components/screens/GameTile.brs" />
   <children>
     <Rectangle id="bg" width="420" height="220" color="0x17171BFF" />
-    <Rectangle id="liveBar" width="420" height="6" color="0xEF4444FF" visible="false" />
+    <Rectangle id="liveBar" width="420" height="6" color="0xFF7426FF" visible="false" />
     <Label id="when" translation="[20,18]" width="250" height="30" color="0x9CA3AFFF" />
     <Label id="league" translation="[270,18]" width="130" height="30" horizAlign="right" color="0x6B7280FF" />
     <Poster id="logoA" translation="[20,58]" width="72" height="72" loadDisplayMode="scaleToFit" />

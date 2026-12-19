@@ -5,7 +5,7 @@ import { highlightParts } from "../lib/order";
 type Variant = "primary" | "default" | "danger" | "ghost";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-accent text-white hover:bg-accent-hover border-transparent shadow-sm shadow-accent/20",
+  primary: "bg-accent text-on-accent hover:bg-accent-hover border-transparent shadow-sm shadow-accent/20",
   default: "bg-panel-hover text-fg hover:bg-border border-border",
   danger: "bg-transparent text-accent-fg hover:bg-live/10 border-live/40",
   ghost: "bg-transparent text-muted hover:text-fg hover:bg-panel-hover border-transparent",
@@ -26,7 +26,7 @@ export function Button({
 }
 
 const fieldClass =
-  "rounded-lg border border-border bg-field px-3 py-1.5 text-sm text-fg placeholder:text-muted/70 transition-colors hover:border-[#33333a] focus:border-accent-fg/60 focus:outline-none";
+  "rounded-lg border border-border bg-field px-3 py-1.5 text-sm text-fg placeholder:text-muted/70 transition-colors hover:border-edge-hover focus:border-accent-fg/60 focus:outline-none";
 
 export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={`${fieldClass} ${className}`} />;
@@ -134,7 +134,7 @@ export function Modal({ title, onClose, children, wide }: { title: ReactNode; on
         role="dialog"
         aria-modal="true"
         tabIndex={-1}
-        className={`rw-pop flex max-h-[90vh] w-full ${wide ? "max-w-5xl" : "max-w-2xl"} flex-col overflow-hidden rounded-2xl border border-[#2a2a30] bg-panel shadow-2xl shadow-black/80 focus:outline-none`}
+        className={`rw-pop flex max-h-[90vh] w-full ${wide ? "max-w-5xl" : "max-w-2xl"} flex-col overflow-hidden rounded-2xl border border-edge bg-panel shadow-2xl shadow-black/80 focus:outline-none`}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 border-b border-border px-6 py-4">
@@ -197,7 +197,7 @@ export function Logo({ src: raw, name }: { src: string; name: string }) {
       referrerPolicy="no-referrer"
       // A light halo keeps dark logos (dark purple, navy, black) visible on
       // the black theme without washing out white ones.
-      className="h-7 w-10 shrink-0 rounded-md bg-[#3a3a42] object-contain p-0.5 [filter:drop-shadow(0_0_1px_rgba(255,255,255,0.9))_drop-shadow(0_0_3px_rgba(255,255,255,0.35))]"
+      className="h-7 w-10 shrink-0 rounded-md bg-plate object-contain p-0.5 [filter:drop-shadow(0_0_1px_rgba(255,255,255,0.9))_drop-shadow(0_0_3px_rgba(255,255,255,0.35))]"
       onError={(e) => (e.currentTarget.style.visibility = "hidden")}
     />
   );
@@ -358,7 +358,7 @@ export function Popover({ label, icon, children }: { label: string; icon: ReactN
         <div
           role="dialog"
           aria-label={label}
-          className="rw-pop fixed inset-x-4 z-30 mt-2 rounded-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:w-72 border border-[#2a2a30] bg-panel p-4 shadow-2xl shadow-black/70"
+          className="rw-pop fixed inset-x-4 z-30 mt-2 rounded-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:w-72 border border-edge bg-panel p-4 shadow-2xl shadow-black/70"
         >
           {children}
         </div>

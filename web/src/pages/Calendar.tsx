@@ -148,7 +148,7 @@ export default function CalendarPage() {
                   } ${inMonth ? "" : "opacity-45"}`}
                 >
                   <span
-                    className={`self-end rounded-full px-1.5 text-xs tabular-nums ${d === today ? "bg-accent font-bold text-white" : "text-muted"}`}
+                    className={`self-end rounded-full px-1.5 text-xs tabular-nums ${d === today ? "bg-accent font-bold text-on-accent" : "text-muted"}`}
                   >
                     {Number(d.slice(8))}
                   </span>

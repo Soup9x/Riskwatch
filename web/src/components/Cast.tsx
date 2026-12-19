@@ -391,7 +391,7 @@ function CastBar() {
   const { state, notice, stop } = useCast();
   const detached = !!state && (state.device !== "airplay" || !!state.hidden);
   return (
-    <div className="rw-pop fixed bottom-4 left-4 z-50 flex max-w-[92vw] items-center gap-2 rounded-full border border-[#2a2a30] bg-[#141417] py-1.5 pr-1.5 pl-3 text-sm shadow-2xl shadow-black/80 ring-1 ring-accent/25">
+    <div className="rw-pop fixed bottom-4 left-4 z-50 flex max-w-[92vw] items-center gap-2 rounded-full border border-edge bg-chrome py-1.5 pr-1.5 pl-3 text-sm shadow-2xl shadow-black/80 ring-1 ring-accent/25">
       {state?.device === "airplay" ? <AirPlayIcon size={16} /> : <CastIcon size={16} />}
       {state && detached ? (
         <>
@@ -408,7 +408,7 @@ function CastBar() {
           <button
             type="button"
             onClick={stop}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent px-2.5 py-1 text-xs font-semibold text-white hover:bg-accent-hover"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent px-2.5 py-1 text-xs font-semibold text-on-accent hover:bg-accent-hover"
           >
             <CloseIcon size={12} /> Stop casting
           </button>
@@ -428,7 +428,7 @@ export function CastButtons({ target, title, held = true, className }: { target:
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const casting = isCasting(state, target) ? state : null;
-  const lit = "!bg-accent !text-white";
+  const lit = "!bg-accent !text-on-accent";
   const label = casting ? `Casting to ${castDeviceLabel(casting)}` : "Cast to a TV";
   return (
     <>
@@ -530,7 +530,7 @@ function CastMenu({
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
-      className={`rw-pop fixed z-[70] flex max-h-[min(70vh,28rem)] flex-col overflow-hidden rounded-2xl border border-[#2a2a30] bg-panel shadow-2xl shadow-black/80 ${
+      className={`rw-pop fixed z-[70] flex max-h-[min(70vh,28rem)] flex-col overflow-hidden rounded-2xl border border-edge bg-panel shadow-2xl shadow-black/80 ${
         place ? "w-80" : "inset-x-2 bottom-[max(0.5rem,env(safe-area-inset-bottom))]"
       }`}
     >
