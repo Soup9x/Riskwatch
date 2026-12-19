@@ -11,7 +11,7 @@
   <script type="text/brightscript" uri="pkg:/components/screens/HomeScreen.brs" />
   <children>
     <Rectangle width="1920" height="1080" color="0x0B0B0CFF" />
-    <Rectangle width="8" height="44" translation="[96,58]" color="0xB91C1CFF" />
+    <Rectangle width="8" height="44" translation="[96,58]" color="0xF26B1DFF" />
     <Label id="brand" text="Riskwatch" translation="[118,52]" height="56" vertAlign="center" color="0xF4F4F5FF" />
     <Label id="clock" translation="[1324,52]" width="500" height="56" horizAlign="right" vertAlign="center" color="0x9CA3AFFF" />
     <Label id="msg" translation="[96,440]" width="1728" horizAlign="center" wrap="true" color="0x9CA3AFFF" />
@@ -29,7 +29,7 @@
       rowLabelColor="0xF4F4F5FF"
       rowFocusAnimationStyle="floatingFocus"
       vertFocusAnimationStyle="floatingFocus"
-      focusBitmapBlendColor="0xB91C1CFF"
+      focusBitmapBlendColor="0xF26B1DFF"
       drawFocusFeedback="true" />
     <Label id="hint" text="★  Refresh · sign out" translation="[96,1000]" color="0x6B7280FF" />
     <Timer id="tick" repeat="true" duration="20" />

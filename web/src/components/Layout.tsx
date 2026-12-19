@@ -5,7 +5,7 @@ import { useUser } from "../lib/user";
 import {
   ActivityIcon,
   ChevronIcon,
-  EyeLogo,
+  HexLogo,
   GearIcon,
   ListIcon,
   LogoutIcon,
@@ -164,8 +164,8 @@ export default function Layout() {
 function Brand() {
   return (
     <Link to="/" className="flex items-center gap-2.5">
-      <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[#7f1d1d] text-[#fecaca] shadow-lg shadow-accent/30 ring-1 ring-[#991b1b]">
-        <EyeLogo size={17} />
+      <span className="drop-shadow-[0_2px_8px_color-mix(in_oklab,var(--color-accent)_35%,transparent)]">
+        <HexLogo size={34} />
       </span>
       <span className="font-display text-lg font-bold tracking-tight text-strong">Riskwatch</span>
     </Link>
@@ -318,7 +318,7 @@ function UserBox() {
   return (
     <div ref={ref} className="relative">
       {open && (
-        <div role="menu" aria-label="Account" className="rw-pop absolute inset-x-0 bottom-full z-50 mb-2 rounded-xl border border-[#2a2a30] bg-panel p-1.5 shadow-2xl shadow-black/70">
+        <div role="menu" aria-label="Account" className="rw-pop absolute inset-x-0 bottom-full z-50 mb-2 rounded-xl border border-edge bg-panel p-1.5 shadow-2xl shadow-black/70">
           <Link role="menuitem" to="/account" className={item} onClick={close}>
             <UserIcon /> Profile and apps
           </Link>
@@ -348,7 +348,7 @@ function UserBox() {
         className={`flex w-full items-center gap-2.5 rounded-xl border bg-panel p-2.5 text-left transition-colors ${open ? "border-raised-line" : "border-border hover:border-raised-line"}`}
         title="Your account"
       >
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#450a0a] text-sm font-bold text-[#fecaca] uppercase">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent-soft text-sm font-bold text-accent-fg ring-1 ring-accent-line uppercase">
           {user.username.slice(0, 1)}
         </span>
         <span className="min-w-0 flex-1">

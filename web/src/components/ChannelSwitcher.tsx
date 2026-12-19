@@ -39,7 +39,7 @@ export function ChannelSwitcher({
   const row = "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-panel-hover";
 
   return (
-    <div className="flex max-h-full flex-col overflow-hidden rounded-xl border border-[#2a2a30] bg-panel shadow-2xl shadow-black/80">
+    <div className="flex max-h-full flex-col overflow-hidden rounded-xl border border-edge bg-panel shadow-2xl shadow-black/80">
       <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
         <h3 className="flex-1 truncate font-display text-base font-bold text-strong">{heading}</h3>
         <button

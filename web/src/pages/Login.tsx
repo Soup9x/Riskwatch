@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { useLogin, useLoginTwoFactor, useSetup } from "../api/queries";
 import type { TwoFactorChallenge } from "../api/types";
 import { Button, ErrorText, Field, Input } from "../components/ui";
+import { HexLogo } from "../components/icons";
 
 /** SignIn is the first-run setup form or the sign-in form, with a second
  * step for a two-factor code. */
@@ -90,9 +91,9 @@ function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen items-center justify-center px-4">
       <div className="flex w-full max-w-sm flex-col gap-4 rounded-2xl border border-border bg-panel p-6">
-        <div className="flex items-center gap-2">
-          <img src="/favicon.svg" alt="" className="h-7 w-7" />
-          <span className="text-lg font-semibold">Riskwatch</span>
+        <div className="flex items-center gap-2.5">
+          <HexLogo size={32} />
+          <span className="font-display text-lg font-bold tracking-tight text-strong">Riskwatch</span>
         </div>
         {children}
       </div>

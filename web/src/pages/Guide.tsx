@@ -196,13 +196,13 @@ function Row({ row, start, end, now, onOpen }: { row: GuideRow; start: Date; end
                   ? "border-dashed border-border bg-transparent text-muted hover:bg-panel-hover"
                   : airing
                     ? "border-accent-line bg-accent-soft text-strong hover:border-live/70"
-                    : "border-transparent bg-[#16161a] hover:bg-panel-hover"
+                    : "border-transparent bg-field hover:bg-panel-hover"
               }`}
               title={`${p.title} · ${formatRange(p.start, p.stop)}`}
             >
               <div className="flex items-center gap-1 truncate text-[13px] leading-tight">
                 {pos.clippedStart && <span className="text-muted">‹</span>}
-                {p.is_live && <span className="rounded bg-live px-1 text-[10px] font-semibold text-white">LIVE</span>}
+                {p.is_live && <span className="rounded bg-live px-1 text-[10px] font-semibold text-on-accent">LIVE</span>}
                 {p.is_new && !p.is_live && <span className="rounded bg-ok/20 px-1 text-[10px] font-semibold text-ok">NEW</span>}
                 <span className={`truncate ${p.dummy ? "italic" : "font-medium"}`}>{p.title}</span>
               </div>

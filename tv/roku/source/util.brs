@@ -7,12 +7,12 @@ function rwTheme() as Object
         bg: "0x0B0B0CFF"
         panel: "0x17171BFF"
         raised: "0x2A2A31FF"
-        accent: "0xB91C1CFF"
-        accentFg: "0xF87171FF"
+        accent: "0xF26B1DFF"
+        accentFg: "0xFF9A5CFF"
         text: "0xF4F4F5FF"
         muted: "0x9CA3AFFF"
         faint: "0x6B7280FF"
-        live: "0xEF4444FF"
+        live: "0xFF7426FF"
     }
 end function
 

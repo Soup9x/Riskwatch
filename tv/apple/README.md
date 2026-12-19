@@ -56,6 +56,6 @@ instead; it plays from your server the same way.
   `Rows.kt`); `Models.swift` is the API JSON; `Api.swift` the HTTP client.
   `swift test` runs their tests on a Mac or Linux (the package only compiles
   those three files).
-- `tools/icons.py` redraws the app icon layers and top shelf images.
+- `node tools/brand/render.mjs` (from the repository root) redraws the app icon layers and top shelf images with every other brand image.
 - CI (`.github/workflows/apple-tv.yml`, macOS runner) runs the tests and
   builds the app unsigned for the simulator and for devices.

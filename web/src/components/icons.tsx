@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { EYE_PATH, EYE_TRANSFORM, HEX_PATH } from "../lib/theme";
 
 /** Small stroke icons (24×24 grid), sized by the size prop and coloured by currentColor. */
 function Icon({ size = 16, children, fill = false }: { size?: number; children: ReactNode; fill?: boolean }) {
@@ -214,4 +215,15 @@ export const BackIcon = ({ size }: P) => (
   <Icon size={size}>
     <path d="M19 12H5M11 6l-6 6 6 6" />
   </Icon>
+);
+
+/** The Riskwatch logo: the eye in a hexagon (after Havron's H), in the theme's accent. */
+export const HexLogo = ({ size = 32 }: P) => (
+  <svg width={(size * 104) / 120} height={size} viewBox="0 0 104 120" aria-hidden="true" className="shrink-0">
+    <path d={HEX_PATH} className="fill-accent stroke-accent" strokeWidth="8" strokeLinejoin="round" />
+    <g transform={EYE_TRANSFORM} fill="none" className="stroke-on-accent" strokeWidth="3.3" strokeLinejoin="round">
+      <path d={EYE_PATH} />
+      <circle cx="12" cy="12" r="3.3" className="fill-on-accent" stroke="none" />
+    </g>
+  </svg>
 );

@@ -11,7 +11,7 @@
   <script type="text/brightscript" uri="pkg:/components/screens/OptionsScreen.brs" />
   <children>
     <Rectangle width="1920" height="1080" color="0x0B0B0CF2" />
-    <Rectangle width="8" height="56" translation="[160,150]" color="0xB91C1CFF" />
+    <Rectangle width="8" height="56" translation="[160,150]" color="0xF26B1DFF" />
     <Label id="heading" translation="[186,140]" width="1500" height="76" vertAlign="center" color="0xF4F4F5FF" />
     <Label id="note" translation="[186,220]" width="1500" color="0x9CA3AFFF" />
     <LabelList
@@ -20,8 +20,8 @@
       itemSize="[1200,76]"
       numRows="9"
       color="0xD4D4D8FF"
-      focusedColor="0xFFFFFFFF"
-      focusBitmapBlendColor="0xB91C1CFF"
+      focusedColor="0x16181DFF"
+      focusBitmapBlendColor="0xF26B1DFF"
       vertFocusAnimationStyle="floatingFocus" />
   </children>
 </component>

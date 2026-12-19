@@ -402,16 +402,16 @@ function PlayerDock({
         style={phone ? undefined : { ...placement, width }}
         className={
           sheet
-            ? "rw-sheet rw-pop fixed inset-0 z-50 flex flex-col overflow-y-auto overscroll-contain bg-[#0c0c0e]"
+            ? "rw-sheet rw-pop fixed inset-0 z-50 flex flex-col overflow-y-auto overscroll-contain bg-deep"
             : mini
-              ? "rw-mini rw-pop fixed inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-50 flex flex-row-reverse items-center overflow-hidden rounded-xl border border-[#2a2a30] bg-[#141417] shadow-2xl shadow-black/80 ring-1 ring-accent/25"
-              : `rw-pop fixed z-50 overflow-hidden rounded-2xl border border-[#2a2a30] bg-[#0c0c0e] shadow-2xl shadow-black/80 ring-1 ring-accent/25 ${
+              ? "rw-mini rw-pop fixed inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-50 flex flex-row-reverse items-center overflow-hidden rounded-xl border border-edge bg-chrome shadow-2xl shadow-black/80 ring-1 ring-accent/25"
+              : `rw-pop fixed z-50 overflow-hidden rounded-2xl border border-edge bg-deep shadow-2xl shadow-black/80 ring-1 ring-accent/25 ${
                   mode === "tab" ? "hidden" : ""
                 }`
         }
       >
         {sheet && (
-          <div className={`flex items-center gap-2 border-b border-border bg-[#141417] py-2 pr-2 pl-1 ${fill ? "hidden" : ""}`}>
+          <div className={`flex items-center gap-2 border-b border-border bg-chrome py-2 pr-2 pl-1 ${fill ? "hidden" : ""}`}>
             <button type="button" className={bigIcon} onClick={() => onMode("tab")} title="Minimise" aria-label="Minimise">
               <ChevronIcon size={22} />
             </button>
@@ -420,7 +420,7 @@ function PlayerDock({
             <button
               type="button"
               onClick={dock.close}
-              className="inline-flex rounded-full bg-accent p-2 text-white"
+              className="inline-flex rounded-full bg-accent p-2 text-on-accent"
               title="Close and stop the stream"
               aria-label="Close player and stop the stream"
             >
@@ -440,7 +440,7 @@ function PlayerDock({
             <button
               type="button"
               onClick={dock.close}
-              className="inline-flex rounded-full bg-accent p-2 text-white"
+              className="inline-flex rounded-full bg-accent p-2 text-on-accent"
               title="Close and stop the stream"
               aria-label="Close player and stop the stream"
             >
@@ -450,7 +450,7 @@ function PlayerDock({
         )}
         {!phone && (
         <div
-          className="flex cursor-grab touch-none select-none items-center gap-1 border-b border-border bg-[#141417] py-2 pr-2 pl-3 active:cursor-grabbing"
+          className="flex cursor-grab touch-none select-none items-center gap-1 border-b border-border bg-chrome py-2 pr-2 pl-3 active:cursor-grabbing"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
@@ -481,7 +481,7 @@ function PlayerDock({
                   key={l}
                   type="button"
                   onClick={() => dock.setLayout(l)}
-                  className={`rounded-md px-2 py-0.5 text-xs ${l === layout ? "bg-accent text-white" : "text-muted hover:text-strong"}`}
+                  className={`rounded-md px-2 py-0.5 text-xs ${l === layout ? "bg-accent text-on-accent" : "text-muted hover:text-strong"}`}
                   aria-pressed={l === layout}
                 >
                   {layoutLabel(l)}
@@ -561,7 +561,7 @@ function PlayerDock({
           <button
             type="button"
             onClick={dock.close}
-            className="ml-0.5 inline-flex rounded-lg bg-accent p-1.5 text-white transition-colors hover:bg-accent-hover"
+            className="ml-0.5 inline-flex rounded-lg bg-accent p-1.5 text-on-accent transition-colors hover:bg-accent-hover"
             title={multi ? "Close and stop every stream" : "Close and stop the stream"}
             aria-label="Close player and stop the stream"
           >
@@ -611,7 +611,7 @@ function PlayerDock({
             ))}
           </div>
           {showOverlay && (
-            <div className={`absolute inset-0 z-10 flex justify-center p-3 ${sheet ? "bg-[#0c0c0e]/95 pt-[calc(0.75rem+env(safe-area-inset-top))]" : "bg-black/70"}`}>
+            <div className={`absolute inset-0 z-10 flex justify-center p-3 ${sheet ? "bg-deep/95 pt-[calc(0.75rem+env(safe-area-inset-top))]" : "bg-black/70"}`}>
               <div className="flex h-full w-full max-w-xl flex-col">
                 {pending ? (
                   <LimitWarning pending={pending} onResolve={onResolve} />
@@ -714,7 +714,7 @@ function PlayerDock({
       </div>
 
       {mode === "tab" && !phone && (
-        <div className="rw-pop fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-full border border-[#2a2a30] bg-[#141417] py-1.5 pr-1.5 pl-3 shadow-2xl shadow-black/80 ring-1 ring-accent/25">
+        <div className="rw-pop fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-full border border-edge bg-chrome py-1.5 pr-1.5 pl-3 shadow-2xl shadow-black/80 ring-1 ring-accent/25">
           <LiveBadge />
           <button
             type="button"
@@ -730,7 +730,7 @@ function PlayerDock({
           <button
             type="button"
             onClick={dock.close}
-            className="inline-flex rounded-full bg-accent p-1.5 text-white transition-colors hover:bg-accent-hover"
+            className="inline-flex rounded-full bg-accent p-1.5 text-on-accent transition-colors hover:bg-accent-hover"
             title="Close and stop the stream"
             aria-label="Close player and stop the stream"
           >
@@ -796,7 +796,7 @@ function Tile({
           <span className="min-w-0 flex-1 truncate font-semibold text-white">{title}</span>
           {focused ? (
             <span
-              className="inline-flex items-center gap-1 rounded bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-white"
+              className="inline-flex items-center gap-1 rounded bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-on-accent"
               title="This tile has the sound"
             >
               <SoundIcon size={11} /> Sound
@@ -805,7 +805,7 @@ function Tile({
             <button
               type="button"
               onClick={onFocus}
-              className="pointer-events-auto inline-flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-white hover:bg-accent"
+              className="pointer-events-auto inline-flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-white hover:bg-accent hover:text-on-accent"
               title="Play this tile's sound"
             >
               <SoundIcon size={11} /> Listen
@@ -814,7 +814,7 @@ function Tile({
           <button
             type="button"
             onClick={onSwitch}
-            className="pointer-events-auto inline-flex rounded bg-black/60 p-1 text-white hover:bg-accent"
+            className="pointer-events-auto inline-flex rounded bg-black/60 p-1 text-white hover:bg-accent hover:text-on-accent"
             title="Switch this tile"
             aria-label={`Switch tile ${index + 1}`}
           >
@@ -823,7 +823,7 @@ function Tile({
           <button
             type="button"
             onClick={onRemove}
-            className="pointer-events-auto inline-flex rounded bg-black/60 p-1 text-white hover:bg-accent"
+            className="pointer-events-auto inline-flex rounded bg-black/60 p-1 text-white hover:bg-accent hover:text-on-accent"
             title="Close this tile and stop its stream"
             aria-label={`Close tile ${index + 1}`}
           >
@@ -833,7 +833,7 @@ function Tile({
       )}
       {multi && focused && (
         <span
-          className="rw-tile-bar pointer-events-none absolute bottom-1.5 left-1.5 inline-flex rounded bg-accent/90 p-1 text-white group-hover:hidden"
+          className="rw-tile-bar pointer-events-none absolute bottom-1.5 left-1.5 inline-flex rounded bg-accent/90 p-1 text-on-accent group-hover:hidden"
           title="This tile has the sound"
         >
           <SoundIcon size={12} />

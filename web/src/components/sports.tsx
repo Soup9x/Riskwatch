@@ -395,7 +395,7 @@ function EventPane({ id, onClose }: { id: number; onClose: () => void }) {
   return (
     <aside
       aria-label="Game details"
-      className="rw-pop sticky top-6 flex max-h-[calc(100vh-3rem)] flex-col overflow-hidden rounded-2xl border border-[#2a2a30] bg-panel shadow-2xl shadow-black/60"
+      className="rw-pop sticky top-6 flex max-h-[calc(100vh-3rem)] flex-col overflow-hidden rounded-2xl border border-edge bg-panel shadow-2xl shadow-black/60"
     >
       <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3">
         <h2 className="truncate font-display text-base font-bold text-strong">{e ? eventTitle(e) : "Event"}</h2>

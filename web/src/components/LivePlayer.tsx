@@ -484,7 +484,7 @@ function PlayerView({
       {!compact && (
         <div className="rw-player-extra flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted">
           <span>
-            {state.kind === "playing" && <span className="mr-2 rounded bg-live px-1 text-[10px] font-semibold text-white">LIVE</span>}
+            {state.kind === "playing" && <span className="mr-2 rounded bg-live px-1 text-[10px] font-semibold text-on-accent">LIVE</span>}
             {codecs.length > 0 && codecs.join(" · ")}
             {native && state.kind === "playing" && <span>Safari player · AirPlay and picture in picture in its controls</span>}
             {preset && <span className="ml-2 rounded bg-panel-hover px-1 text-[10px]">converted</span>}

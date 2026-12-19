@@ -1,31 +1,120 @@
 @import "tailwindcss";
 
-/* Theme tokens: near-black surfaces with dark red accents. Use these
-   (bg-surface, bg-panel, text-muted, border-border, ...) rather than raw
-   palette colours so the look stays consistent. */
+/* Theme tokens. Use these (bg-surface, bg-panel, text-muted, border-border,
+   bg-accent + text-on-accent, ...) rather than raw palette colours, so every
+   colour theme (lib/theme.ts) applies everywhere. The values here are the
+   default theme, Havron: charcoal with Havron orange (#f26b1d, the accent is
+   for live things), text on orange in Havron's dark ink. */
 @theme {
+  --color-surface: #0b0c0f;
+  --color-sidebar: #0f1014;
+  --color-panel: #13151a;
+  --color-panel-hover: #1b1e24;
+  --color-field: #171920;
+  --color-border: #25282f;
+  /* Popovers, windows and the player's frame. */
+  --color-chrome: #15171c;
+  --color-deep: #0d0e11;
+  --color-edge: #2b2e36;
+  --color-edge-hover: #353943;
+  /* Neutral "selected" surface for active toggles and chips (the accent is kept for live). */
+  --color-raised: #2e3139;
+  --color-raised-line: #464a54;
+  --color-plate: #3a3d46;
+  --color-fg: #e5e6e9;
+  --color-strong: #fafafa;
+  --color-muted: #a3a6ae;
+  --color-accent: #f26b1d;
+  --color-accent-hover: #ff8236;
+  --color-on-accent: #16181d;
+  --color-accent-soft: #24150c;
+  --color-accent-line: #5c2c10;
+  --color-accent-fg: #ff9a5c;
+  --color-live: #ff7426;
+  --color-ok: #22c55e;
+  --color-warn: #facc15;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Other themes override the variables. Keep the ids in step with lib/theme.ts
+   and the start-up script in index.html. */
+:root[data-theme="oled"] {
+  --color-surface: #000000;
+  --color-sidebar: #050506;
+  --color-panel: #0b0b0d;
+  --color-panel-hover: #151519;
+  --color-field: #101013;
+  --color-border: #1f1f24;
+  --color-chrome: #0e0e11;
+  --color-deep: #000000;
+  --color-edge: #26262c;
+  --color-edge-hover: #303037;
+}
+:root[data-theme="crimson"] {
   --color-surface: #09090b;
   --color-sidebar: #0e0e11;
   --color-panel: #121215;
   --color-panel-hover: #1b1b20;
   --color-field: #16161a;
   --color-border: #24242a;
-  /* Neutral "selected" surface for active toggles and chips (red is kept for live). */
+  --color-chrome: #141417;
+  --color-deep: #0c0c0e;
+  --color-edge: #2a2a30;
+  --color-edge-hover: #33333a;
   --color-raised: #2e2e35;
   --color-raised-line: #45454e;
+  --color-plate: #3a3a42;
   --color-fg: #e4e4e7;
-  --color-strong: #fafafa;
   --color-muted: #a1a1aa;
   --color-accent: #b91c1c;
   --color-accent-hover: #dc2626;
+  --color-on-accent: #ffffff;
   --color-accent-soft: #1d0d0f;
   --color-accent-line: #4c1515;
   --color-accent-fg: #f87171;
   --color-live: #ef4444;
-  --color-ok: #22c55e;
   --color-warn: #f59e0b;
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Space Grotesk", "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+:root[data-theme="cobalt"] {
+  --color-surface: #0a0c10;
+  --color-sidebar: #0d1016;
+  --color-panel: #12151b;
+  --color-panel-hover: #1a1f28;
+  --color-field: #161a22;
+  --color-border: #232a35;
+  --color-chrome: #141820;
+  --color-deep: #0b0e13;
+  --color-edge: #29313e;
+  --color-edge-hover: #343e4d;
+  --color-accent: #2563eb;
+  --color-accent-hover: #3b82f6;
+  --color-on-accent: #ffffff;
+  --color-accent-soft: #0c1527;
+  --color-accent-line: #1d3a74;
+  --color-accent-fg: #7cb0ff;
+  --color-live: #3b82f6;
+  --color-warn: #f59e0b;
+}
+:root[data-theme="violet"] {
+  --color-surface: #0c0b10;
+  --color-sidebar: #100e16;
+  --color-panel: #15131b;
+  --color-panel-hover: #1e1b27;
+  --color-field: #191621;
+  --color-border: #282433;
+  --color-chrome: #17141e;
+  --color-deep: #0d0c12;
+  --color-edge: #2f2a3b;
+  --color-edge-hover: #3a3448;
+  --color-accent: #7c3aed;
+  --color-accent-hover: #8b5cf6;
+  --color-on-accent: #ffffff;
+  --color-accent-soft: #170f29;
+  --color-accent-line: #3d2475;
+  --color-accent-fg: #b794ff;
+  --color-live: #a855f7;
+  --color-warn: #f59e0b;
 }
 
 html {
@@ -60,7 +149,7 @@ body {
 /* Thin, dark scrollbars. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #2a2a30 transparent;
+  scrollbar-color: var(--color-edge) transparent;
 }
 
 :focus-visible {

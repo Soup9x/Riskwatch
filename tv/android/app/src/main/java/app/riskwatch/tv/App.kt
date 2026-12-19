@@ -61,8 +61,8 @@ import java.time.ZoneId
 val Bg = Color(0xFF0B0B0C)
 val Panel = Color(0xFF17171A)
 val Muted = Color(0xFF9A9AA2)
-val Accent = Color(0xFFB3202A)
-val LiveRed = Color(0xFFE5484D)
+val Accent = Color(0xFFF26B1D)
+val LiveRed = Color(0xFFFF7426)
 
 private sealed interface Screen {
     data object Setup : Screen
