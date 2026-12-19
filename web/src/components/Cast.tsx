@@ -608,8 +608,8 @@ function CastMenu({
             <p className="px-2.5 py-1 text-xs text-muted">
               No Chromecast or Google TV found.{" "}
               {admin
-                ? "Riskwatch in Docker can't see the network: add your TV by its IP address (Google Home app → the TV → settings → Device information)."
-                : "Ask an admin to add your TV."}
+                ? "Riskwatch looks on the network your device is on. If your TV is on another one, add it by its IP address (Google Home app → the TV → settings → Device information)."
+                : "Riskwatch looks on the network your device is on (only at home: away, use AirPlay or Chrome's cast menu)."}
             </p>
           )}
           {admin &&

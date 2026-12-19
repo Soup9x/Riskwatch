@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -191,17 +192,17 @@ func TestDirectory(t *testing.T) {
 	if _, err := d.Add(ctx, "192.168.1.42", 8009, "Den"); err != nil {
 		t.Fatal(err)
 	}
-	list, err := d.List(ctx, false)
+	list, err := d.List(ctx, false, netip.Addr{})
 	if err != nil || len(list) != 3 {
 		t.Fatalf("list = %+v %v", list, err)
 	}
 	if !list[0].Saved || !list[0].Found || list[1].Found || list[2].Saved || list[2].Name != "Bedroom" {
 		t.Fatalf("list = %+v", list)
 	}
-	if _, _ = d.List(ctx, false); scans != 1 {
+	if _, _ = d.List(ctx, false, netip.Addr{}); scans != 1 {
 		t.Fatalf("scans = %d, want the cached scan", scans)
 	}
-	if _, _ = d.List(ctx, true); scans != 2 {
+	if _, _ = d.List(ctx, true, netip.Addr{}); scans != 2 {
 		t.Fatalf("scans = %d after refresh", scans)
 	}
 	if g, err := d.Get(ctx, "192.168.1.41:8009"); err != nil || g.Name != "Bedroom" {
@@ -220,5 +221,54 @@ func TestDirectory(t *testing.T) {
 	d.CC = &Chromecast{Timeout: 50 * time.Millisecond, Dial: func(context.Context, string) (net.Conn, error) { return nil, errors.New("refused") }}
 	if _, err := d.Add(ctx, "192.168.1.50", 8009, ""); !errors.Is(err, ErrUnreached) {
 		t.Fatalf("unreachable = %v", err)
+	}
+}
+
+func TestSweep(t *testing.T) {
+	if _, ok := SweepNet(netip.MustParseAddr("203.0.113.5")); ok {
+		t.Fatal("public address swept")
+	}
+	if _, ok := SweepNet(netip.MustParseAddr("127.0.0.1")); ok {
+		t.Fatal("loopback swept")
+	}
+	p, ok := SweepNet(netip.MustParseAddr("192.168.1.77"))
+	if !ok || p.String() != "192.168.1.0/24" {
+		t.Fatalf("net = %v %v", p, ok)
+	}
+	tv := &casttest.FakeTV{}
+	// .40 is a TV, .50 listens on 8009 but isn't one, the rest are absent.
+	dial := func(ctx context.Context, addr string) (net.Conn, error) {
+		switch addr {
+		case "192.168.1.40:8009":
+			return tv.Dial(ctx, addr)
+		case "192.168.1.50:8009":
+			c, s := net.Pipe()
+			go func() { _, _ = bufio.NewReader(s).ReadBytes(0xff) }()
+			return c, nil
+		}
+		return nil, errors.New("refused")
+	}
+	sw := &Sweeper{
+		CC:   &Chromecast{Dial: dial, Timeout: 200 * time.Millisecond},
+		Dial: dial,
+		Name: func(_ context.Context, host string) (string, string) { return "Den TV", "Chromecast" },
+	}
+	got := sw.Sweep(context.Background(), p)
+	if len(got) != 1 || got[0].Host != "192.168.1.40" || got[0].Name != "Den TV" {
+		t.Fatalf("sweep = %+v", got)
+	}
+
+	// The directory lists it for a caller on that network and can cast to it.
+	d := &Directory{DB: openDB(t), CC: sw.CC, Sweeper: sw}
+	ctx := context.Background()
+	if list, _ := d.List(ctx, false, netip.MustParseAddr("10.0.0.2")); len(list) != 0 {
+		t.Fatalf("other network = %+v", list)
+	}
+	list, err := d.List(ctx, false, netip.MustParseAddr("192.168.1.77"))
+	if err != nil || len(list) != 1 || !list[0].Found || list[0].ID != "192.168.1.40:8009" {
+		t.Fatalf("list = %+v %v", list, err)
+	}
+	if dev, err := d.Get(ctx, "192.168.1.40:8009"); err != nil || dev.Name != "Den TV" {
+		t.Fatalf("get = %+v %v", dev, err)
 	}
 }

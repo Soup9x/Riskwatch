@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -90,12 +91,26 @@ func castCORS(next http.Handler) http.Handler {
 	})
 }
 
-// castBase is the address TVs use: RISKWATCH_CAST_URL, else the public base.
+// castBase is the address a TV the browser casts to uses:
+// RISKWATCH_CAST_URL (the home network's address), else the public base.
+// A caller away from home (a public address, e.g. on a friend's wifi) casts
+// to a TV on that network, which can only reach the public base.
 func (s *server) castBase(r *http.Request) string {
-	if s.castURL != "" {
+	if s.castURL != "" && !s.callerAway(r) {
 		return s.castURL
 	}
 	return s.publicBase(r)
+}
+
+// callerAway reports whether the caller came from a public address, so
+// not from the server's own network.
+func (s *server) callerAway(r *http.Request) bool {
+	a, err := netip.ParseAddr(s.clientIP(r))
+	if err != nil {
+		return false
+	}
+	a = a.Unmap()
+	return !a.IsPrivate() && !a.IsLoopback() && !a.IsLinkLocalUnicast()
 }
 
 // isLocalURL reports whether a URL names this machine, which a TV can't reach.
@@ -319,7 +334,8 @@ func (s *server) handleCastDevices(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"items": []cast.Device{}})
 		return
 	}
-	list, err := s.castDevices.List(r.Context(), r.URL.Query().Get("refresh") == "true")
+	near, _ := netip.ParseAddr(s.clientIP(r))
+	list, err := s.castDevices.List(r.Context(), r.URL.Query().Get("refresh") == "true", near)
 	if err != nil {
 		s.writeDomainError(w, r, err)
 		return

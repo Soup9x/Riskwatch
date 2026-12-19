@@ -152,16 +152,7 @@ func TestCastURL(t *testing.T) {
 		t.Fatalf("localhost cast = %d %s", rec.Code, rec.Body)
 	}
 
-	withCast := newEnvWith(t, "test-key", func(o *Options) { o.CastURL = "http://192.168.1.20:9191" })
-	a2 := withCast.asAdmin()
-	call(t, a2, "POST", "/api/v1/providers", `{"name":"Up","kind":"m3u_upload"}`, 201, nil)
-	call(t, a2, "POST", "/api/v1/providers/1/upload", "#EXTM3U\n#EXTINF:-1,A\n"+upstream.URL+"/a.ts\n", 200, nil)
-	call(t, a2, "POST", "/api/v1/channels", `{"name":"A","stream_ids":[1]}`, 201, nil)
-	var cs CastSession
-	call(t, a2, "POST", "/api/v1/cast", `{"kind":"channel","id":1}`, 201, &cs)
-	if !strings.HasPrefix(cs.URL, "http://192.168.1.20:9191/cast/") || cs.Local {
-		t.Fatalf("cast url = %+v", cs)
-	}
+	// RISKWATCH_CAST_URL: TestCastURLAwayFromHome.
 }
 
 func TestIsLocalURL(t *testing.T) {
@@ -251,5 +242,30 @@ func TestLANBase(t *testing.T) {
 	}
 	if got := lanBase(context.Background(), "http://localhost", "127.0.0.1:8009"); got != "http://127.0.0.1" {
 		t.Fatalf("lanBase without port = %q", got)
+	}
+}
+
+// RISKWATCH_CAST_URL (the home address) is for callers on the home
+// network; a caller away from home gets the public address, which a TV on
+// their network can reach.
+func TestCastURLAwayFromHome(t *testing.T) {
+	env := newEnvWith(t, "test-key", func(o *Options) { o.CastURL = "http://192.168.1.20:9191" })
+	admin := env.asAdmin()
+	defer env.streams.Close()
+	call(t, admin, "POST", "/api/v1/providers", `{"name":"Up","kind":"m3u_upload","max_connections":2}`, 201, nil)
+	call(t, admin, "POST", "/api/v1/providers/1/upload", "#EXTM3U\n#EXTINF:-1,A\nhttp://127.0.0.1:1/a.ts\n", 200, nil)
+	call(t, admin, "POST", "/api/v1/channels", `{"name":"A","stream_ids":[1]}`, 201, nil)
+	for _, c := range []struct{ remote, want string }{
+		{"192.168.1.30:5000", "http://192.168.1.20:9191/cast/"},
+		{"203.0.113.9:5000", "http://example.com/cast/"},
+	} {
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/v1/cast", strings.NewReader(`{"kind":"channel","id":1}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = c.remote
+		rec := httptest.NewRecorder()
+		admin.ServeHTTP(rec, req)
+		if rec.Code != 201 || !strings.Contains(rec.Body.String(), `"url":"`+c.want) {
+			t.Errorf("from %s: %d %s", c.remote, rec.Code, rec.Body)
+		}
 	}
 }

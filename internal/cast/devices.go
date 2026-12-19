@@ -50,21 +50,43 @@ type Directory struct {
 	Scan func(ctx context.Context) ([]Found, error)
 	// Name looks up a device's friendly name; nil skips it.
 	Name func(ctx context.Context, host string) (name, model string)
-	Now  func() time.Time
+	// Sweeper checks the home network around the caller (and around saved
+	// TVs) when mDNS can't reach it; nil disables sweeps.
+	Sweeper *Sweeper
+	Now     func() time.Time
 
 	mu      sync.Mutex
 	found   []Found
 	foundAt time.Time
+	swept   map[netip.Prefix]sweepResult
+	// seen holds every device a scan or sweep found recently, so a cast
+	// can name one (Get) after the list was shown.
+	seen map[string]seenDevice
 }
+
+type sweepResult struct {
+	found []Found
+	at    time.Time
+}
+
+type seenDevice struct {
+	f  Found
+	at time.Time
+}
+
+// seenFor is how long a found device stays castable without a new scan.
+const seenFor = 30 * time.Minute
 
 // NewDirectory returns a Directory using mDNS discovery and the devices'
 // own name lookup.
 func NewDirectory(db *sql.DB) *Directory {
+	cc := &Chromecast{}
 	return &Directory{
-		DB:   db,
-		CC:   &Chromecast{},
-		Scan: func(ctx context.Context) ([]Found, error) { return Discover(ctx, 1500*time.Millisecond) },
-		Name: EurekaName,
+		DB:      db,
+		CC:      cc,
+		Scan:    func(ctx context.Context) ([]Found, error) { return Discover(ctx, 1500*time.Millisecond) },
+		Name:    EurekaName,
+		Sweeper: &Sweeper{CC: cc, Name: EurekaName},
 	}
 }
 
@@ -123,21 +145,81 @@ func (d *Directory) scan(ctx context.Context, refresh bool) []Found {
 		found = nil
 	}
 	d.found, d.foundAt = found, d.now()
+	d.remember(found)
 	return found
 }
 
+// remember records found devices for Get. d.mu is held.
+func (d *Directory) remember(found []Found) {
+	if d.seen == nil {
+		d.seen = map[string]seenDevice{}
+	}
+	now := d.now()
+	for k, v := range d.seen {
+		if now.Sub(v.at) > seenFor {
+			delete(d.seen, k)
+		}
+	}
+	for _, f := range found {
+		d.seen[hostPort(f.Host, f.Port)] = seenDevice{f: f, at: now}
+	}
+}
+
+// sweep checks the given networks for Cast devices, reusing results
+// younger than scanFresh unless refresh.
+func (d *Directory) sweep(ctx context.Context, nets []netip.Prefix, refresh bool) []Found {
+	if d.Sweeper == nil || len(nets) == 0 {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.swept == nil {
+		d.swept = map[netip.Prefix]sweepResult{}
+	}
+	var out []Found
+	done := map[netip.Prefix]bool{}
+	for _, p := range nets {
+		if done[p] {
+			continue
+		}
+		done[p] = true
+		r, ok := d.swept[p]
+		if refresh || !ok || d.now().Sub(r.at) >= scanFresh {
+			r = sweepResult{found: d.Sweeper.Sweep(ctx, p), at: d.now()}
+			if ctx.Err() == nil {
+				d.swept[p] = r
+			}
+			d.remember(r.found)
+		}
+		out = append(out, r.found...)
+	}
+	return out
+}
+
 // List returns the saved TVs and the ones a scan found, saved first.
-func (d *Directory) List(ctx context.Context, refresh bool) ([]Device, error) {
+// near is the caller's address: its home network (and the networks of saved
+// TVs) is swept for TVs mDNS can't hear.
+func (d *Directory) List(ctx context.Context, refresh bool, near netip.Addr) ([]Device, error) {
 	list, err := d.saved(ctx)
 	if err != nil {
 		return nil, err
 	}
 	at := map[string]int{}
+	var nets []netip.Prefix
+	if p, ok := SweepNet(near); ok {
+		nets = append(nets, p)
+	}
 	for i, dev := range list {
 		at[dev.ID] = i
+		if a, err := netip.ParseAddr(dev.Host); err == nil {
+			if p, ok := SweepNet(a); ok {
+				nets = append(nets, p)
+			}
+		}
 	}
 	var extra []Device
-	for _, f := range d.scan(ctx, refresh) {
+	added := map[string]bool{}
+	for _, f := range append(d.scan(ctx, refresh), d.sweep(ctx, nets, refresh)...) {
 		dev := Device{Name: f.Name, Model: f.Model, Host: f.Host, Port: f.Port, Found: true}
 		dev.ID = dev.Addr()
 		if i, ok := at[dev.ID]; ok {
@@ -147,6 +229,10 @@ func (d *Directory) List(ctx context.Context, refresh bool) ([]Device, error) {
 			}
 			continue
 		}
+		if added[dev.ID] {
+			continue // found by mDNS and the sweep
+		}
+		added[dev.ID] = true
 		extra = append(extra, dev)
 	}
 	sort.SliceStable(extra, func(i, j int) bool { return strings.ToLower(extra[i].Name) < strings.ToLower(extra[j].Name) })
@@ -166,14 +252,11 @@ func (d *Directory) Get(ctx context.Context, id string) (Device, error) {
 		}
 	}
 	d.mu.Lock()
-	found := d.found
+	seen, ok := d.seen[id]
 	d.mu.Unlock()
-	for _, f := range found {
-		dev := Device{Name: f.Name, Model: f.Model, Host: f.Host, Port: f.Port, Found: true}
-		if dev.Addr() == id {
-			dev.ID = id
-			return dev, nil
-		}
+	if ok && d.now().Sub(seen.at) <= seenFor {
+		f := seen.f
+		return Device{ID: id, Name: f.Name, Model: f.Model, Host: f.Host, Port: f.Port, Found: true}, nil
 	}
 	return Device{}, ErrNoDevice
 }

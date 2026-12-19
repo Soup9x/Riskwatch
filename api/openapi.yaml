@@ -2892,8 +2892,8 @@ paths:
         counts against provider and stream limits like the browser player.
         The provider limit is checked first (as POST /watch/plan does): held
         means this browser plays it now and stops when the TV takes over. The
-        host is RISKWATCH_CAST_URL, else RISKWATCH_BASE_URL, else the one the
-        browser used; local is true when that is this computer, which a TV
+        host is RISKWATCH_CAST_URL (only for callers on a private network),
+        else RISKWATCH_BASE_URL, else the one the browser used; local is true when that is this computer, which a TV
         can't reach. Each user has at most two casts; a new one ends the
         oldest (one never opened goes first). With device, the server itself
         tells that TV (one of GET /cast/devices) to play the URL, so any
@@ -2944,9 +2944,10 @@ paths:
       tags: [channels]
       summary: TVs the server can cast to
       description: >
-        Chromecasts and Google TVs: the ones an admin saved, then any a network
-        scan (mDNS) found. Scans only reach the network when the server uses
-        the host's network (Docker host networking); results are reused for a
+        Chromecasts and Google TVs: the ones an admin saved, then any found on
+        the network: by mDNS (only with Docker host networking) and by checking
+        the caller's private /24 network (and saved TVs' networks) for devices
+        answering the Cast protocol on port 8009. Results are reused for a
         minute unless refresh is true.
       parameters:
         - { name: refresh, in: query, schema: { type: boolean } }

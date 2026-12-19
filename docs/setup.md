@@ -75,7 +75,9 @@ Open a game in the player and press the **Cast** button. One menu lists:
 - **AirPlay** (Safari on iPhone, iPad or Mac): Apple's device picker opens straight away; once you choose the Apple TV the game moves there.
 - **Chrome's cast menu** (Chrome on a computer or Android): Google's own casting, which only works on **HTTPS** pages.
 
-**Adding your TVs (admins, once).** Riskwatch in Docker can't see devices on your network, so add each TV by its IP address: in the Cast menu press *Add a TV by IP address*. Find the address in the Google Home app (the TV → settings → *Device information*) or your router's device list, and give the TV a fixed address in the router so it doesn't change. If you'd rather have TVs found automatically, run the container with host networking (`network_mode: host` in `docker-compose.yml`); then *Look again* finds them.
+**Finding your TVs.** When you open the Cast menu at home, Riskwatch checks the network your phone or computer is on for Chromecasts and Google TVs and lists them by name (Docker hides the TVs' own announcements, so it looks for them instead; with host networking, `network_mode: host`, it also hears them). A TV on another part of the network can be added once by an admin with *Add a TV by IP address* (the address is in the Google Home app: the TV → settings → *Device information*; give it a fixed address in your router).
+
+**At someone else's house.** The TV list only shows TVs on your home network: your server can't reach anyone else's. On their wifi, cast from your phone instead: **AirPlay** from an iPhone to an Apple TV or AirPlay TV, or **Chrome's cast menu** from an Android phone to a Chromecast or Google TV (an iPhone can't reach a Chromecast by itself). Their TV then fetches the game from your Riskwatch over the internet, so Cloudflare Access needs the `/cast/*` bypass rule below; Riskwatch gives casts made from outside your network your public address even when `RISKWATCH_CAST_URL` is set.
 
 The TV fetches the game straight from Riskwatch, so it needs to reach the server:
 
