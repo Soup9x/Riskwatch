@@ -133,9 +133,7 @@ func (t *TheSportsDB) Fetch(ctx context.Context, l League, from, to time.Time) (
 			}
 		}
 	}
-	if l.Kind == KindMotorsport {
-		t.rounds(ctx, base, id, l, from, to, seen, &sch)
-	}
+	t.rounds(ctx, base, id, l, from, to, seen, &sch)
 	if l.Kind == KindTeam && !strings.EqualFold(string(info.Sport), "Motorsport") {
 		// The whole team list, so every team can be followed even when the
 		// event lists (short on the free key) name only a few. Optional: a
@@ -148,12 +146,16 @@ func (t *TheSportsDB) Fetch(ctx context.Context, l League, from, to time.Time) (
 // maxRounds caps the extra round lookups per refresh.
 const maxRounds = 3
 
-// rounds completes the race weekends around the window. The free key cuts
-// a season's list at 15 events, which a rally (one event per special
-// stage, 15-20 a weekend) or a race weekend's sessions fill on their own,
-// and the league's "current season" can lag a year behind. A round's list
-// is complete, so each round that an event already read places near the
-// window is read whole. Optional: a failure here doesn't fail the refresh.
+// rounds completes the schedule around the window. The free key cuts a
+// season's list at 15 events (a team league's first weeks, or a rally's
+// special stages, 15-20 a weekend), the next and past lists hold one or two
+// games, and the league's "current season" can lag a year behind. A round's
+// list is complete, so each round that an event already read places near
+// the window is read whole. In team leagues a round is a week or a matchday
+// (the AHL's round 12 held all 44 games of Dec 13-19), so the round after
+// the latest one is read too: the next list's one game can sit in the
+// round before the games coming up. Optional: a failure here doesn't fail
+// the refresh.
 func (t *TheSportsDB) rounds(ctx context.Context, base, id string, l League, from, to time.Time,
 	seen map[string]bool, sch *Schedule) {
 	type round struct{ season, round string }
@@ -168,6 +170,20 @@ func (t *TheSportsDB) rounds(ctx context.Context, base, id string, l League, fro
 		}
 		have[r] = true
 		want = append(want, r)
+	}
+	if l.Kind == KindTeam {
+		// The round after the latest one, per season.
+		latest := map[string]int{}
+		for _, r := range want {
+			if n, err := strconv.Atoi(r.round); err == nil && n > latest[r.season] {
+				latest[r.season] = n
+			}
+		}
+		for season, n := range latest {
+			if n > 0 {
+				want = append(want, round{season, strconv.Itoa(n + 1)})
+			}
+		}
 	}
 	sort.Slice(want, func(i, j int) bool {
 		if want[i].season != want[j].season {

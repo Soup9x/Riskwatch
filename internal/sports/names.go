@@ -152,6 +152,7 @@ var seriesDefs = []seriesDef{
 	{"G League", regexp.MustCompile(`(?i)\bnba\s*g\b|\bnbag\b|\bg\s*league\b`), false},
 	{"NBA", regexp.MustCompile(`(?i)\bnba\b`), false},
 	{"NHL", regexp.MustCompile(`(?i)\bnhl\b`), false},
+	{"AHL", regexp.MustCompile(`(?i)\bahl\b|\bamerican\s*hockey\s*league\b`), false},
 	{"MLB", regexp.MustCompile(`(?i)\bmlb\b`), false},
 	{"MLS", regexp.MustCompile(`(?i)\bmls\b`), false},
 	{"NCAAF", regexp.MustCompile(`(?i)\bncaaf\b|\bcfb\b|\bcollege\s*football\b`), false},

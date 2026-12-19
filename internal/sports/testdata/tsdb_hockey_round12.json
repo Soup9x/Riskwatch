@@ -1,0 +1,5 @@
+{"events": [
+ {"idEvent": "8101", "strEvent": "Hamilton Hammers vs Rochester Americans", "strHomeTeam": "Hamilton Hammers", "strAwayTeam": "Rochester Americans", "strSeason": "2026-2027", "intRound": "12", "strTimestamp": "2026-12-15T20:05:00", "dateEvent": "2026-12-15", "strTime": "20:05:00", "strStatus": "NS"},
+ {"idEvent": "8102", "strEvent": "Milwaukee Admirals vs Grand Rapids Griffins", "strHomeTeam": "Milwaukee Admirals", "strAwayTeam": "Grand Rapids Griffins", "strSeason": "2026-2027", "intRound": "12", "strTimestamp": "2026-12-16T00:30:00", "dateEvent": "2026-12-16", "strTime": "00:30:00", "strStatus": "NS"},
+ {"idEvent": "8103", "strEvent": "Iowa Wild vs Lehigh Valley Phantoms", "strHomeTeam": "Iowa Wild", "strAwayTeam": "Lehigh Valley Phantoms", "strSeason": "2026-2027", "intRound": "12", "strTimestamp": "2026-12-16T00:30:00", "dateEvent": "2026-12-16", "strTime": "00:30:00", "strStatus": "NS"}
+]}
