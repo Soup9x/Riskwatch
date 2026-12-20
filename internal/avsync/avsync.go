@@ -47,7 +47,9 @@ func New(offset *atomic.Int64) *Shifter {
 func (s *Shifter) Process(p []byte) []byte {
 	data := p
 	if len(s.carry) > 0 {
-		data = append(s.carry, p...)
+		data = make([]byte, 0, len(s.carry)+len(p))
+		data = append(data, s.carry...)
+		data = append(data, p...)
 		s.carry = nil
 	}
 	i := 0
@@ -122,11 +124,12 @@ func shiftPES(p []byte, ticks int64) {
 func addTimestamp(b []byte, ticks int64) {
 	v := int64(b[0]>>1&7)<<30 | int64(b[1])<<22 | int64(b[2]>>1)<<15 | int64(b[3])<<7 | int64(b[4]>>1)
 	v = ((v+ticks)%ptsWrap + ptsWrap) % ptsWrap
-	b[0] = b[0]&0xf0 | byte(v>>29)&0x0e | 1
-	b[1] = byte(v >> 22)
-	b[2] = byte(v>>14)&0xfe | 1
-	b[3] = byte(v >> 7)
-	b[4] = byte(v<<1) | 1
+	u := uint64(v)                          //nolint:gosec // G115: v is in [0, 2^33)
+	b[0] = b[0]&0xf0 | byte(u>>29)&0x0e | 1 //nolint:gosec // G115: packing timestamp bits
+	b[1] = byte(u >> 22)                    //nolint:gosec // G115: packing timestamp bits
+	b[2] = byte(u>>14)&0xfe | 1             //nolint:gosec // G115: packing timestamp bits
+	b[3] = byte(u >> 7)                     //nolint:gosec // G115: packing timestamp bits
+	b[4] = byte(u<<1) | 1                   //nolint:gosec // G115: packing timestamp bits
 }
 
 // section returns the PSI section a payload starts, without its CRC.
