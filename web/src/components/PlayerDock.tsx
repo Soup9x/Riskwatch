@@ -17,6 +17,10 @@ import {
   clampPosition,
   DockContext,
   dockWidth,
+  fitWidth,
+  resizeBox,
+  type Box,
+  type ResizeEdge,
   emptyDock,
   layoutLabel,
   layoutRatio,
@@ -74,6 +78,29 @@ function savedSize(): Exclude<DockMode, "tab"> {
     return localStorage.getItem(SIZE_KEY) === "small" ? "small" : "large";
   } catch {
     return "large";
+  }
+}
+
+const WIDTH_KEY = "riskwatch.player.width";
+
+type Widths = { single: number | null; multi: number | null };
+
+/** savedWidths are the widths the user last dragged the window to. */
+function savedWidths(): Widths {
+  try {
+    const v = JSON.parse(localStorage.getItem(WIDTH_KEY) ?? "null") as Partial<Widths> | null;
+    const num = (x: unknown) => (typeof x === "number" && x > 0 ? x : null);
+    return { single: num(v?.single), multi: num(v?.multi) };
+  } catch {
+    return { single: null, multi: null };
+  }
+}
+
+function saveWidths(w: Widths) {
+  try {
+    localStorage.setItem(WIDTH_KEY, JSON.stringify(w));
+  } catch {
+    // private mode: the size just isn't remembered
   }
 }
 
@@ -274,9 +301,22 @@ function PlayerDock({
   const [vh, setVh] = useState(() => window.innerHeight);
   const [fullscreen, setFullscreen] = useState(false);
   const [overlay, setOverlay] = useState<Overlay>(null);
-  const width = multi
-    ? multiviewWidth(mode === "small" ? "small" : "large", layout, tiles.length, vw, vh)
-    : dockWidth(mode === "small" ? "small" : "large", vw);
+  // The window's width: the one the user dragged it to (one for a single
+  // picture, one for multiview), else the default for the mode. The height
+  // follows the picture's 16:9 shape.
+  const ratio = layoutRatio(multi ? layout : "single", tiles.length);
+  const [chosen, setChosen] = useState<{ single: number | null; multi: number | null }>(savedWidths);
+  const [resizing, setResizing] = useState<Box | null>(null);
+  const want = chosen[multi ? "multi" : "single"];
+  const width = resizing
+    ? resizing.w
+    : want != null
+      ? fitWidth(want, ratio, vw, vh)
+      : multi
+        ? multiviewWidth(mode === "small" ? "small" : "large", layout, tiles.length, vw, vh)
+        : dockWidth(mode === "small" ? "small" : "large", vw);
+  // Maximised: the player fills the browser window (not the monitor).
+  const [maxed, setMaxed] = useState(false);
 
   // The connection meter: what the tiles playing now hold, per provider.
   const held = useMemo<WatchPlanRequest>(
@@ -348,7 +388,7 @@ function PlayerDock({
   };
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest("button,a,select,input")) return;
+    if (maxed || e.button !== 0 || (e.target as HTMLElement).closest("button,a,select,input")) return;
     const r = winRef.current?.getBoundingClientRect();
     if (!r) return;
     drag.current = { dx: e.clientX - r.left, dy: e.clientY - r.top };
@@ -364,6 +404,59 @@ function PlayerDock({
   const endDrag = () => {
     drag.current = null;
   };
+
+  // Resizing from an edge or corner. The window's box at the start and the
+  // pointer's start point are kept; every move recomputes from them.
+  const sizing = useRef<{ edge: ResizeEdge; start: Box; px: number; py: number } | null>(null);
+  const onResizeDown = (edge: ResizeEdge) => (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const r = winRef.current?.getBoundingClientRect();
+    if (!r) return;
+    const start = { x: r.left, y: r.top, w: r.width, h: r.height };
+    sizing.current = { edge, start, px: e.clientX, py: e.clientY };
+    setResizing(start);
+    onPos({ x: r.left, y: r.top });
+    e.currentTarget.setPointerCapture(e.pointerId);
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const onResizeMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const z = sizing.current;
+    if (!z) return;
+    const b = resizeBox(z.edge, z.start, e.clientX - z.px, e.clientY - z.py, ratio, pageWidth(), window.innerHeight);
+    setResizing(b);
+    onPos({ x: b.x, y: b.y });
+  };
+  const endResize = () => {
+    const z = sizing.current;
+    sizing.current = null;
+    if (!z || !resizing) return;
+    const next = { ...chosen, [multi ? "multi" : "single"]: resizing.w };
+    setChosen(next);
+    saveWidths(next);
+    setResizing(null);
+  };
+  const resetSize = () => {
+    const next = { ...chosen, [multi ? "multi" : "single"]: null };
+    setChosen(next);
+    saveWidths(next);
+  };
+
+  // Esc leaves the maximised player (unless a menu over it is open or the
+  // browser's own fullscreen takes Esc). The page behind doesn't scroll.
+  useEffect(() => {
+    if (!maxed || mode === "tab" || phone) return;
+    const root = document.documentElement;
+    root.classList.add("rw-max-open");
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !document.fullscreenElement && !winRef.current?.querySelector(".rw-overlay")) setMaxed(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      root.classList.remove("rw-max-open");
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [maxed, mode, phone]);
 
   const step = (dir: 1 | -1) => {
     const e = stepLive(live, target, dir);
@@ -386,7 +479,9 @@ function PlayerDock({
   }[layout];
   const gridStyle = {
     "--rw-fs-width": `calc((100vh - 16px) / ${layoutRatio(layout, tiles.length)})`,
+    "--rw-max-width": `calc((100vh - 64px) / ${layoutRatio(layout, tiles.length)})`,
   } as CSSProperties;
+  const max = maxed && !phone;
   const showOverlay = (overlayNow !== null || pending !== null) && !mini;
   // A phone turned sideways shows only the picture.
   const fill = sheet && landscape && !showOverlay;
@@ -399,15 +494,17 @@ function PlayerDock({
         ref={winRef}
         role="dialog"
         aria-label={`Player: ${title}`}
-        style={phone ? undefined : { ...placement, width }}
+        style={phone || max ? undefined : { ...placement, width }}
         className={
           sheet
             ? "rw-sheet rw-pop fixed inset-0 z-50 flex flex-col overflow-y-auto overscroll-contain bg-deep"
             : mini
               ? "rw-mini rw-pop fixed inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-50 flex flex-row-reverse items-center overflow-hidden rounded-xl border border-edge bg-chrome shadow-2xl shadow-black/80 ring-1 ring-accent/25"
-              : `rw-pop fixed z-50 overflow-hidden rounded-2xl border border-edge bg-deep shadow-2xl shadow-black/80 ring-1 ring-accent/25 ${
-                  mode === "tab" ? "hidden" : ""
-                }`
+              : max
+                ? `fixed inset-0 z-50 flex flex-col overflow-hidden bg-deep ${mode === "tab" ? "hidden" : ""}`
+                : `rw-pop fixed z-50 rounded-2xl border border-edge bg-deep shadow-2xl shadow-black/80 ring-1 ring-accent/25 ${
+                    mode === "tab" ? "hidden" : ""
+                  } ${resizing ? "select-none" : ""}`
         }
       >
         {sheet && (
@@ -450,15 +547,17 @@ function PlayerDock({
         )}
         {!phone && (
         <div
-          className="flex cursor-grab touch-none select-none items-center gap-1 border-b border-border bg-chrome py-2 pr-2 pl-3 active:cursor-grabbing"
+          className={`flex touch-none select-none items-center gap-1 border-b border-border bg-chrome py-2 pr-2 pl-3 ${
+            max ? "" : "cursor-grab rounded-t-2xl active:cursor-grabbing"
+          }`}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
           onDoubleClick={(e) => {
-            if (!(e.target as HTMLElement).closest("button,a")) onMode(mode === "small" ? "large" : "small");
+            if (!(e.target as HTMLElement).closest("button,a")) setMaxed(!maxed);
           }}
-          title="Drag to move · double-click to resize"
+          title={max ? "Double-click to go back to the floating window" : "Drag to move · drag an edge or corner to resize · double-click to fill the browser window"}
         >
           <LiveBadge />
           <span className="ml-1 min-w-0 flex-1 truncate text-sm font-semibold text-strong">{title}</span>
@@ -549,13 +648,14 @@ function PlayerDock({
           <button
             type="button"
             className={iconBtn}
-            onClick={() => onMode(mode === "small" ? "large" : "small")}
-            title={mode === "small" ? "Larger" : "Smaller"}
-            aria-label={mode === "small" ? "Larger" : "Smaller"}
+            onClick={() => setMaxed(!maxed)}
+            title={max ? "Back to the floating window (Esc)" : "Fill the browser window"}
+            aria-label={max ? "Back to the floating window" : "Fill the browser window"}
+            aria-pressed={max}
           >
-            {mode === "small" ? <GrowIcon /> : <ShrinkIcon />}
+            {max ? <ShrinkIcon /> : <GrowIcon />}
           </button>
-          <button type="button" className={iconBtn} onClick={toggleFullscreen} title="Fullscreen" aria-label="Fullscreen">
+          <button type="button" className={iconBtn} onClick={toggleFullscreen} title="Full screen (whole monitor)" aria-label="Full screen">
             <FullscreenIcon />
           </button>
           <button
@@ -577,7 +677,9 @@ function PlayerDock({
               ? `${fill ? "rw-fill" : "p-2"}`
               : mini
                 ? "w-36 shrink-0 cursor-pointer p-1.5"
-                : `relative p-2 ${showOverlay && !fullscreen ? "min-h-[460px]" : ""}`
+                : max
+                  ? "rw-max relative min-h-0 flex-1"
+                  : `relative overflow-hidden rounded-b-2xl p-2 ${showOverlay && !fullscreen ? "min-h-[460px]" : ""}`
           }`}
         >
           <div
@@ -611,7 +713,7 @@ function PlayerDock({
             ))}
           </div>
           {showOverlay && (
-            <div className={`absolute inset-0 z-10 flex justify-center p-3 ${sheet ? "bg-deep/95 pt-[calc(0.75rem+env(safe-area-inset-top))]" : "bg-black/70"}`}>
+            <div className={`rw-overlay absolute inset-0 z-10 flex justify-center p-3 ${sheet ? "bg-deep/95 pt-[calc(0.75rem+env(safe-area-inset-top))]" : "bg-black/70"}`}>
               <div className="flex h-full w-full max-w-xl flex-col">
                 {pending ? (
                   <LimitWarning pending={pending} onResolve={onResolve} />
@@ -710,6 +812,9 @@ function PlayerDock({
             )}
             {multi && <p className="text-xs text-muted">Tap a tile to hear it.</p>}
           </div>
+        )}
+        {!phone && !max && mode !== "tab" && (
+          <ResizeHandles onDown={onResizeDown} onMove={onResizeMove} onUp={endResize} onReset={resetSize} />
         )}
       </div>
 
@@ -1031,4 +1136,52 @@ let sheetsOpen = 0;
 
 function isSheetEntry(state: unknown): boolean {
   return typeof state === "object" && state !== null && (state as { rwPlayer?: boolean }).rwPlayer === true;
+}
+
+/** ResizeHandles are the floating window's grab zones: both sides and all
+ * four corners (the height follows the picture's shape, so the top and
+ * bottom edges are left to moving and the title bar). Double-click one to
+ * go back to the default size. */
+function ResizeHandles({
+  onDown,
+  onMove,
+  onUp,
+  onReset,
+}: {
+  onDown: (e: ResizeEdge) => (ev: ReactPointerEvent<HTMLDivElement>) => void;
+  onMove: (ev: ReactPointerEvent<HTMLDivElement>) => void;
+  onUp: () => void;
+  onReset: () => void;
+}) {
+  const zones: { edge: ResizeEdge; className: string }[] = [
+    { edge: "l", className: "inset-y-4 -left-1 w-2.5 cursor-ew-resize" },
+    { edge: "r", className: "inset-y-4 -right-1 w-2.5 cursor-ew-resize" },
+    { edge: "tl", className: "-top-1 -left-1 size-4 cursor-nwse-resize" },
+    { edge: "tr", className: "-top-1 -right-1 size-4 cursor-nesw-resize" },
+    { edge: "bl", className: "-bottom-1 -left-1 size-5 cursor-nesw-resize" },
+    { edge: "br", className: "-bottom-1 -right-1 size-5 cursor-nwse-resize" },
+  ];
+  return (
+    <>
+      {zones.map((z) => (
+        <div
+          key={z.edge}
+          className={`absolute z-30 touch-none ${z.className}`}
+          onPointerDown={onDown(z.edge)}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={onUp}
+          onDoubleClick={onReset}
+          title="Drag to resize · double-click for the default size"
+          aria-hidden="true"
+        >
+          {z.edge === "br" && (
+            <svg viewBox="0 0 16 16" className="pointer-events-none absolute right-1.5 bottom-1.5 size-3 text-muted opacity-60" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <path d="M14 6l-8 8M14 10l-4 4" />
+            </svg>
+          )}
+        </div>
+      ))}
+    </>
+  );
 }
