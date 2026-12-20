@@ -502,6 +502,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/av-sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A stream's sound offset
+         * @description Some provider feeds carry the sound seconds ahead of (or behind) the picture although their timestamps agree, so every player plays them out of step. Give stream_id, or channel_id for the stream that channel's relay plays now (409 not_playing if none).
+         */
+        get: operations["getAVSync"];
+        /**
+         * Set a stream's sound offset
+         * @description The proxy shifts the stream's timestamps, so every output (browser, apps, TVs, M3U/Xtream players) plays in step, and connections open now change at once. Positive offset_ms delays the sound (it ran ahead), negative delays the picture; 0 removes it. group true sets every active stream in the same provider group.
+         */
+        put: operations["setAVSync"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/search": {
         parameters: {
             query?: never;
@@ -2638,6 +2662,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AVSync: {
+            /** Format: int64 */
+            stream_id: number;
+            stream_name: string;
+            /** Format: int64 */
+            provider_id: number;
+            /** @description The provider group the stream is listed in. */
+            group: string;
+            /** @description Positive delays the sound, negative the picture. */
+            offset_ms: number;
+            /** @description Active streams in that group. */
+            group_streams: number;
+            /** @description How many of them have this offset. */
+            group_same: number;
+        };
         Health: {
             /** @enum {string} */
             status: "ok" | "unavailable";
@@ -5474,6 +5513,65 @@ export interface operations {
                 content?: never;
             };
             404: components["responses"]["NotFound"];
+        };
+    };
+    getAVSync: {
+        parameters: {
+            query?: {
+                channel_id?: number;
+                stream_id?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stream and its offset. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AVSync"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    setAVSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: int64 */
+                    channel_id?: number;
+                    /** Format: int64 */
+                    stream_id?: number;
+                    offset_ms: number;
+                    group?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The stream and its new offset. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AVSync"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     search: {

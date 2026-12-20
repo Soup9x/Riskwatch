@@ -657,6 +657,58 @@ paths:
       responses:
         "204": { description: Saved. }
         "404": { $ref: "#/components/responses/NotFound" }
+  /av-sync:
+    get:
+      operationId: getAVSync
+      tags: [providers]
+      summary: A stream's sound offset
+      description: >
+        Some provider feeds carry the sound seconds ahead of (or behind) the
+        picture although their timestamps agree, so every player plays them
+        out of step. Give stream_id, or channel_id for the stream that
+        channel's relay plays now (409 not_playing if none).
+      parameters:
+        - { name: channel_id, in: query, schema: { type: integer, format: int64 } }
+        - { name: stream_id, in: query, schema: { type: integer, format: int64 } }
+      responses:
+        "200":
+          description: The stream and its offset.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AVSync" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    put:
+      operationId: setAVSync
+      tags: [providers]
+      summary: Set a stream's sound offset
+      description: >
+        The proxy shifts the stream's timestamps, so every output (browser,
+        apps, TVs, M3U/Xtream players) plays in step, and connections open
+        now change at once. Positive offset_ms delays the sound (it ran
+        ahead), negative delays the picture; 0 removes it. group true sets
+        every active stream in the same provider group.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [offset_ms]
+              properties:
+                channel_id: { type: integer, format: int64 }
+                stream_id: { type: integer, format: int64 }
+                offset_ms: { type: integer, minimum: -10000, maximum: 10000 }
+                group: { type: boolean }
+      responses:
+        "200":
+          description: The stream and its new offset.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AVSync" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /search:
     get:
       operationId: search
@@ -3480,6 +3532,17 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    AVSync:
+      type: object
+      required: [stream_id, stream_name, provider_id, group, offset_ms, group_streams, group_same]
+      properties:
+        stream_id: { type: integer, format: int64 }
+        stream_name: { type: string }
+        provider_id: { type: integer, format: int64 }
+        group: { type: string, description: The provider group the stream is listed in. }
+        offset_ms: { type: integer, description: "Positive delays the sound, negative the picture." }
+        group_streams: { type: integer, description: Active streams in that group. }
+        group_same: { type: integer, description: How many of them have this offset. }
     Health:
       type: object
       required: [status, checks]

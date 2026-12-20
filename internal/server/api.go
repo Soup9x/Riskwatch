@@ -95,6 +95,8 @@ func (s *server) writeDomainError(w http.ResponseWriter, r *http.Request, err er
 		writeError(w, http.StatusBadRequest, "invalid", xv.Msg)
 	case errors.As(err, &rv):
 		writeError(w, http.StatusBadRequest, "invalid", rv.Msg)
+	case errors.Is(err, providers.ErrStreamNotFound):
+		writeError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, slate.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, redzone.ErrNotFound):

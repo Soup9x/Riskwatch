@@ -408,6 +408,25 @@ export function useMarkWaitingScreen() {
   });
 }
 
+/** useAVSync: the sound offset of a stream, or of the stream a channel plays now. */
+export function useAVSync(target: { channel_id?: number; stream_id?: number }, enabled: boolean) {
+  return useQuery({
+    queryKey: ["av-sync", target.channel_id ?? 0, target.stream_id ?? 0],
+    queryFn: async () => unwrap(await api.GET("/av-sync", { params: { query: target } })),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useSetAVSync() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { channel_id?: number; stream_id?: number; offset_ms: number; group?: boolean }) =>
+      unwrap(await api.PUT("/av-sync", { body })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["av-sync"] }),
+  });
+}
+
 export function useSetWaitingScreenIgnored() {
   const qc = useQueryClient();
   return useMutation({

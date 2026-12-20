@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type Mpegts from "mpegts.js";
-import { createCast, stopCast, useMarkWaitingScreen, useTranscode } from "../api/queries";
+import { createCast, stopCast, useAVSync, useMarkWaitingScreen, useSetAVSync, useTranscode } from "../api/queries";
+import { describeOffset, fromOffset, toOffset, type SoundTiming } from "../lib/avsync";
 import { castError } from "../lib/cast";
 import {
   codecName,
@@ -15,7 +16,7 @@ import {
 } from "../lib/player";
 import { isIOS } from "../lib/push";
 import { useUser } from "../lib/user";
-import { Button, Select } from "./ui";
+import { Button, Checkbox, Input, Select, Toggle } from "./ui";
 
 type State =
   | { kind: "loading" }
@@ -181,6 +182,7 @@ function PlayerView({
   // "missing": no audio track at all; "silent": a track nothing could decode.
   const [noAudio, setNoAudio] = useState<"" | "missing" | "silent">("");
   const [muted, setMuted] = useState(false);
+  const [soundOpen, setSoundOpen] = useState(false);
   // Safari's own HLS player on iPhone/iPad, decided once per player.
   const [native] = useState(() => nativeHlsHere(compact));
   // The error handler reads the latest codecs without restarting playback.
@@ -509,10 +511,16 @@ function PlayerView({
                 {muted ? "🔇 Muted: click to unmute" : "🔊 Sound on"}
               </button>
             )}
+            {state.kind === "playing" && (
+              <SoundSyncLink channelId={channelId} streamId={streamId} open={soundOpen} onToggle={() => setSoundOpen((o) => !o)} />
+            )}
             {state.kind === "playing" && <WaitingScreenLink channelId={channelId} streamId={streamId} />}
             <span>Live only. Nothing is recorded.</span>
           </span>
         </div>
+      )}
+      {soundOpen && !compact && (
+        <SoundSyncPanel channelId={channelId} streamId={streamId} onClose={() => setSoundOpen(false)} onApplied={onRetry} />
       )}
       {noAudio && state.kind === "playing" && !compact && (
         <div className="rw-player-extra flex flex-wrap items-center gap-2 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-xs">
@@ -585,5 +593,123 @@ function WaitingScreenLink({ channelId, streamId }: { channelId: number; streamI
         Waiting screen?
       </button>
     </span>
+  );
+}
+
+/**
+ * SoundSyncLink lets an admin fix a stream whose sound runs ahead of (or
+ * behind) its picture. The offset is the provider stream's, so it applies to
+ * everyone and every app; it shows here once set.
+ */
+function SoundSyncLink({ channelId, streamId, open, onToggle }: { channelId: number; streamId?: number; open: boolean; onToggle: () => void }) {
+  const user = useUser();
+  const admin = user.role === "admin";
+  const sync = useAVSync(streamId ? { stream_id: streamId } : { channel_id: channelId }, admin);
+  if (!admin) return null;
+  const label = describeOffset(sync.data?.offset_ms ?? 0);
+  return (
+    <button
+      type="button"
+      className={`hover:text-strong hover:underline ${open ? "text-strong" : ""}`}
+      title="Sound and picture out of step? Delay one of them for this stream, for everyone and every app."
+      onClick={onToggle}
+    >
+      {label || "Sound out of sync?"}
+    </button>
+  );
+}
+
+function SoundSyncPanel({
+  channelId,
+  streamId,
+  onClose,
+  onApplied,
+}: {
+  channelId: number;
+  streamId?: number;
+  onClose: () => void;
+  /** Restarts the player, so the new timing applies from a clean start. */
+  onApplied: () => void;
+}) {
+  const sync = useAVSync(streamId ? { stream_id: streamId } : { channel_id: channelId }, true);
+  const save = useSetAVSync();
+  const [form, setForm] = useState<{ timing: SoundTiming; seconds: string; group: boolean } | null>(null);
+  const data = sync.data;
+  const f = form ?? (data ? { ...fromOffset(data.offset_ms), seconds: data.offset_ms ? String(Math.abs(data.offset_ms) / 1000) : "", group: false } : null);
+  const apply = (offset: number) => {
+    if (!data) return;
+    save.mutate(
+      { stream_id: data.stream_id, offset_ms: offset, group: f?.group ?? false },
+      {
+        onSuccess: () => {
+          onClose();
+          onApplied();
+        },
+      },
+    );
+  };
+  return (
+    <div className="rw-player-extra flex flex-col gap-2 rounded-lg border border-border bg-panel px-3 py-2 text-xs">
+      {sync.isLoading && <span className="text-muted">Loading…</span>}
+      {sync.error && <span className="text-accent-fg">{sync.error.message}</span>}
+      {data && f && (
+        <>
+          <span className="text-muted">
+            For <span className="text-strong">{data.stream_name}</span>. Riskwatch delays the early one, for everyone watching this
+            stream in any app. The player restarts to apply it.
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span>The sound comes</span>
+            <Toggle
+              options={[
+                { v: "early" as SoundTiming, label: "early" },
+                { v: "late" as SoundTiming, label: "late" },
+              ]}
+              value={f.timing}
+              onChange={(timing) => setForm({ ...f, timing })}
+            />
+            <span>by</span>
+            <Input
+              type="number"
+              min={0}
+              max={10}
+              step={0.1}
+              className="!w-20 !py-0.5 text-xs"
+              value={f.seconds}
+              placeholder="3"
+              aria-label="Seconds"
+              onChange={(e) => setForm({ ...f, seconds: e.target.value })}
+            />
+            <span>seconds</span>
+          </div>
+          {data.group_streams > 1 && (
+            <Checkbox
+              label={`All ${data.group_streams} streams in “${data.group}” (one service's slots usually share it)`}
+              checked={f.group}
+              onChange={(group) => setForm({ ...f, group })}
+            />
+          )}
+          {save.error && <span className="text-accent-fg">{save.error.message}</span>}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="primary"
+              className="!py-0.5 text-xs"
+              disabled={save.isPending || toOffset(f.timing, Number(f.seconds)) === 0}
+              onClick={() => apply(toOffset(f.timing, Number(f.seconds)))}
+            >
+              Apply
+            </Button>
+            {data.offset_ms !== 0 && (
+              <Button className="!py-0.5 text-xs" disabled={save.isPending} onClick={() => apply(0)}>
+                Remove the delay
+              </Button>
+            )}
+            <Button className="!py-0.5 text-xs" onClick={onClose}>
+              Cancel
+            </Button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }

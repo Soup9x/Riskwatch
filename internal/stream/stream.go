@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Soup9x/Riskwatch/internal/activity"
+	"github.com/Soup9x/Riskwatch/internal/avsync"
 	"github.com/Soup9x/Riskwatch/internal/events"
 	"github.com/Soup9x/Riskwatch/internal/health"
 	"github.com/Soup9x/Riskwatch/internal/transcode"
@@ -37,6 +38,9 @@ type Source struct {
 	MaxConnections int    // 0 means unlimited
 	URL            string // secret: never log
 	UserAgent      string
+	// AVOffsetMs moves the stream's sound against its picture (see package
+	// avsync): positive delays the sound, negative the picture.
+	AVOffsetMs int
 }
 
 // Resolver loads an enabled channel's name and its usable sources in
@@ -175,6 +179,9 @@ type Manager struct {
 	used       map[int64]int // provider id -> open upstream connections
 	viewers    map[int64]*viewer
 	nextViewer int64
+	// av holds the sound offset of each stream that has played, so a change
+	// reaches connections already open (SetAVOffset).
+	av map[int64]*atomic.Int64
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -218,7 +225,7 @@ func NewManager(opt Options) *Manager {
 		log = slog.New(slog.DiscardHandler)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Manager{opt: opt, log: log, relays: map[relayKey]*relay{}, used: map[int64]int{},
+	return &Manager{opt: opt, log: log, relays: map[relayKey]*relay{}, used: map[int64]int{}, av: map[int64]*atomic.Int64{},
 		viewers: map[int64]*viewer{}, ctx: ctx, cancel: cancel}
 }
 
@@ -672,7 +679,7 @@ func (r *relay) run(sources []Source) error {
 				}
 				return false
 			}
-			p, err = r.pump(body, src.StreamID, leave)
+			p, err = r.pump(body, src.StreamID, m.avOffset(src.StreamID, src.AVOffsetMs), leave)
 		}
 		m.mu.Lock()
 		m.releaseLocked(r)
@@ -739,6 +746,34 @@ func (r *relay) run(sources []Source) error {
 	}
 }
 
+// avOffset returns the live sound offset of a stream, starting from what
+// its source says (the stored setting), so a later SetAVOffset reaches the
+// connection being opened. With no offset the shifter only passes packets on.
+func (m *Manager) avOffset(streamID int64, ms int) *atomic.Int64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	v := m.av[streamID]
+	if v == nil {
+		v = &atomic.Int64{}
+		m.av[streamID] = v
+	}
+	v.Store(int64(ms))
+	return v
+}
+
+// SetAVOffset changes a stream's sound offset (milliseconds) for
+// connections open now; the stored setting covers new ones.
+func (m *Manager) SetAVOffset(streamID int64, ms int) {
+	m.mu.Lock()
+	v := m.av[streamID]
+	if v == nil {
+		v = &atomic.Int64{}
+		m.av[streamID] = v
+	}
+	m.mu.Unlock()
+	v.Store(int64(ms))
+}
+
 func (m *Manager) record(a health.Attempt) {
 	if m.opt.Health != nil {
 		m.opt.Health.Record(a)
@@ -762,13 +797,18 @@ type pumped struct {
 
 // pump copies upstream into the ring until it ends, stalls or is stopped,
 // or shows a waiting screen while leave says another stream may not.
-func (r *relay) pump(body io.ReadCloser, streamID int64, leave func() bool) (pumped, error) {
+// A non-nil av shifts the stream's sound against its picture.
+func (r *relay) pump(body io.ReadCloser, streamID int64, av *atomic.Int64, leave func() bool) (pumped, error) {
 	var (
 		p       pumped
 		stalled atomic.Bool
 		meter   Meter
 		watch   SlateWatch
+		shift   *avsync.Shifter
 	)
+	if av != nil {
+		shift = avsync.New(av)
+	}
 	if r.m.opt.Pictures != nil && streamID > 0 {
 		meter = r.m.opt.Pictures.Meter(streamID)
 	}
@@ -798,6 +838,12 @@ func (r *relay) pump(body io.ReadCloser, streamID int64, leave func() bool) (pum
 			if p.n == 0 {
 				p.first = r.m.opt.Now()
 			}
+			p.n += int64(n)
+			r.bytesIn.Add(int64(n))
+			out := buf[:n]
+			if shift != nil {
+				out = shift.Process(out)
+			}
 			if meter != nil {
 				_, _ = meter.Write(buf[:n])
 				if meter.Done() {
@@ -805,9 +851,9 @@ func (r *relay) pump(body io.ReadCloser, streamID int64, leave func() bool) (pum
 					meter = nil
 				}
 			}
-			r.append(buf[:n])
-			p.n += int64(n)
-			r.bytesIn.Add(int64(n))
+			if len(out) > 0 {
+				r.append(out)
+			}
 			if watch != nil {
 				_, _ = watch.Write(buf[:n])
 				if watch.Waiting() && leave != nil && leave() {

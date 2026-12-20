@@ -125,6 +125,7 @@ type ChannelSource struct {
 	MaxConnections int
 	URL            string
 	UserAgent      string
+	AVOffsetMs     int // see AVOffset
 }
 
 // ChannelSources returns an enabled channel's name and its active streams
@@ -139,6 +140,7 @@ func (st *Store) ChannelSources(ctx context.Context, channelID int64) (string, [
 		return "", nil, err
 	}
 	out, err := st.sources(ctx, `FROM channel_streams cs JOIN streams s ON s.id = cs.stream_id JOIN providers p ON p.id = s.provider_id
+		LEFT JOIN stream_av_sync av ON av.stream_id = s.id
 		WHERE cs.channel_id = ? AND s.removed_at IS NULL AND p.enabled = ? ORDER BY cs.priority, s.id`, channelID, true)
 	return name, out, err
 }
@@ -147,6 +149,7 @@ func (st *Store) ChannelSources(ctx context.Context, channelID int64) (string, [
 // single feed (an event's alternate feed) in the browser.
 func (st *Store) StreamSource(ctx context.Context, streamID int64) (string, []ChannelSource, error) {
 	out, err := st.sources(ctx, `FROM streams s JOIN providers p ON p.id = s.provider_id
+		LEFT JOIN stream_av_sync av ON av.stream_id = s.id
 		WHERE s.id = ? AND s.removed_at IS NULL AND p.enabled = ?`, streamID, true)
 	if err != nil {
 		return "", nil, err
@@ -160,7 +163,7 @@ func (st *Store) StreamSource(ctx context.Context, streamID int64) (string, []Ch
 func (st *Store) sources(ctx context.Context, tail string, args ...any) ([]ChannelSource, error) {
 	//nolint:gosec // G202: tail is one of two constant clauses with "?" placeholders
 	rows, err := st.db.QueryContext(ctx, `SELECT s.id, s.name, s.remote_id, s.url_enc, p.id, p.name, p.kind, p.max_connections,
-		p.user_agent, p.credentials_enc `+tail, args...)
+		p.user_agent, p.credentials_enc, COALESCE(av.offset_ms, 0) `+tail, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +177,7 @@ func (st *Store) sources(ctx context.Context, tail string, args ...any) ([]Chann
 			credEnc        string
 		)
 		if err := rows.Scan(&src.StreamID, &src.StreamName, &remote, &urlEnc, &src.ProviderID, &src.ProviderName, &kind,
-			&src.MaxConnections, &src.UserAgent, &credEnc); err != nil {
+			&src.MaxConnections, &src.UserAgent, &credEnc, &src.AVOffsetMs); err != nil {
 			return nil, err
 		}
 		switch {
