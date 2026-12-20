@@ -421,11 +421,11 @@ func (s *Service) apply(ctx context.Context, pl *plan) (Result, []issue, error) 
 		}
 		ex.seen = true
 		if !ex.locked[LockStreams] {
-			ids := make([]int64, len(t.streams))
+			links := make([]link, len(t.streams))
 			for i, it := range t.streams {
-				ids[i] = it.ID
+				links[i] = link{ID: it.ID, Backup: it.kind == KindTeam}
 			}
-			ch, err := setLinks(ctx, tx, ex.id, ids)
+			ch, err := setLinks(ctx, tx, ex.id, links)
 			if err != nil {
 				return res, nil, err
 			}
@@ -618,44 +618,43 @@ func (s *Service) groupFor(ctx context.Context, q queryer, t *target, groups map
 	return &id, nil
 }
 
-// setLinks makes a channel's streams exactly ids, in order. It reports
+// link is a stream of a channel. Backup marks a team's channel or local
+// station standing in for the game's own feeds (channel_streams.backup).
+type link struct {
+	ID     int64
+	Backup bool
+}
+
+// setLinks makes a channel's streams exactly links, in order. It reports
 // whether anything changed.
-func setLinks(ctx context.Context, tx *sql.Tx, channelID int64, ids []int64) (bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT stream_id FROM channel_streams WHERE channel_id = ? ORDER BY priority, stream_id`, channelID)
+func setLinks(ctx context.Context, tx *sql.Tx, channelID int64, links []link) (bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT stream_id, backup FROM channel_streams WHERE channel_id = ? ORDER BY priority, stream_id`,
+		channelID)
 	if err != nil {
 		return false, err
 	}
-	var cur []int64
+	var cur []link
 	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
+		var l link
+		if err := rows.Scan(&l.ID, &l.Backup); err != nil {
 			_ = rows.Close()
 			return false, err
 		}
-		cur = append(cur, id)
+		cur = append(cur, l)
 	}
 	_ = rows.Close()
 	if err := rows.Err(); err != nil {
 		return false, err
 	}
-	if len(cur) == len(ids) {
-		same := true
-		for i := range ids {
-			if cur[i] != ids[i] {
-				same = false
-				break
-			}
-		}
-		if same {
-			return false, nil
-		}
+	if slices.Equal(cur, links) {
+		return false, nil
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM channel_streams WHERE channel_id = ?`, channelID); err != nil {
 		return false, err
 	}
-	for i, id := range ids {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO channel_streams (channel_id, stream_id, priority) VALUES (?, ?, ?)`,
-			channelID, id, i); err != nil {
+	for i, l := range links {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO channel_streams (channel_id, stream_id, priority, backup) VALUES (?, ?, ?, ?)`,
+			channelID, l.ID, i, l.Backup); err != nil {
 			return false, err
 		}
 	}

@@ -27,7 +27,7 @@ func TypicalLength(kind Kind, sport string, session Session) time.Duration {
 		}
 		return 75 * time.Minute
 	}
-	switch strings.ToLower(sport) {
+	switch SportFamily(sport) {
 	case "basketball", "hockey":
 		return 165 * time.Minute
 	case "football":
@@ -38,4 +38,18 @@ func TypicalLength(kind Kind, sport string, session Session) time.Duration {
 		return 2 * time.Hour
 	}
 	return 3 * time.Hour
+}
+
+// SportFamily is a league's sport as one lower-case word: the catalog and
+// TheSportsDB say "American Football" and "Ice Hockey", ESPN slugs
+// "football" and "hockey". Soccer stays "soccer".
+func SportFamily(sport string) string {
+	s := strings.ToLower(strings.Join(strings.Fields(sport), " "))
+	switch s {
+	case "american football", "gridiron", "gridiron football":
+		return "football"
+	case "ice hockey":
+		return "hockey"
+	}
+	return s
 }

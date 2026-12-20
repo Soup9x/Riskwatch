@@ -860,6 +860,25 @@ func setStreams(ctx context.Context, tx *sql.Tx, channelID int64, ruleID *int64,
 			}
 		}
 	}
+	// Streams an automatic channel added as backups (a team's station) stay
+	// backups when the list is edited.
+	backups := map[int64]bool{}
+	brows, err := tx.QueryContext(ctx, `SELECT stream_id FROM channel_streams WHERE channel_id = ? AND backup = ?`, channelID, true)
+	if err != nil {
+		return err
+	}
+	for brows.Next() {
+		var sid int64
+		if err := brows.Scan(&sid); err != nil {
+			_ = brows.Close()
+			return err
+		}
+		backups[sid] = true
+	}
+	_ = brows.Close()
+	if err := brows.Err(); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM channel_streams WHERE channel_id = ?`, channelID); err != nil {
 		return err
 	}
@@ -876,7 +895,8 @@ func setStreams(ctx context.Context, tx *sql.Tx, channelID int64, ruleID *int64,
 		}
 	}
 	for i, sid := range ids {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO channel_streams (channel_id, stream_id, priority) VALUES (?, ?, ?)`, channelID, sid, i); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO channel_streams (channel_id, stream_id, priority, backup) VALUES (?, ?, ?, ?)`,
+			channelID, sid, i, backups[sid]); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM channel_stream_exclusions WHERE channel_id = ? AND stream_id = ?`, channelID, sid); err != nil {

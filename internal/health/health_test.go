@@ -80,6 +80,46 @@ func TestOrderPicture(t *testing.T) {
 	}
 }
 
+func TestOrderBackups(t *testing.T) {
+	// Nolan's Dolphins @ Packers channel: the game's own slots (83, 1080p30
+	// measured on the pre-game slate) and a CBS station of the Dolphins'
+	// market (86, 1080p60) that showed another game. The station stays
+	// after the game's feeds; a better backup still leads the backups, and
+	// a backup is used once the game's feeds are waiting or wrong.
+	items := []Item{{Score: 83, Picture: 30}, {Score: 83, Picture: 30}, {Score: 86, Picture: 35, Backup: true},
+		{Score: 72, Picture: 20, Backup: true}}
+	if got := Order(OrderHealth, items); !reflect.DeepEqual(got, []int{0, 1, 2, 3}) {
+		t.Errorf("Order(health) = %v, want [0 1 2 3]", got)
+	}
+	items[0].Waiting, items[1].Wrong = true, true
+	if got := Order(OrderHealth, items); !reflect.DeepEqual(got, []int{2, 3, 0, 1}) {
+		t.Errorf("Order(health) with the feeds waiting/wrong = %v, want [2 3 0 1]", got)
+	}
+	items[0].Waiting, items[1].Wrong = false, false
+	items[3].Pinned = true
+	if got := Order(OrderHealth, items); !reflect.DeepEqual(got, []int{3, 0, 1, 2}) {
+		t.Errorf("Order(health) with a pinned backup = %v, want [3 0 1 2]", got)
+	}
+}
+
+func TestRankBackups(t *testing.T) {
+	ctx := context.Background()
+	conn := newDB(t)
+	st := NewStore(conn, time.Now, nil)
+	// Stream 1 is a backup that plays well; 2 and 3 are untried own feeds.
+	st.Record(Attempt{StreamID: 1, End: Stopped, Startup: time.Second, Played: time.Hour})
+	if _, err := conn.Exec(`UPDATE channel_streams SET backup = 1 WHERE stream_id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	r, err := st.Rank(ctx, 1, []int64{1, 2, 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(r.Order, []int{1, 2, 0}) {
+		t.Errorf("order = %v, want [1 2 0]", r.Order)
+	}
+}
+
 func newDB(t *testing.T) *sql.DB {
 	t.Helper()
 	ctx := context.Background()

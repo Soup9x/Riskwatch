@@ -65,7 +65,7 @@ type rules struct {
 }
 
 func rulesFor(sport, slug string) rules {
-	switch strings.ToLower(sport) {
+	switch sports.SportFamily(sport) {
 	case "football":
 		return rules{periods: 4, periodLen: 900, unit: 8, perMinute: 1.0 / 4, periodWord: "Q"}
 	case "basketball":
@@ -102,6 +102,9 @@ const (
 // Rate scores how exciting a game is right now. now is used for games
 // without a live state.
 func Rate(g Game, now time.Time) Rated {
+	// One word per sport ("American Football" is "football"), so the rules
+	// and the words below apply whatever the league calls its sport.
+	g.Sport = sports.SportFamily(g.Sport)
 	r := rulesFor(g.Sport, g.SourceKey)
 	out := Rated{Game: g}
 	home, away := g.HomeScore, g.AwayScore
@@ -206,7 +209,7 @@ func Rate(g Game, now time.Time) Rated {
 					score += bonusTrailing
 				}
 			}
-			if !overtime && (st.Period == 2 || st.Period == r.periods) && st.Clock >= 0 && st.Clock <= 120 {
+			if !overtime && !st.Break && (st.Period == 2 || st.Period == r.periods) && st.Clock >= 0 && st.Clock <= 120 {
 				score += bonusClutch
 				add("Two-minute drill", false, false)
 			}
