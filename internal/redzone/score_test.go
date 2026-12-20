@@ -54,6 +54,31 @@ func TestRateOrdersGames(t *testing.T) {
 	}
 }
 
+func TestRateLeagueSportNames(t *testing.T) {
+	// The catalog calls the NFL's sport "American Football" and the NHL's
+	// "Ice Hockey": the football and hockey rules must still apply.
+	now := time.Date(2026, 12, 20, 19, 27, 0, 0, time.UTC)
+	browns := nfl(2, 16, 0, 10, nil) // Browns lead the Giants 10-0, 0:16 left in the 2nd
+	packers := nfl(2, 0, 14, 7, func(s *sports.GameState) { s.Break = true; s.Detail = "Halftime" })
+	for _, g := range []*Game{&browns, &packers} {
+		g.Sport = "American Football"
+		g.Start, g.Typical = now.Add(-90*time.Minute), 3*time.Hour
+	}
+	b, p := Rate(browns, now), Rate(packers, now)
+	if b.Score < 30 || b.Score <= p.Score {
+		t.Errorf("Browns-Giants %v, halftime Packers %v", b.Score, p.Score)
+	}
+	for _, r := range p.Reasons {
+		if r.Text == "Two-minute drill" {
+			t.Error("no two-minute drill at halftime")
+		}
+	}
+	pp := Rate(Game{Sport: "Ice Hockey", State: &sports.GameState{Period: 2, Clock: 600, HomeScore: 1, AwayScore: 1, PowerPlay: true}}, now)
+	if !pp.Moment {
+		t.Errorf("an Ice Hockey power play is a moment: %+v", pp)
+	}
+}
+
 func TestRateReasons(t *testing.T) {
 	r := Rate(nfl(4, 100, 21, 17, func(s *sports.GameState) { s.RedZone = true; s.Possession = "away" }), time.Now())
 	if !r.Moment {

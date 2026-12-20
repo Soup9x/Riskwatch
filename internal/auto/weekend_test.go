@@ -2,6 +2,9 @@ package auto
 
 import (
 	"fmt"
+	"reflect"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -260,6 +263,46 @@ func TestTeamChannelsFollowGames(t *testing.T) {
 	}
 	if len(got) != 2 { // the game, and "Hawks" as a regular channel
 		t.Fatalf("channels = %v", got)
+	}
+	// The team channels are backups (failover keeps them after the game's
+	// own feed, whatever their picture); the game's slot is not.
+	backups := func() (ids []int64, names []string) {
+		rows, err := f.db.QueryContext(f.ctx, `SELECT s.id, s.name, cs.backup FROM channel_streams cs JOIN streams s ON s.id = cs.stream_id
+			WHERE cs.channel_id = ? ORDER BY cs.priority`, c.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var (
+				id     int64
+				n      string
+				backup bool
+			)
+			if err := rows.Scan(&id, &n, &backup); err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, id)
+			if backup {
+				names = append(names, n)
+			}
+		}
+		return ids, names
+	}
+	ids, names := backups()
+	sort.Strings(names)
+	if !reflect.DeepEqual(names, []string{"Other Owls HD", "US NFL Sample Hawks"}) {
+		t.Errorf("backups = %v", names)
+	}
+	// Editing the list (here: reversing it) keeps them backups.
+	slices.Reverse(ids)
+	if _, err := f.chans.SetStreams(f.ctx, c.id, ids); err != nil {
+		t.Fatal(err)
+	}
+	_, names = backups()
+	sort.Strings(names)
+	if !reflect.DeepEqual(names, []string{"Other Owls HD", "US NFL Sample Hawks"}) {
+		t.Errorf("backups after an edit = %v", names)
 	}
 	if res.EventFeeds != 4 {
 		t.Errorf("counts = %+v", res)

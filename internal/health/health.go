@@ -231,7 +231,11 @@ type Item struct {
 	Wrong bool
 	// Waiting: it shows the provider's waiting screen now.
 	Waiting bool
-	Score   float64
+	// Backup: an automatic channel's stand-in (a team's channel or local
+	// station, channel_streams.backup). It may carry another game, so in
+	// health mode it stays after the channel's own feeds.
+	Backup bool
+	Score  float64
 	// Picture ranks the stream's measured picture (package quality, higher
 	// is better); equal for all when unknown.
 	Picture int
@@ -240,8 +244,11 @@ type Item struct {
 // Order returns the failover order of items as indices: pinned streams
 // first, then streams not known to play the wrong game, then streams not
 // showing a waiting screen, then in health
-// mode by score band (best first) and, within a band, by picture (1080p60
-// before 720p30), else as listed. Ties keep the listed order.
+// mode the channel's own feeds before backups, by score band (best first)
+// and, within a band, by picture (1080p60 before 720p30), else as listed.
+// Ties keep the listed order. A better picture never lifts a backup over
+// the channel's own feeds: a local station carries its market's game,
+// which needn't be this one.
 func Order(mode string, items []Item) []int {
 	idx := make([]int, len(items))
 	for i := range idx {
@@ -260,6 +267,9 @@ func Order(mode string, items []Item) []int {
 		}
 		if mode == OrderManual {
 			return false
+		}
+		if x.Backup != y.Backup {
+			return y.Backup
 		}
 		if bx, by := math.Floor(x.Score/Band), math.Floor(y.Score/Band); bx != by {
 			return bx > by
