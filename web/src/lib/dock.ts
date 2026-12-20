@@ -219,3 +219,52 @@ export function phoneGrid(n: number): { cols: 1 | 2; placeholders: number } {
 export function pageWidth(): number {
   return document.documentElement.clientWidth || window.innerWidth;
 }
+
+/** Box is the floating window's rectangle in viewport pixels. */
+export type Box = { x: number; y: number; w: number; h: number };
+
+/** ResizeEdge is the edge or corner of the floating window being dragged. */
+export type ResizeEdge = "l" | "r" | "tl" | "tr" | "bl" | "br";
+
+/** MIN_DOCK_WIDTH is the narrowest the floating window can be made. */
+export const MIN_DOCK_WIDTH = 280;
+
+/**
+ * resizeBox is the window's new place and width while an edge or corner is
+ * dragged by (dx, dy) from start. Only the width is chosen: the picture keeps
+ * its 16:9 shape, so the height follows by ratio (height over width of the
+ * player grid). The opposite edge or corner stays put. Corners follow
+ * whichever of the two moves asks for the bigger change. The window never
+ * grows past the viewport (vw × vh, minus margin on every side).
+ */
+export function resizeBox(edge: ResizeEdge, start: Box, dx: number, dy: number, ratio: number, vw: number, vh: number, margin = 8): Box {
+  const left = edge.includes("l");
+  const top = edge.startsWith("t");
+  const byX = left ? -dx : dx;
+  let dw = byX;
+  if (edge.length === 2) {
+    const byY = (top ? -dy : dy) / ratio;
+    if (Math.abs(byY) > Math.abs(byX)) dw = byY;
+  }
+  // Room to grow: sideways up to the far viewport edge from the fixed side,
+  // downwards or upwards likewise.
+  const roomW = left ? start.x + start.w - margin : vw - margin - start.x;
+  const roomH = top ? start.y + start.h - margin : vh - margin - start.y;
+  const maxW = Math.min(roomW, start.w + (roomH - start.h) / ratio);
+  const w = Math.round(Math.max(MIN_DOCK_WIDTH, Math.min(start.w + dw, Math.max(MIN_DOCK_WIDTH, maxW))));
+  const h = start.h + (w - start.w) * ratio;
+  return {
+    x: left ? start.x + start.w - w : start.x,
+    y: top ? start.y + start.h - h : start.y,
+    w,
+    h,
+  };
+}
+
+/** fitWidth limits a chosen window width to what the viewport can show:
+ * the grid (ratio = height over width) plus chrome px of title bar and
+ * padding must fit the viewport's height. */
+export function fitWidth(want: number, ratio: number, vw: number, vh: number, chrome = 70): number {
+  const byHeight = (vh - 16 - chrome) / ratio;
+  return Math.max(MIN_DOCK_WIDTH, Math.floor(Math.min(want, vw - 16, byHeight)));
+}
