@@ -284,6 +284,8 @@ func (s *server) routesV1(r chi.Router) {
 					r.Post("/waiting-screens/mark", s.handleMarkWaitingScreen)
 					r.Delete("/waiting-screens/{id}", s.handleDeleteWaitingScreen)
 					r.Put("/waiting-screens/{id}/ignored", s.handleSetWaitingScreenIgnored)
+					r.Get("/av-sync", s.handleGetAVSync)
+					r.Put("/av-sync", s.handleSetAVSync)
 				})
 				r.Get("/search", s.handleSearch)
 

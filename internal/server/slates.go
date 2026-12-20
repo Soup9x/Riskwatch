@@ -94,14 +94,8 @@ func (s *server) handleMarkWaitingScreen(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	id := in.StreamID
-	if id <= 0 && in.ChannelID != 0 && s.streams != nil {
-		snap, _ := s.streams.Snapshot()
-		for _, a := range snap {
-			if a.ChannelID == in.ChannelID && a.Preset == "" && a.StreamID > 0 {
-				id = a.StreamID
-				break
-			}
-		}
+	if id <= 0 {
+		id = s.playingStream(in.ChannelID)
 	}
 	if id <= 0 {
 		writeError(w, http.StatusConflict, "not_playing", "that channel isn't playing right now")
