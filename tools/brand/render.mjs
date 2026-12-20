@@ -1,14 +1,14 @@
 // Draws every Riskwatch brand image from one logo: the eye in a hexagon, after
 // Havron Technology's H (Havron orange #f26b1d, ink #16181d). Run from the
 // repository root with Playwright and Chromium available and the Inter font
-// installed:
+// installed (Oxanium comes from web/src/assets/fonts):
 //
 //   node tools/brand/render.mjs
 //
 // It rewrites web/public (favicon.svg, app icons), the Roku images, the
 // Android TV launcher icon and banner, and the Apple TV icon layers and top
 // shelf images. Keep the mark in step with web/src/lib/theme.ts (logoSVG).
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 // require() so a global Playwright install (NODE_PATH) is found too.
@@ -35,10 +35,13 @@ writeFileSync(
 const icon = (w, h, markH, bg) =>
   `<div style="width:${w}px;height:${h}px;display:flex;align-items:center;justify-content:center;background:${bg}">${mark(markH)}</div>`;
 
-// The mark beside the word "Riskwatch", centred.
+// The mark beside the wordmark, centred, in Havron's horizontal proportions
+// (X = icon height: gap 0.25 X, text 0.5 X): Oxanium Bold, caps, 0.05 em.
+const OXANIUM = readFileSync("web/src/assets/fonts/oxanium-latin.woff2").toString("base64");
+const FONT = `<style>@font-face{font-family:Oxanium;font-weight:600 700;src:url(data:font/woff2;base64,${OXANIUM}) format("woff2")}</style>`;
 const lockup = (w, h, markH, bg) =>
-  `<div style="width:${w}px;height:${h}px;display:flex;align-items:center;justify-content:center;gap:${markH * 0.28}px;background:${bg}">` +
-  `${mark(markH)}<span style="font:700 ${markH * 0.62}px Inter;letter-spacing:-0.02em;color:#f4f4f5">Riskwatch</span></div>`;
+  `<div style="width:${w}px;height:${h}px;display:flex;align-items:center;justify-content:center;gap:${markH * 0.25}px;background:${bg}">` +
+  `${mark(markH)}<span style="font:700 ${markH * 0.5}px Oxanium;letter-spacing:0.05em;text-transform:uppercase;color:#ffffff">Riskwatch</span></div>`;
 
 // The Apple TV icon's back layer: charcoal with a faint orange glow.
 const back = (w, h) =>
@@ -81,7 +84,8 @@ for (const [set, w, h] of [
 const browser = await chromium.launch();
 const page = await browser.newPage();
 for (const [path, html] of shots) {
-  await page.setContent(`<body style="margin:0">${html}</body>`);
+  await page.setContent(`${FONT}<body style="margin:0">${html}</body>`);
+  await page.evaluate(() => document.fonts.ready);
   const el = await page.$("body > div");
   await el.screenshot({ path, omitBackground: true });
   console.log(path);
