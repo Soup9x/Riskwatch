@@ -6,6 +6,7 @@ import {
   ActivityIcon,
   ChevronIcon,
   HexLogo,
+  Wordmark,
   GearIcon,
   ListIcon,
   LogoutIcon,
@@ -167,7 +168,7 @@ function Brand() {
       <span className="drop-shadow-[0_2px_8px_color-mix(in_oklab,var(--color-accent)_35%,transparent)]">
         <HexLogo size={34} />
       </span>
-      <span className="font-display text-lg font-bold tracking-tight text-strong">Riskwatch</span>
+      <Wordmark />
     </Link>
   );
 }

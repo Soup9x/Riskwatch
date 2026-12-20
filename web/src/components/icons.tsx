@@ -227,3 +227,8 @@ export const HexLogo = ({ size = 32 }: P) => (
     </g>
   </svg>
 );
+
+/** "RISKWATCH" set like Havron's wordmark: Oxanium Bold, all caps, 0.05 em apart, never in the accent colour. */
+export const Wordmark = ({ className = "text-lg" }: { className?: string }) => (
+  <span className={`font-display font-bold tracking-[0.05em] text-strong uppercase ${className}`}>Riskwatch</span>
+);
