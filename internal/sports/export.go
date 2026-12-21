@@ -6,7 +6,7 @@ import "time"
 // or "" when none is recognised. The same table ParseName uses decides.
 func SeriesOf(text string) string {
 	for _, d := range seriesDefs {
-		if d.re.MatchString(text) {
+		if d.names(text) {
 			return d.name
 		}
 	}

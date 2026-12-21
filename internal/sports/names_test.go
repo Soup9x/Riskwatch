@@ -331,3 +331,39 @@ func TestStationCallSignIsNoSeries(t *testing.T) {
 		t.Errorf("wrap up = %+v", p)
 	}
 }
+
+// Other countries have a "Premier League" too, and other continents a
+// "Champions League": neither is the series of that name.
+func TestOtherCountriesLeagues(t *testing.T) {
+	ref := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct{ in, series, home, away string }{
+		{"Football Event 02ⓧ: Azerbaijan, Premier League | Sample Baku FK vs. Testabag FK | Monday, 21 December 2026 14:00",
+			"Azerbaijan Premier League", "Sample Baku FK", "Testabag FK"},
+		{"Football Event 03: Egypt, Premier League | A Town vs. B Town | Monday, 21 December 2026 14:00",
+			"Egypt Premier League", "A Town", "B Town"},
+		{"Football Event 04: Africa, CAF Champions League | A Town vs. B Town | Monday, 21 December 2026 14:00",
+			"Africa CAF Champions League", "A Town", "B Town"},
+		{"Scottish Premier League A Town vs B Town 7:00 PM", "Scottish Premier League", "A Town", "B Town"},
+		{"Football Event 05: England, Premier League | A Town vs. B Town | Monday, 21 December 2026 14:00",
+			"Premier League", "A Town", "B Town"},
+		{"Football Event 06: Europe, UEFA Champions League | A Town vs. B Town | Monday, 21 December 2026 14:00",
+			"Champions League", "A Town", "B Town"},
+		// A market, not the league's country.
+		{"India | Premier League 03: A Town vs B Town 7:00 PM", "Premier League", "A Town", "B Town"},
+		{"Canada EPL 03: A Town vs B Town 7:00 PM", "Premier League", "A Town", "B Town"},
+	} {
+		p := ParseName(tc.in, nil, ref)
+		if p.Series != tc.series || p.Home != tc.home || p.Away != tc.away {
+			t.Errorf("%q = series %q, %q vs %q", tc.in, p.Series, p.Home, p.Away)
+		}
+	}
+	for in, want := range map[string]string{
+		"AZE Azerbaijan Premier League": "", "Russian Premier League": "", "EPL Premier League": "Premier League",
+		"EPL English Premier League": "Premier League", "UCL UEFA Champions League": "Champions League",
+		"AFC Champions League Elite": "",
+	} {
+		if got := SeriesOf(in); got != want {
+			t.Errorf("SeriesOf(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
