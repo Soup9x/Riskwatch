@@ -162,6 +162,27 @@ var seriesDefs = []seriesDef{
 	{"UFC", regexp.MustCompile(`(?i)\bufc\b`), false},
 }
 
+// otherLeagueRe finds competitions that share a known series' name but
+// aren't it: "Azerbaijan, Premier League", "Egyptian Premier League", "CAF
+// Champions League". Only a space or comma may join the two: a country before
+// a "|" or ":" is the market a listing is for ("CA | Premier League 03:").
+// "Canada" needs the comma, since "Canada EPL"-style names are markets too.
+var otherLeagueRe = regexp.MustCompile(`(?i)\b(armenian?|azerbaijani?|bahraini?|bangladeshi?|belarus(?:ian)?|bosnian?(?:\s*(?:and|&)\s*herzegovina)?|canadian|canada\s*,|caribbean|egypt(?:ian)?|ethiopian?|faroe\s*islands|ghana(?:ian)?|hong\s*kong|iceland(?:ic)?|indian?|iran(?:ian)?|iraqi?|israeli?|jamaican?|jordan(?:ian)?|kazakhstani?|kazakh|kenyan?|kuwaiti?|lanka|lebanon|lebanese|malaysian?|malta|maltese|mongolian?|myanmar|nepal|nigerian?|omani?|pakistani?|palestin(?:e|ian)|qatari?|russian?|rwandan?|saudi(?:\s*arabian?)?|scotland|scottish|sierra\s*leone|singapore|south\s*african?|sri\s*lankan?|sudan(?:ese)?|syrian?|tajikistan|tanzanian?|thai(?:land)?|trinidad(?:\s*(?:and|&)\s*tobago)?|ugandan?|ukrain(?:e|ian)|uzbekistan|vietnam(?:ese)?|wales|welsh|zambian?|zimbabwe(?:an)?)\s*,?\s*(premier\s*league)\b` +
+	`|\b((?:(?:africa|asia)\s*,\s*)?(?:caf|afc|concacaf|ofc)|african?|asian?)\s*,?\s*(champions\s*league)\b`)
+
+// names reports whether text names the series, leaving out other countries'
+// competitions of the same name.
+func (d *seriesDef) names(text string) bool {
+	return d.re.MatchString(text) && d.re.MatchString(otherLeagueRe.ReplaceAllString(text, " "))
+}
+
+// otherLeague returns the competition otherLeagueRe finds in text, tidied
+// ("Azerbaijan, Premier League" -> "Azerbaijan Premier League"), or "".
+func otherLeague(text string) string {
+	m := otherLeagueRe.FindString(text)
+	return strings.Join(strings.Fields(strings.ReplaceAll(m, ",", " ")), " ")
+}
+
 var zoneAbbr = map[string]string{
 	"et": "America/New_York", "est": "America/New_York", "edt": "America/New_York",
 	"ct": "America/Chicago", "cst": "America/Chicago", "cdt": "America/Chicago",
@@ -424,15 +445,17 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		}
 	}
 	var series *seriesDef
-	for _, text := range []string{p.Title, strings.Join(seriesHints, " ")} {
+	for _, text := range []string{p.Title, strings.Join(seriesHints, " | ")} {
 		for i := range seriesDefs {
-			if series == nil && seriesDefs[i].re.MatchString(text) {
+			if series == nil && seriesDefs[i].names(text) {
 				series = &seriesDefs[i]
 			}
 		}
 	}
 	if series != nil {
 		p.Series, p.Motorsport = series.name, series.motorsport
+	} else if other := orElse(otherLeague(p.Title), otherLeague(strings.Join(seriesHints, " | "))); other != "" {
+		p.Series = other
 	} else if slot != "" {
 		p.Series = strings.ToUpper(slot)
 	}
@@ -482,7 +505,7 @@ func seriesOf(s string) *seriesDef {
 		return nil
 	}
 	for i := range seriesDefs {
-		if seriesDefs[i].re.MatchString(s) {
+		if seriesDefs[i].names(s) {
 			return &seriesDefs[i]
 		}
 	}
@@ -638,6 +661,7 @@ func cleanTeam(s string, series *seriesDef) string {
 	}
 	// Poll rankings: "#19 Ohio State", "Ohio State (19)".
 	s = rankRe.ReplaceAllString(s, " ")
+	s = otherLeagueRe.ReplaceAllString(s, " ")
 	if series != nil {
 		s = series.re.ReplaceAllString(s, " ")
 	}
@@ -649,6 +673,13 @@ func cleanTeam(s string, series *seriesDef) string {
 // broadcast of the game, not an alternate view.
 func IsNetworkFeed(feed string) bool {
 	return networkTailRe.MatchString(" " + feed)
+}
+
+func orElse(s, d string) string {
+	if s == "" {
+		return d
+	}
+	return s
 }
 
 func hasLetters(s string) bool {

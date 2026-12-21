@@ -1372,3 +1372,44 @@ func TestRallyStageSlots(t *testing.T) {
 		t.Errorf("issues = %+v", sum)
 	}
 }
+
+// Another country's Premier League is no Premier League game: no Fix issue
+// and a channel outside that section, but its games still match when its own
+// league is added.
+func TestOtherCountryPremierLeague(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	epl := f.league("espn", "EPL", "Premier League", "soccer", "team")
+	f.exec(`UPDATE sports_leagues SET logo_url = 'https://example.test/epl.png' WHERE id = ?`, epl)
+	f.event(epl, "e1", "Testmouth at Sampleton", time.Date(2026, 12, 21, 20, 0, 0, 0, time.UTC), "", sports.SessionNone,
+		f.team(epl, "Sampleton", "Sampleton", "SAM", "Sampleton"), f.team(epl, "Testmouth", "Testmouth", "TES", "Testmouth"))
+	f.stream(f.provA, "PPV", "Football Event 02ⓧ: Azerbaijan, Premier League | Sample Baku FK vs. Testabag FK | Monday, 21 December 2026 14:00")
+	f.stream(f.provA, "PPV", "Football Event 03ⓧ: England, Premier League | Unknown Town vs. Missing City | Monday, 21 December 2026 14:00")
+	f.source(SourceInput{Name: ptr("PPV")})
+	if res := f.run(); res.Matched != 0 {
+		t.Errorf("result = %+v", res)
+	}
+	var issues int
+	var message string
+	if err := f.db.QueryRow(`SELECT COUNT(*), COALESCE(MAX(message), '') FROM auto_issues`).Scan(&issues, &message); err != nil {
+		t.Fatal(err)
+	}
+	if issues != 1 || !strings.Contains(message, "Unknown Town") {
+		t.Errorf("%d issues, %q; want only the English game", issues, message)
+	}
+	var name, logo string
+	if err := f.db.QueryRow(`SELECT name, logo_url FROM channels WHERE name LIKE '%Baku%'`).Scan(&name, &logo); err != nil {
+		t.Fatal(err)
+	}
+	if name != "Azerbaijan Premier League: Testabag FK @ Sample Baku FK" || logo != "" {
+		t.Errorf("channel %q logo %q", name, logo)
+	}
+
+	aze := f.league("thesportsdb", "AZE", "Azerbaijan Premier League", "Soccer", "team")
+	id := f.event(aze, "a1", "Sample Baku vs Testabag", time.Date(2026, 12, 21, 14, 0, 0, 0, time.UTC), "", sports.SessionNone,
+		f.team(aze, "Sample Baku FK", "Sample Baku", "SBA", "Sample Baku"), f.team(aze, "Testabag FK", "Testabag", "TBG", "Testabag"))
+	f.run()
+	if _, ok := f.channelsByKey()[fmt.Sprintf("e:%d", id)]; !ok {
+		t.Errorf("the added league's game wasn't matched: %v", f.channelsByKey())
+	}
+}
