@@ -80,8 +80,9 @@ var (
 	stopStampRe = regexp.MustCompile(`(?i)\s*\b(?:stop|end)\s*:\s*\d{4}[ ./-]\d{1,2}[ ./-]\d{1,2}(?:[ T]+\d{1,2}:\d{2}(?::\d{2})?)?`)
 	startWordRe = regexp.MustCompile(`(?i)\bstart\s*:\s*`)
 	// A clock at the front: "05:00PM UFC 335 ... (DEC 12)".
-	// An optional tag ("MNF", "SAT") may come before it: "MNF 8:15pm A At B".
-	leadClockRe = regexp.MustCompile(`(?i)^(?:([a-z]{2,4})\s+)?(\d{1,2}:\d{2}\s*(?:am|pm)?(?:\s*(?:et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest))?|\d{1,2}\s*(?:am|pm)(?:\s*(?:et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest))?)\s+`)
+	// An optional quality and tag ("4k", "MNF") may come before it, and a date
+	// too: "4k MNF 8:15pm A At B", "12/25 8:15pm A at B".
+	leadClockRe = regexp.MustCompile(`(?i)^(?:(?:4k|uhd|fhd|hd|sd)\s+)?(?:([a-z]{2,4})\s+)?(?:(\d{1,2}[./]\d{1,2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?),?\s+)?(\d{1,2}:\d{2}\s*(?:am|pm)?(?:\s*(?:et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest))?|\d{1,2}\s*(?:am|pm)(?:\s*(?:et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|utc|cet|cest))?)\s+`)
 	// A slot number without a separator: "UEFA 04 Home Vs Away 5:45 PM".
 	bareSlotRe = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9+&']{1,11}(?:\s[A-Za-z]{2,3})?)\s+\d{2,3}\s+`)
 	// A written date with a year, maybe a weekday and a 24-hour or am/pm
@@ -382,7 +383,8 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		hints = append(hints, slot)
 		s = s[:m[0]]
 	}
-	if m := bareSlotRe.FindStringSubmatch(s); m != nil && slot == "" && !slotRe.MatchString(s) &&
+	// ("Dec 12 4:30 PM A at B" starts with a date, not a slot.)
+	if m := bareSlotRe.FindStringSubmatch(s); m != nil && slot == "" && !slotRe.MatchString(s) && !leadClockRe.MatchString(s) &&
 		(vsRe.MatchString(s[len(m[0]):]) || atRe.MatchString(s[len(m[0]):])) {
 		slot = strings.TrimSpace(m[1])
 		hints = append(hints, slot)
@@ -402,7 +404,7 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 
 	if pendingDate != "" {
 		if m := leadClockRe.FindStringSubmatch(s); m != nil && p.Start == nil {
-			s = s[len(m[0]):] + " " + pendingDate + " " + m[2]
+			s = s[len(m[0]):] + " " + pendingDate + " " + m[3]
 		} else if p.Start == nil {
 			// Only a date: the day is known, not the time.
 			if rest := p.parseClock(s+" "+pendingDate+" 12:00 AM", loc, ref); p.Start != nil {
@@ -411,13 +413,14 @@ func ParseName(raw string, loc *time.Location, ref time.Time) ParsedName {
 		}
 	}
 
-	// A clock at the front ("1pm A At B", "MNF 8:15pm A At B") moves to the
-	// end, where step 3 reads it.
+	// A clock at the front ("1pm A At B", "MNF 8:15pm A At B"), with its
+	// date if it has one ("12/25 1pm A at B"), moves to the end, where step 3
+	// reads it.
 	if m := leadClockRe.FindStringSubmatch(s); m != nil && p.Start == nil {
 		if m[1] != "" {
 			hints = append(hints, m[1])
 		}
-		s = s[len(m[0]):] + " " + m[2]
+		s = s[len(m[0]):] + " " + m[2] + " " + m[3]
 	}
 
 	// 3. A clock time (and maybe a month-name date) at the end.

@@ -495,6 +495,34 @@ func TestListingShapes(t *testing.T) {
 	}
 }
 
+// "NFL | 05 12/26 4:30pm A at B": the date and clock in front are read, so
+// the game matches surely, also more than three days ahead (as far as names
+// without a time are matched). They used to be weak matches, or unmatched.
+func TestDateInFrontOfTeams(t *testing.T) {
+	f := newFixture(t)
+	f.now = time.Date(2026, 12, 21, 17, 0, 0, 0, time.UTC)
+	nfl := f.league("espn", "NFL", "NFL", "football", "team")
+	bears := f.team(nfl, "Sample Bears", "Bears", "SBR", "Sample")
+	wolves := f.team(nfl, "Other Wolves", "Wolves", "OWV", "Other")
+	hawks := f.team(nfl, "Third Hawks", "Hawks", "THK", "Third")
+	owls := f.team(nfl, "Fourth Owls", "Owls", "FOW", "Fourth")
+	thu := f.event(nfl, "f1", "Third Hawks at Fourth Owls", time.Date(2026, 12, 25, 1, 15, 0, 0, time.UTC), "",
+		sports.SessionNone, owls, hawks)
+	sat := f.event(nfl, "f2", "Sample Bears at Other Wolves", time.Date(2026, 12, 26, 21, 30, 0, 0, time.UTC), "",
+		sports.SessionNone, wolves, bears)
+	f.stream(f.provA, "NFL", "NFL | 05 12/26 4:30pm Bears at Wolves")
+	f.stream(f.provA, "NFL", "NFL | 4k TNF 8:15pm Hawks at Owls")
+	f.source(SourceInput{Name: ptr("NFL")})
+	res := f.run()
+	got := f.channelsByKey()
+	if len(got) != 2 || len(got["e:"+itoa(thu)].streams) != 1 || len(got["e:"+itoa(sat)].streams) != 1 {
+		t.Errorf("res = %+v channels = %v", res, got)
+	}
+	if _, sum, _ := f.svc.Store.ListIssues(f.ctx, "", false); sum.Total != 0 {
+		t.Errorf("issues = %+v", sum)
+	}
+}
+
 // "NHL | 09 8pm A @ B" seen hours after an 8 PM start: the time-only name
 // still matches tonight's game (it used to be unmatched, and alerted, once
 // the game was past its usual length).
