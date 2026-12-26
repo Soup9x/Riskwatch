@@ -213,6 +213,32 @@ body {
   height: auto;
 }
 
+/* The player alone, in a frame on another site: the picture fills it. */
+.rw-embed {
+  position: fixed;
+  inset: 0;
+  background: #000;
+}
+.rw-embed > div,
+.rw-embed > div > div {
+  height: 100%;
+}
+.rw-embed .aspect-video {
+  aspect-ratio: auto;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+.rw-embed .rw-player-extra {
+  display: none;
+}
+.rw-embed .rw-player-silent {
+  display: flex;
+  position: absolute;
+  inset: 8px 8px auto;
+  background: var(--color-panel);
+}
+
 /* Phone player. The open sheet covers the page, which stops scrolling. */
 .rw-sheet-open,
 .rw-sheet-open body,

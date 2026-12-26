@@ -2,6 +2,7 @@ package config
 
 import (
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -127,5 +128,30 @@ func TestTrustedProxiesCloudflare(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("a Cloudflare edge address isn't trusted")
+	}
+}
+
+func TestEmbedOrigins(t *testing.T) {
+	load := func(v string) (Config, error) {
+		return Load(func(k string) string {
+			if k == EnvPrefix+"EMBED_ORIGINS" {
+				return v
+			}
+			return ""
+		})
+	}
+	cfg, err := load("")
+	if err != nil || len(cfg.EmbedOrigins) != 0 {
+		t.Fatalf("default: %v %v", cfg.EmbedOrigins, err)
+	}
+	cfg, err = load("https://Colony.example.com/, http://192.168.1.20:8080 https://a.example:443,http://[fd00::1]:80")
+	want := []string{"https://colony.example.com", "http://192.168.1.20:8080", "https://a.example", "http://[fd00::1]"}
+	if err != nil || !slices.Equal(cfg.EmbedOrigins, want) {
+		t.Fatalf("list: %v %v", cfg.EmbedOrigins, err)
+	}
+	for _, bad := range []string{"*", "https://*", "https://*.example.com", "colony.example.com", "https://a.example/board", "ftp://a.example", "https://a.example;script-src"} {
+		if cfg, err := load(bad); err == nil {
+			t.Errorf("%q accepted: %v", bad, cfg.EmbedOrigins)
+		}
 	}
 }

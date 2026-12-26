@@ -70,6 +70,7 @@ Everything is set by environment variables, and every one has a default.
 | `RISKWATCH_SECRET_KEY` | *(none)* | Encrypts provider credentials and stream URLs at rest. **Required to add providers.** Keep it safe: changing it makes stored credentials unreadable |
 | `RISKWATCH_BASE_URL` | *(from request)* | Public URL for generated links, e.g. `https://tv.example.com` |
 | `RISKWATCH_CAST_URL` | *(base URL, else from request)* | How TVs on your network reach Riskwatch when you cast a game, e.g. `http://192.168.1.20:9191`. Set it when the browser uses `localhost` or a public address the TV can't (or shouldn't) use |
+| `RISKWATCH_EMBED_ORIGINS` | *(none)* | Sites that may show the player pages (`/embed/...`) in a frame, separated by commas, e.g. `https://colony.example.com` for a [Colony](https://github.com/Soup9x/Colony) dashboard. No other page can be framed |
 | `RISKWATCH_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `RISKWATCH_LOG_FORMAT` | `text` | `text` or `json` |
 | `RISKWATCH_SHUTDOWN_TIMEOUT` | `15s` | Grace period for open connections on shutdown |

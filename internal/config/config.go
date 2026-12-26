@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -36,6 +37,9 @@ type Config struct {
 	// game is cast to them, e.g. http://192.168.1.20:9191. Empty means the
 	// same address as BaseURL, else the one the browser used.
 	CastURL string
+	// EmbedOrigins are the sites that may show the player pages (/embed/...)
+	// in a frame, e.g. https://colony.example.com. Empty allows none.
+	EmbedOrigins []string
 	// SecretKey encrypts provider credentials at rest. Required once
 	// providers are added (M1); optional in M0.
 	SecretKey string
@@ -137,6 +141,15 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.TrustedProxies = append(cfg.TrustedProxies, p.Masked())
 	}
 
+	for _, part := range strings.FieldsFunc(get("EMBED_ORIGINS", ""), func(r rune) bool { return r == ',' || r == ' ' }) {
+		o, err := origin(part)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%sEMBED_ORIGINS: %q must be an address like https://colony.example.com", EnvPrefix, part))
+			continue
+		}
+		cfg.EmbedOrigins = append(cfg.EmbedOrigins, o)
+	}
+
 	switch cfg.LogLevel {
 	case "debug", "info", "warn", "error":
 	default:
@@ -155,6 +168,33 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	return cfg, errors.Join(errs...)
+}
+
+// origin checks that raw is one site's address and returns it as browsers
+// write it (scheme, host and port). The result goes into a response header, so
+// nothing but a plain host name or IP address gets through: no wildcards.
+func origin(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", err
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("not an origin")
+	}
+	host := strings.ToLower(u.Hostname())
+	if _, err := netip.ParseAddr(host); err != nil {
+		if host == "" || strings.Trim(host, "abcdefghijklmnopqrstuvwxyz0123456789.-_") != "" {
+			return "", errors.New("not a host")
+		}
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	defaultPort := map[string]string{"http": "80", "https": "443"}[u.Scheme]
+	if p := u.Port(); p != "" && p != defaultPort {
+		host += ":" + p
+	}
+	return u.Scheme + "://" + host, nil
 }
 
 // cloudflareRanges are the ranges listed at https://www.cloudflare.com/ips

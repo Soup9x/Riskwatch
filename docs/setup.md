@@ -142,6 +142,15 @@ Before a game, and sometimes during it, providers loop a still "Channel temporar
 
 Put Riskwatch behind a reverse proxy or tunnel (Caddy, nginx, Cloudflare Tunnel) and set `RISKWATCH_BASE_URL=https://tv.example.com` so app URLs use it. Keep `RISKWATCH_TRUSTED_PROXIES` limited to that proxy. A Cloudflare Tunnel (cloudflared on the same machine or network) is covered by the default. If instead Cloudflare proxies to this server's public address, add `cloudflare` to the list (`RISKWATCH_TRUSTED_PROXIES=127.0.0.0/8,::1/128,cloudflare`), or every visitor's address looks like Cloudflare's and sign-in blocks hit everyone at once. Admin → Security shows the current list. With Cloudflare Access, apps such as Plex can't sign in through it: add a bypass rule for `/o/*`, `/live/*`, `/cast/*`, `/player_api.php`, `/get.php` and `/xmltv.php` (they carry their own token), or point apps at the LAN address.
 
+## Watch on a Colony dashboard
+
+[Colony](https://github.com/Soup9x/Colony)'s Riskwatch module has a player widget. It shows Riskwatch's own player page (`/embed/watch/<channel>`) in a frame, which Riskwatch refuses until you name the dashboard's address, exactly as the browser shows it:
+
+1. Add `RISKWATCH_EMBED_ORIGINS=https://colony.example.com` to `/opt/riskwatch/.env` (several addresses: separate them with commas).
+2. `cd /opt/riskwatch && sudo docker compose up -d` (or re-run the installer).
+
+Each person watches with their own Riskwatch sign-in and stream limit, so sign in to Riskwatch once in the same browser. Browsers only pass that sign-in on when both addresses belong together: `colony.example.com` with `tv.example.com`, or the same IP address with two ports. An `https` dashboard also needs Riskwatch on `https`.
+
 ## Updating and backups
 
 - **Update from the web UI:** **Admin → Updates** shows the running version and the latest commit on the branch the server follows (with dates), what's new since your build (merged pull requests, with a link to the full comparison on GitHub), **Check now**, an **Update now** button and a **History** tab (versions this server ran, updates and rollbacks). Checking works on its own: Riskwatch asks GitHub directly. Installing needs the one-time setup below. The update runs on the server, not in the container: it fetches the code, rebuilds the image (keeping your FFmpeg choice), backs up the database, restarts and waits for the health check. If the new version doesn't become healthy within 2 minutes, the previous image and the database backup are restored automatically. Streams drop for about a minute during the restart; the page reconnects by itself. The server checks for new code every 6 hours but never updates on its own.

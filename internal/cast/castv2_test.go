@@ -50,6 +50,10 @@ func TestChromecastPlayAndStop(t *testing.T) {
 	if stopped, err := cc.StopIfPlaying(ctx, "tv:8009", url); err != nil || !stopped {
 		t.Fatalf("stop: %v %v", stopped, err)
 	}
+	// A STOP gets no answer, so give the TV a moment to act on it.
+	for end := time.Now().Add(2 * time.Second); tv.Stopped() == 0 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
 	// Nothing running: nothing to stop.
 	if stopped, err := cc.StopIfPlaying(ctx, "tv:8009", url); err != nil || stopped {
 		t.Fatalf("stop again: %v %v", stopped, err)
