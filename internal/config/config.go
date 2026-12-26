@@ -190,7 +190,8 @@ func origin(raw string) (string, error) {
 	if strings.Contains(host, ":") {
 		host = "[" + host + "]"
 	}
-	if p := u.Port(); p != "" && !(u.Scheme == "http" && p == "80") && !(u.Scheme == "https" && p == "443") {
+	defaultPort := map[string]string{"http": "80", "https": "443"}[u.Scheme]
+	if p := u.Port(); p != "" && p != defaultPort {
 		host += ":" + p
 	}
 	return u.Scheme + "://" + host, nil
