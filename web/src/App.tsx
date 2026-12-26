@@ -26,6 +26,7 @@ import UsersPage from "./pages/Users";
 import SecurityPage from "./pages/Security";
 import WatchPage, { StreamWatchPage } from "./pages/Watch";
 import AutoChannelsPage from "./pages/AutoChannels";
+import EmbedPage from "./pages/Embed";
 import FixPage from "./pages/Fix";
 import HomePage from "./pages/Home";
 import TeamsPage from "./pages/Teams";
@@ -34,6 +35,17 @@ import UpdatesPage from "./pages/Updates";
 import PairPage from "./pages/Pair";
 
 export default function App() {
+  // Player-only pages for a frame on another site (RISKWATCH_EMBED_ORIGINS).
+  return (
+    <Routes>
+      <Route path="embed/watch/:id" element={<EmbedPage kind="channel" />} />
+      <Route path="embed/watch/stream/:id" element={<EmbedPage kind="stream" />} />
+      <Route path="*" element={<MainApp />} />
+    </Routes>
+  );
+}
+
+function MainApp() {
   const status = useAuthStatus();
   if (status.isPending) return <div className="p-8 text-sm text-muted">Loading…</div>;
   if (status.isError) {

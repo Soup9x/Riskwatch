@@ -93,6 +93,8 @@ type Options struct {
 	// CastURL overrides the scheme and host of cast URLs (what TVs on the
 	// local network use); empty falls back to BaseURL, then the request.
 	CastURL string
+	// EmbedOrigins are the sites that may show /embed/ pages in a frame.
+	EmbedOrigins []string
 	// CastDevices are the TVs the server casts to itself. Nil uses saved
 	// TVs plus mDNS discovery.
 	CastDevices *cast.Directory
@@ -177,7 +179,7 @@ func New(opts Options) http.Handler {
 	r.Use(middleware.RequestID)
 	r.Use(requestLogger(opts.Logger))
 	r.Use(middleware.Recoverer)
-	r.Use(securityHeaders)
+	r.Use(securityHeaders(opts.EmbedOrigins))
 
 	r.Get("/healthz", s.handleLiveness)
 	r.Head("/healthz", s.handleLiveness)

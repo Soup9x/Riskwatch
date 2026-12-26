@@ -523,7 +523,7 @@ function PlayerView({
         <SoundSyncPanel channelId={channelId} streamId={streamId} onClose={() => setSoundOpen(false)} onApplied={onRetry} />
       )}
       {noAudio && state.kind === "playing" && !compact && (
-        <div className="rw-player-extra flex flex-wrap items-center gap-2 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-xs">
+        <div className="rw-player-extra rw-player-silent flex flex-wrap items-center gap-2 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-xs">
           <span>
             No sound is coming through: this stream has no audio track the browser can play
             {codecs.length > 1 ? ` (${codecs[codecs.length - 1]})` : ""}. Some providers send the sound separately, which

@@ -40,6 +40,9 @@ services:
       # How TVs on your network reach Riskwatch when you cast a game, e.g.
       # http://192.168.1.20:9191 (set it in .env; empty uses the browser's address).
       RISKWATCH_CAST_URL: ${RISKWATCH_CAST_URL:-}
+      # Sites that may show the player in a frame, e.g. a Colony dashboard:
+      # https://colony.example.com (set it in .env; empty allows none).
+      RISKWATCH_EMBED_ORIGINS: ${RISKWATCH_EMBED_ORIGINS:-}
       TZ: ${TZ:-UTC}
 
 volumes:

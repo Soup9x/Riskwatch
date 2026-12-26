@@ -75,12 +75,27 @@ func redactPath(p string) string {
 	return p
 }
 
-func securityHeaders(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := w.Header()
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("X-Frame-Options", "SAMEORIGIN")
-		next.ServeHTTP(w, r)
-	})
+// embedPrefix is where the player-only pages live, the only ones another
+// site may show in a frame.
+const embedPrefix = "/embed/"
+
+// securityHeaders keeps other sites from framing Riskwatch, except that the
+// embedOrigins may frame the player pages. Those pages hold nothing but the
+// player, so a click hijacked there can't change anything.
+func securityHeaders(embedOrigins []string) func(http.Handler) http.Handler {
+	ancestors := "frame-ancestors 'self' " + strings.Join(embedOrigins, " ")
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			h := w.Header()
+			h.Set("X-Content-Type-Options", "nosniff")
+			h.Set("Referrer-Policy", "no-referrer")
+			if len(embedOrigins) > 0 && strings.HasPrefix(r.URL.Path, embedPrefix) {
+				// X-Frame-Options can't name another site.
+				h.Set("Content-Security-Policy", ancestors)
+			} else {
+				h.Set("X-Frame-Options", "SAMEORIGIN")
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
