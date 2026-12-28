@@ -133,7 +133,9 @@ func (t *TheSportsDB) Fetch(ctx context.Context, l League, from, to time.Time) (
 			}
 		}
 	}
-	t.rounds(ctx, base, id, l, from, to, seen, &sch)
+	if err := t.rounds(ctx, base, id, l, from, to, seen, &sch); err != nil {
+		return sch, fmt.Errorf("TheSportsDB league %s: %w", l.SourceKey, err)
+	}
 	if l.Kind == KindTeam && !strings.EqualFold(string(info.Sport), "Motorsport") {
 		// The whole team list, so every team can be followed even when the
 		// event lists (short on the free key) name only a few. Optional: a
@@ -143,8 +145,13 @@ func (t *TheSportsDB) Fetch(ctx context.Context, l League, from, to time.Time) (
 	return sch, nil
 }
 
-// maxRounds caps the extra round lookups per refresh.
-const maxRounds = 3
+// maxRounds caps the extra round lookups per refresh: three for a race
+// weekend, four for a team league (the rounds on now, one before, one
+// after).
+const (
+	maxRounds     = 3
+	maxTeamRounds = 4
+)
 
 // rounds completes the schedule around the window. The free key cuts a
 // season's list at 15 events (a team league's first weeks, or a rally's
@@ -154,10 +161,16 @@ const maxRounds = 3
 // the window is read whole. In team leagues a round is a week or a matchday
 // (the AHL's round 12 held all 44 games of Dec 13-19), so the round after
 // the latest one is read too: the next list's one game can sit in the
-// round before the games coming up. Optional: a failure here doesn't fail
-// the refresh.
+// round before the games coming up. Rounds follow UTC dates, so an
+// evening's West Coast games (01:00 UTC) open the next round while the
+// day's other games close the one before: the past and next lists then both
+// point at the new round, and the round before it is read as well (Dec 27:
+// both lists in round 14, the day's 9 eastern games in round 13).
+//
+// A round that can't be read fails the refresh: a partial schedule would
+// soft-remove the missing round's games, so the last good one is kept.
 func (t *TheSportsDB) rounds(ctx context.Context, base, id string, l League, from, to time.Time,
-	seen map[string]bool, sch *Schedule) {
+	seen map[string]bool, sch *Schedule) error {
 	type round struct{ season, round string }
 	var want []round
 	have := map[round]bool{}
@@ -171,18 +184,28 @@ func (t *TheSportsDB) rounds(ctx context.Context, base, id string, l League, fro
 		have[r] = true
 		want = append(want, r)
 	}
+	limit := maxRounds
 	if l.Kind == KindTeam {
-		// The round after the latest one, per season.
-		latest := map[string]int{}
+		limit = maxTeamRounds
+		// The rounds before the earliest and after the latest, per season.
+		first, last := map[string]int{}, map[string]int{}
 		for _, r := range want {
-			if n, err := strconv.Atoi(r.round); err == nil && n > latest[r.season] {
-				latest[r.season] = n
+			n, err := strconv.Atoi(r.round)
+			if err != nil || n <= 0 {
+				continue
+			}
+			if f, ok := first[r.season]; !ok || n < f {
+				first[r.season] = n
+			}
+			last[r.season] = max(last[r.season], n)
+		}
+		for season, n := range first {
+			if n > 1 && !have[round{season, strconv.Itoa(n - 1)}] {
+				want = append(want, round{season, strconv.Itoa(n - 1)})
 			}
 		}
-		for season, n := range latest {
-			if n > 0 {
-				want = append(want, round{season, strconv.Itoa(n + 1)})
-			}
+		for season, n := range last {
+			want = append(want, round{season, strconv.Itoa(n + 1)})
 		}
 	}
 	sort.Slice(want, func(i, j int) bool {
@@ -193,8 +216,8 @@ func (t *TheSportsDB) rounds(ctx context.Context, base, id string, l League, fro
 		b, _ := strconv.Atoi(want[j].round)
 		return a < b
 	})
-	if len(want) > maxRounds {
-		want = want[len(want)-maxRounds:] // the latest: what's on and coming up
+	if len(want) > limit {
+		want = want[len(want)-limit:] // the latest: what's on and coming up
 	}
 	for _, r := range want {
 		var body struct {
@@ -202,7 +225,7 @@ func (t *TheSportsDB) rounds(ctx context.Context, base, id string, l League, fro
 		}
 		u := base + "eventsround.php?id=" + id + "&r=" + url.QueryEscape(r.round) + "&s=" + url.QueryEscape(r.season)
 		if err := getJSON(ctx, t.HTTP, u, &body); err != nil {
-			continue
+			return fmt.Errorf("round %s: %w", r.round, err)
 		}
 		for _, ev := range body.Events {
 			if ev.ID == "" || seen[string(ev.ID)] {
@@ -216,6 +239,7 @@ func (t *TheSportsDB) rounds(ctx context.Context, base, id string, l League, fro
 			}
 		}
 	}
+	return nil
 }
 
 type tsdbTeams struct {
