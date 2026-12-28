@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -240,6 +241,7 @@ func TestTheSportsDB(t *testing.T) {
 	f.route("/tsdb/testkey/eventsseason.php?id=4486&s=2026", "tsdb_season.json")
 	f.route("/tsdb/testkey/eventsnextleague.php?id=4486", "tsdb_next.json")
 	f.route("/tsdb/testkey/eventspastleague.php?id=4486", "tsdb_past.json")
+	f.route("/tsdb/testkey/eventsround.php", "")
 	l := f.league(t, LeagueInput{Source: ptr(SourceTheSportsDB), SourceKey: ptr("4486"), DaysBack: ptr(7)})
 	rec, err := f.svc.RefreshNow(context.Background(), l.ID, false)
 	if err != nil || rec.Added != 3 {
@@ -298,8 +300,11 @@ func TestTheSportsDBRally(t *testing.T) {
 }
 
 // Team leagues on the free key: the next and past lists hold a game each
-// and the season list stops in October, so the week's round and the one
-// after it are read whole (Nolan's AHL had 3 of the day's 9 games before).
+// and the season list stops in October, so the rounds around them are read
+// whole (Nolan's AHL had 3 of the day's 11 games before). Rounds follow UTC
+// dates: on Dec 27 both lists pointed at round 14 (that evening's West
+// Coast games) while the day's eastern games were in round 13, so the round
+// before is read too. Here the lists point at round 13 only.
 func TestTheSportsDBTeamRounds(t *testing.T) {
 	f := newFixture(t)
 	f.route("/tsdb/testkey/lookupleague.php?id=7001", "tsdb_hockey_league.json")
@@ -308,6 +313,7 @@ func TestTheSportsDBTeamRounds(t *testing.T) {
 	f.route("/tsdb/testkey/eventspastleague.php?id=7001", "")
 	f.route("/tsdb/testkey/eventsround.php?id=7001&r=12&s=2026-2027", "tsdb_hockey_round12.json")
 	f.route("/tsdb/testkey/eventsround.php?id=7001&r=13&s=2026-2027", "tsdb_hockey_round13.json")
+	f.route("/tsdb/testkey/eventsround.php?id=7001&r=14&s=2026-2027", "")
 	l := f.league(t, LeagueInput{Source: ptr(SourceTheSportsDB), SourceKey: ptr("7001"), DaysBack: ptr(1), DaysAhead: ptr(7)})
 	if l.Kind != KindTeam {
 		t.Fatalf("kind = %s", l.Kind)
@@ -320,6 +326,7 @@ func TestTheSportsDBTeamRounds(t *testing.T) {
 	for _, e := range f.events(t, l.ID, false) {
 		names = append(names, e.Name)
 	}
+	sort.Strings(names) // two games share a start
 	want := []string{"Hamilton Hammers vs Rochester Americans", "Iowa Wild vs Lehigh Valley Phantoms",
 		"Milwaukee Admirals vs Grand Rapids Griffins", "Utica Comets vs Belleville Senators"}
 	if strings.Join(names, ", ") != strings.Join(want, ", ") {
@@ -330,6 +337,17 @@ func TestTheSportsDBTeamRounds(t *testing.T) {
 		if strings.Contains(h, "eventsround.php") && strings.Contains(h, "r=1&") {
 			t.Errorf("read %s", h)
 		}
+	}
+
+	// A round that can't be read fails the refresh and keeps the schedule,
+	// rather than soft-removing that round's games.
+	f.route("/tsdb/testkey/eventsround.php?id=7001&r=12&s=2026-2027", "missing.json")
+	rec, _ = f.svc.RefreshNow(context.Background(), l.ID, false)
+	if rec.Status != StatusFailed || strings.Contains(rec.Message, "http") {
+		t.Errorf("refresh with a missing round = %+v", rec)
+	}
+	if got := f.events(t, l.ID, false); len(got) != len(want) {
+		t.Errorf("events after a failed round = %d, want %d", len(got), len(want))
 	}
 }
 
